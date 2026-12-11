@@ -119,7 +119,7 @@ namespace MicroAutoChess.Core
 
             _pool[chosenType]--;
             var chosenRarity = rarities.TryGetValue(chosenType, out var cr) ? cr : UnitRarity.COMMON;
-            return new Unit(chosenType, chosenRarity, team);
+            return new Unit(chosenType, chosenRarity, team, _params);
         }
 
         private UnitRarity RollRarity(int playerLevel)

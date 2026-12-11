@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using MicroAutoChess.Core;
@@ -83,7 +84,7 @@ namespace MicroAutoChess.AvaloniaApp
             // Use Skia-based visualizer only (legacy BoardVisualizer removed)
             _skiaVisualizer = new SkiaBoardVisualizer(_board, renderFps: 30, cellRadius: baseCell, margin: 16, windowWidth: w, windowHeight: h);
 
-            _engine = new CombatEngine(_board, p1, p2, combatSeed: 123);
+            _engine = new CombatEngine(_board, p1, p2, combatSeed: 123, gameParams: p1.GameParams);
 
             _engineFps = 10.0;
             _engineIntervalSeconds = 1.0 / Math.Max(1.0, _engineFps);
@@ -114,6 +115,24 @@ namespace MicroAutoChess.AvaloniaApp
                 var pt = ev.GetPosition(_image);
                 int mx = Math.Max(0, (int)pt.X);
                 int my = Math.Max(0, (int)pt.Y);
+
+                // Right-click: pin unit tooltip
+                var currentPoint = ev.GetCurrentPoint(_image);
+                if (currentPoint.Properties.IsRightButtonPressed)
+                {
+                    _skiaVisualizer.TryPinTooltip(mx, my);
+                    ev.Pointer.Capture(null);
+                    return;
+                }
+
+                // Left-click while tooltip is pinned: close tooltip and consume click
+                if (_skiaVisualizer.HasPinnedTooltip)
+                {
+                    _skiaVisualizer.ClearPinnedTooltip();
+                    ev.Pointer.Capture(null);
+                    return;
+                }
+
                 var pauseRect = _skiaVisualizer.GetPauseButtonRect();
                 var speedUpRect = _skiaVisualizer.GetSpeedUpRect();
                 var speedDownRect = _skiaVisualizer.GetSpeedDownRect();
@@ -161,9 +180,15 @@ namespace MicroAutoChess.AvaloniaApp
                     _paused = !_paused;
                     if (wasPaused && !_paused)
                     {
-                        // transitioning paused -> running: reset damage meter and unit info
-                        _skiaVisualizer.DamageDone.Clear();
-                        _skiaVisualizer.UnitInfo.Clear();
+                        // Clear damage meters and pinned tooltip only when starting a new combat
+                        if (_engine != null && _engine.FrameNumber == 0)
+                        {
+                            _skiaVisualizer.DamageDone.Clear();
+                            _skiaVisualizer.DamageTaken.Clear();
+                            _skiaVisualizer.DamageMitigated.Clear();
+                            _skiaVisualizer.UnitInfo.Clear();
+                            _skiaVisualizer.ClearPinnedTooltip();
+                        }
                         // when starting the match (frame 0) capture player2 starting placements
                         if (_engine != null && _engine.FrameNumber == 0 && p2 != null && _board != null)
                         {
@@ -433,7 +458,7 @@ namespace MicroAutoChess.AvaloniaApp
                             _board = res.Item1;
                             p1 = res.Item2;
                             p2 = res.Item3;
-                            _engine = new CombatEngine(_board, p1, p2, combatSeed: 123);
+                            _engine = new CombatEngine(_board, p1, p2, combatSeed: 123, gameParams: p1.GameParams);
                             _paused = true;
                             _simProgressAccum = 0.0;
                         }
@@ -453,7 +478,7 @@ namespace MicroAutoChess.AvaloniaApp
                             var csz = this.ClientSize; int ww = Math.Max(1, (int)csz.Width); int hh = Math.Max(1, (int)csz.Height);
                             int baseCell = Math.Max(20, (int)(Math.Min(ww, hh) * 0.03));
                             _skiaVisualizer = new SkiaBoardVisualizer(_board, renderFps: 30, cellRadius: baseCell, margin: 16, windowWidth: ww, windowHeight: hh);
-                            _engine = new CombatEngine(_board, p1, p2, combatSeed: 123);
+                            _engine = new CombatEngine(_board, p1, p2, combatSeed: 123, gameParams: p1.GameParams);
                             _paused = true;
                             _simProgressAccum = 0.0;
                         }
@@ -465,7 +490,7 @@ namespace MicroAutoChess.AvaloniaApp
                         _board = res.Item1;
                         p1 = res.Item2;
                         p2 = res.Item3;
-                        _engine = new CombatEngine(_board, p1, p2, combatSeed: 123);
+                        _engine = new CombatEngine(_board, p1, p2, combatSeed: 123, gameParams: p1.GameParams);
                         _paused = true;
                         _simProgressAccum = 0.0;
                     }

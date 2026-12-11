@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MicroAutoChess.Core.Items;
 using MicroAutoChess.Core.Spells;
 using MicroAutoChess.Core.Traits;
 
@@ -51,6 +52,7 @@ namespace MicroAutoChess.Core
         private Player _player1;
         private Player _player2;
         private Random _rng;
+        public GameParams? Params { get; private set; }
         public int FrameNumber { get; private set; } = 0;
         public int MaxFrames { get; set; } = 2000;
         public List<CombatEvent> CombatLog { get; } = new List<CombatEvent>();
@@ -63,17 +65,26 @@ namespace MicroAutoChess.Core
         /// <summary>Trait summaries snapshotted at combat start (unaffected by unit deaths).</summary>
         public Dictionary<Team, List<TraitSummary>> TraitSnapshots { get; private set; } = new();
 
-        public CombatEngine(Board board, Player p1, Player p2, int? combatSeed = null, ActionTiming? actionTiming = null)
+        public CombatEngine(Board board, Player p1, Player p2, int? combatSeed = null, ActionTiming? actionTiming = null, GameParams? gameParams = null)
         {
             _board = board;
             _player1 = p1;
             _player2 = p2;
+            Params = gameParams;
             CombatSeed = combatSeed;
             _rng = combatSeed.HasValue ? new Random(combatSeed.Value) : new Random();
-            ActionTiming = actionTiming ?? new ActionTiming();
+            MaxFrames = gameParams?.MaxCombatFrames ?? 2000;
+            ActionTiming = actionTiming ?? new ActionTiming
+            {
+                AttackDelay = gameParams?.AttackDelay ?? 10,
+                MoveDelay = gameParams?.MoveDelay ?? 4,
+                SpellDelay = gameParams?.CombatSpellDelay ?? 10,
+                WaitDelay = gameParams?.WaitDelay ?? 2,
+            };
             CombatLog.Clear();
             SetTeams();
             ApplyTraitBonuses();
+            ApplyItemBonuses();
             SnapshotTraits();
             ResetUnitHealth();
         }
@@ -88,16 +99,38 @@ namespace MicroAutoChess.Core
         {
             var team1Units = _player1.UnitsOnBoard.Values.Where(u => u != null).Select(u => u!);
             var team2Units = _player2.UnitsOnBoard.Values.Where(u => u != null).Select(u => u!);
-            TraitManager.ApplyTraitBonuses(team1Units, Team.TEAM_1);
-            TraitManager.ApplyTraitBonuses(team2Units, Team.TEAM_2);
+            TraitManager.ApplyTraitBonuses(team1Units, Team.TEAM_1, Params);
+            TraitManager.ApplyTraitBonuses(team2Units, Team.TEAM_2, Params);
+        }
+
+        private void ApplyItemBonuses()
+        {
+            var allUnits = _player1.UnitsOnBoard.Values
+                .Concat(_player2.UnitsOnBoard.Values)
+                .Where(u => u != null)
+                .Select(u => u!);
+            foreach (var unit in allUnits)
+            {
+                foreach (var item in unit.EquippedItems)
+                {
+                    var def = item.GetDefinition(Params);
+                    foreach (var bonus in def.Bonuses)
+                    {
+                        var se = StatusEffect.CreateStatBuff(
+                            def.Name, unit.Id, unit.Team,
+                            bonus.Stat, bonus.Value, int.MaxValue, bonus.IsMultiplicative);
+                        unit.ActiveStatusEffects.Add(se);
+                    }
+                }
+            }
         }
 
         private void SnapshotTraits()
         {
             var team1Units = _player1.UnitsOnBoard.Values.Where(u => u != null).Select(u => u!);
             var team2Units = _player2.UnitsOnBoard.Values.Where(u => u != null).Select(u => u!);
-            TraitSnapshots[Team.TEAM_1] = TraitManager.GetTraitSummary(team1Units);
-            TraitSnapshots[Team.TEAM_2] = TraitManager.GetTraitSummary(team2Units);
+            TraitSnapshots[Team.TEAM_1] = TraitManager.GetTraitSummary(team1Units, Params);
+            TraitSnapshots[Team.TEAM_2] = TraitManager.GetTraitSummary(team2Units, Params);
         }
 
         private void ResetUnitHealth()
@@ -184,7 +217,19 @@ namespace MicroAutoChess.Core
             foreach (var unit in allUnits)
             {
                 if (unit.ActiveStatusEffects.Count > 0)
-                    unit.TickStatusEffects(FrameNumber);
+                    unit.TickStatusEffects(FrameNumber, _rng);
+            }
+
+            // Passive mana regen tick
+            int tickInterval = Params?.ManaRegenTickInterval ?? 10;
+            if (tickInterval > 0 && FrameNumber % tickInterval == 0)
+            {
+                foreach (var unit in allUnits)
+                {
+                    double manaRegen = unit.GetManaRegen();
+                    if (manaRegen > 0 && !unit.IsManaLocked)
+                        unit.CurrentMana = Math.Min(unit.BaseStats.MaxMana, unit.CurrentMana + manaRegen);
+                }
             }
         }
 

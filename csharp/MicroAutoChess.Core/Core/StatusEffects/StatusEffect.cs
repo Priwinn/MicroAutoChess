@@ -10,6 +10,7 @@ namespace MicroAutoChess.Core
         public StatusEffectType EffectType { get; set; }
         public bool IsDebuff { get; set; }
         public int SourceUnitId { get; set; }
+        public Unit? SourceUnit { get; set; }
         public Team SourceTeam { get; set; }
         public int RemainingDuration { get; set; }
         public int TotalDuration { get; set; }
@@ -20,6 +21,9 @@ namespace MicroAutoChess.Core
         public DamageType DotDamageType { get; set; } = DamageType.MAGICAL;
         public int TickInterval { get; set; } = 1;
         private int _tickAccumulator;
+        public bool CanCrit { get; set; }
+        public double CritRate { get; set; }
+        public double CritDmg { get; set; } = 1.0;
 
         // Stat buff fields
         public StatType BuffStat { get; set; }
@@ -35,7 +39,7 @@ namespace MicroAutoChess.Core
             get
             {
                 if (EffectType == StatusEffectType.SHIELD)
-                    return ShieldAmount <= 0 && RemainingDuration <= 0;
+                    return ShieldAmount <= 0 || RemainingDuration <= 0;
                 return RemainingDuration <= 0;
             }
         }
@@ -48,7 +52,7 @@ namespace MicroAutoChess.Core
         }
 
         /// <summary>Advance one frame. For DoTs, deals tick damage when the interval is reached.</summary>
-        public void Tick(Unit target, int frameNumber)
+        public void Tick(Unit target, int frameNumber, Random rng)
         {
             if (EffectType == StatusEffectType.DOT && target.IsAlive())
             {
@@ -56,16 +60,24 @@ namespace MicroAutoChess.Core
                 if (_tickAccumulator >= TickInterval)
                 {
                     _tickAccumulator = 0;
+                    double tickValue = DotDamagePerTick;
+                    bool isCrit = false;
+                    if (CanCrit && rng.NextDouble() < CritRate)
+                    {
+                        tickValue *= CritDmg;
+                        isCrit = true;
+                    }
                     var dmg = new Damage
                     {
-                        Value = DotDamagePerTick,
+                        Value = tickValue,
                         Dot = true,
+                        Crit = isCrit,
                         DmgType = DotDamageType,
                         FrameNumber = frameNumber,
                         SourceUnitId = SourceUnitId,
                         SpellName = Name
                     };
-                    target.TakeDamage(dmg, null, Name);
+                    target.TakeDamage(dmg, SourceUnit, Name);
                 }
             }
             RemainingDuration--;
@@ -86,6 +98,7 @@ namespace MicroAutoChess.Core
             {
                 IsDebuff = IsDebuff,
                 SourceUnitId = SourceUnitId,
+                SourceUnit = SourceUnit,
                 SourceTeam = SourceTeam,
                 RemainingDuration = RemainingDuration,
                 TotalDuration = TotalDuration,
@@ -93,6 +106,9 @@ namespace MicroAutoChess.Core
                 DotDamagePerTick = DotDamagePerTick,
                 DotDamageType = DotDamageType,
                 TickInterval = TickInterval,
+                CanCrit = CanCrit,
+                CritRate = CritRate,
+                CritDmg = CritDmg,
                 BuffStat = BuffStat,
                 BuffValue = BuffValue,
                 IsMultiplicative = IsMultiplicative,
@@ -104,18 +120,23 @@ namespace MicroAutoChess.Core
         // ── Factory methods ──
 
         public static StatusEffect CreateDoT(string name, int sourceId, Team sourceTeam,
-            double damagePerTick, DamageType dmgType, int duration, int tickInterval = 1)
+            double damagePerTick, DamageType dmgType, int duration, int tickInterval = 1, Unit? sourceUnit = null,
+            bool canCrit = false, double critRate = 0.0, double critDmg = 1.0)
         {
             return new StatusEffect(name, StatusEffectType.DOT)
             {
                 IsDebuff = true,
                 SourceUnitId = sourceId,
+                SourceUnit = sourceUnit,
                 SourceTeam = sourceTeam,
                 DotDamagePerTick = damagePerTick,
                 DotDamageType = dmgType,
                 RemainingDuration = duration,
                 TotalDuration = duration,
-                TickInterval = tickInterval
+                TickInterval = tickInterval,
+                CanCrit = canCrit,
+                CritRate = critRate,
+                CritDmg = critDmg
             };
         }
 

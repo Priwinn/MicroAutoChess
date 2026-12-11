@@ -14,6 +14,15 @@ namespace MicroAutoChess.Core.Spells
             Ranged = false;
         }
 
+        public override void InitFromConfig()
+        {
+            if (Config == null) return;
+            ShieldAmount = Config.ShieldAmount;
+            ShieldDuration = Config.ShieldDuration;
+            SpellDelay = Config.SpellDelay;
+            Ranged = Config.Ranged;
+        }
+
         public override bool Prepare(Core.Unit source, Core.Board board)
         {
             Target = source;
@@ -45,7 +54,9 @@ namespace MicroAutoChess.Core.Spells
 
         public override void UpdateLevel(int newLevel)
         {
-            ShieldAmount = 300.0 + (newLevel - 1) * 150.0;
+            double baseAmt = Config?.ShieldAmount ?? 300.0;
+            double perLevel = Config?.ShieldPerLevel ?? 150.0;
+            ShieldAmount = baseAmt + (newLevel - 1) * perLevel;
         }
 
         public override Dictionary<string, object?> ToJson()

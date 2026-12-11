@@ -57,8 +57,13 @@ namespace MicroAutoChess.Core
             int? ghostSourceId = null;
             if (ids.Count % 2 != 0)
             {
-                // Odd count: last player fights a ghost
-                ghostSourceId = ids[_rng.Next(ids.Count - 1)]; // pick from paired players
+                // Odd count: last player fights a ghost sourced from another player
+                int ghostFighterId = ids[^1];
+                var candidates = new List<int>();
+                for (int i = 0; i < ids.Count - 1; i++)
+                    if (ids[i] != ghostFighterId) candidates.Add(ids[i]);
+                if (candidates.Count > 0)
+                    ghostSourceId = candidates[_rng.Next(candidates.Count)];
             }
 
             var pairings = new List<MatchPairing>();

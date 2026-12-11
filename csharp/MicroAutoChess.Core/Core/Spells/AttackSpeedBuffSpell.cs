@@ -13,6 +13,14 @@ namespace MicroAutoChess.Core.Spells
             Ranged = false;
         }
 
+        public override void InitFromConfig()
+        {
+            if (Config == null) return;
+            BuffAmount = Config.BuffAmount;
+            SpellDelay = Config.SpellDelay;
+            Ranged = Config.Ranged;
+        }
+
         public override bool Prepare(Core.Unit source, Core.Board board)
         {
             Target = source;
@@ -49,7 +57,9 @@ namespace MicroAutoChess.Core.Spells
 
         public override void UpdateLevel(int newLevel)
         {
-            BuffAmount = 0.25 + (newLevel - 1) * 0.025;
+            double baseAmt = Config?.BuffAmount ?? 0.25;
+            double perLevel = Config?.BuffPerLevel ?? 0.025;
+            BuffAmount = baseAmt + (newLevel - 1) * perLevel;
         }
 
         public override Dictionary<string, object?> ToJson()

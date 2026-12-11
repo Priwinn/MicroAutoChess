@@ -1,4 +1,5 @@
 using System;
+using MicroAutoChess.Core.Items;
 
 namespace MicroAutoChess.Core
 {
@@ -14,6 +15,7 @@ namespace MicroAutoChess.Core
         MOVE_UNIT,          // reposition a unit (board↔board, bench↔board, bench↔bench)
         BUY_EXPERIENCE,
         LOCK_SHOP,
+        EQUIP_ITEM,         // equip an item from inventory onto a unit
     }
 
     /// <summary>
@@ -36,6 +38,10 @@ namespace MicroAutoChess.Core
         public (int, int)? FromPosition { get; set; }
         public (int, int)? ToPosition { get; set; }
 
+        // EQUIP_ITEM: the item to equip and the target unit
+        public Item? EquipItem { get; set; }
+        public Unit? EquipTargetUnit { get; set; }
+
         public PlayerAction(int playerId, PlayerActionType actionType)
         {
             PlayerId = playerId;
@@ -52,6 +58,7 @@ namespace MicroAutoChess.Core
                 PlayerActionType.MOVE_UNIT => $"Player {PlayerId}: MOVE {FromPosition} → {ToPosition}",
                 PlayerActionType.BUY_EXPERIENCE => $"Player {PlayerId}: BUY XP",
                 PlayerActionType.LOCK_SHOP => $"Player {PlayerId}: LOCK SHOP",
+                PlayerActionType.EQUIP_ITEM => $"Player {PlayerId}: EQUIP {EquipItem?.ItemType} on {EquipTargetUnit?.UnitType}",
                 _ => $"Player {PlayerId}: {ActionType}"
             };
         }

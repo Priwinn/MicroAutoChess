@@ -9,7 +9,7 @@ namespace MicroAutoChess.Core.UnitTypes
             health: 750, attack: 50, spellPower: 1, defense: 20, resistance: 25, range: 4)
         {
             Spell = SpellsFactory.GetSpellInstanceByName("single_target_magic_damage_dot"),
-            MaxMana = 60,
+            MaxMana = 40,
             AttackSpeed = 1.0
         };
 

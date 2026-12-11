@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.Linq;
+using MicroAutoChess.Core.Items;
 using MicroAutoChess.Core.Traits;
 
 namespace MicroAutoChess.Core
@@ -420,6 +421,23 @@ namespace MicroAutoChess.Core
                 _actionLog.Add($"[Round {CurrentRound}] Player {pid}: +{income} gold (interest: {interest}), +{Params.XpPerRound} XP → Level {player.Level}");
             }
 
+            // Item drops for combat winners
+            var itemTypes = (ItemType[])Enum.GetValues(typeof(ItemType));
+            foreach (var result in _lastRoundResults)
+            {
+                int winnerId = result.Winner == 1 ? result.Player1Id : result.Winner == 2 ? result.Player2Id : -1;
+                if (winnerId < 0 || !_players.ContainsKey(winnerId)) continue;
+                var winner = _players[winnerId];
+                if (winner.ItemInventory.Count >= Params.MaxItemInventory) continue;
+                if (_rng.NextDouble() < Params.ItemDropChance)
+                {
+                    var itemType = ItemRegistry.BasicItemTypes[_rng.Next(ItemRegistry.BasicItemTypes.Length)];
+                    var item = new Item(itemType);
+                    winner.ItemInventory.Add(item);
+                    _actionLog.Add($"[Round {CurrentRound}] Player {winnerId} received {item.GetDefinition(Params).Name}!");
+                }
+            }
+
             // Reset units for surviving players
             foreach (var pid in _alivePlayers)
             {
@@ -559,6 +577,7 @@ namespace MicroAutoChess.Core
                 PlayerActionType.MOVE_UNIT => HandleMoveUnit(action),
                 PlayerActionType.BUY_EXPERIENCE => HandleBuyExperience(action),
                 PlayerActionType.LOCK_SHOP => HandleLockShop(action),
+                PlayerActionType.EQUIP_ITEM => HandleEquipItem(action),
                 _ => PlayerActionResult.Fail($"Unknown action type: {action.ActionType}")
             };
         }
@@ -640,6 +659,14 @@ namespace MicroAutoChess.Core
                 board.RemoveUnit(unit.Position.Value);
             }
 
+            // Return equipped items to player inventory before removing the unit
+            foreach (var item in unit.EquippedItems)
+            {
+                if (player.ItemInventory.Count < Params.MaxItemInventory)
+                    player.ItemInventory.Add(item);
+            }
+            unit.EquippedItems.Clear();
+
             player.RemoveUnit(unit);
             player.Gold += refund;
             UnitBag.ReturnUnit(unit);
@@ -696,6 +723,8 @@ namespace MicroAutoChess.Core
                 return PlayerActionResult.Fail("Cannot buy XP during this phase");
 
             var player = _players[action.PlayerId];
+            if (player.Level >= Params.MaxLevel)
+                return PlayerActionResult.Fail("Already at max level");
             if (player.Gold < Params.BuyXpCost)
                 return PlayerActionResult.Fail("Not enough gold");
 
@@ -723,6 +752,58 @@ namespace MicroAutoChess.Core
                 _actionLog.Add($"[Round {CurrentRound}] {action}");
                 return PlayerActionResult.Ok("Shop locked — will persist next round");
             }
+        }
+
+        private PlayerActionResult HandleEquipItem(PlayerAction action)
+        {
+            if (Phase != PvPGamePhase.PREPARATION)
+                return PlayerActionResult.Fail("Can only equip items during PREPARATION phase");
+
+            if (action.EquipItem == null || action.EquipTargetUnit == null)
+                return PlayerActionResult.Fail("EquipItem and EquipTargetUnit required");
+
+            var player = _players[action.PlayerId];
+            var item = action.EquipItem;
+            var unit = action.EquipTargetUnit;
+
+            if (!player.ItemInventory.Contains(item))
+                return PlayerActionResult.Fail("Item not in player's inventory");
+
+            bool owned = player.Bench.Values.Any(u => u == unit) ||
+                         player.UnitsOnBoard.Values.Any(u => u == unit);
+            if (!owned)
+                return PlayerActionResult.Fail("Unit does not belong to this player");
+
+            // Try to merge with an existing basic item on the unit
+            var itemDef = item.GetDefinition(Params);
+            if (!itemDef.IsCombined)
+            {
+                for (int i = 0; i < unit.EquippedItems.Count; i++)
+                {
+                    var existing = unit.EquippedItems[i];
+                    if (existing.GetDefinition(Params).IsCombined) continue;
+                    var recipe = ItemRegistry.GetRecipe(existing.ItemType, item.ItemType);
+                    if (recipe.HasValue)
+                    {
+                        var existingDef = existing.GetDefinition(Params);
+                        var combined = new Item(recipe.Value);
+                        unit.EquippedItems[i] = combined;
+                        player.ItemInventory.Remove(item);
+                        var combinedDef = combined.GetDefinition(Params);
+                        _actionLog.Add($"[Round {CurrentRound}] {action}");
+                        return PlayerActionResult.Ok($"Combined {existingDef.Name} + {itemDef.Name} into {combinedDef.Name} on {unit.UnitType}");
+                    }
+                }
+            }
+
+            if (unit.EquippedItems.Count >= Params.MaxItemSlots)
+                return PlayerActionResult.Fail($"Unit already has {Params.MaxItemSlots} items equipped");
+
+            player.ItemInventory.Remove(item);
+            unit.EquippedItems.Add(item);
+
+            _actionLog.Add($"[Round {CurrentRound}] {action}");
+            return PlayerActionResult.Ok($"Equipped {item.GetDefinition(Params).Name} on {unit.UnitType}");
         }
 
         // =====================================================================
@@ -796,11 +877,26 @@ namespace MicroAutoChess.Core
             combatTeam1.MaxUnitsOnBoard = team1Source.MaxUnitsOnBoard;
             combatTeam2.MaxUnitsOnBoard = team2Source.MaxUnitsOnBoard;
 
-            // Copy bench from real players so it renders during combat
+            // Clone bench from real players so it renders during combat
+            // (must clone so Team property matches the combat team)
             foreach (var kv in team1Source.Bench)
-                combatTeam1.Bench[kv.Key] = kv.Value;
+            {
+                if (kv.Value != null)
+                {
+                    var clone = kv.Value.Clone();
+                    clone.Team = Team.TEAM_1;
+                    combatTeam1.Bench[kv.Key] = clone;
+                }
+            }
             foreach (var kv in team2Source.Bench)
-                combatTeam2.Bench[kv.Key] = kv.Value;
+            {
+                if (kv.Value != null)
+                {
+                    var clone = kv.Value.Clone();
+                    clone.Team = Team.TEAM_2;
+                    combatTeam2.Bench[kv.Key] = clone;
+                }
+            }
 
             // Assign combat players to the board BEFORE placing any units,
             // so that PlaceBoardUnit side effects target these throwaway
@@ -840,7 +936,7 @@ namespace MicroAutoChess.Core
                     board.PlaceBoardUnit(clone, clone.Position.Value);
             }
 
-            var engine = new CombatEngine(board, combatTeam1, combatTeam2, combatSeed: combatSeed);
+            var engine = new CombatEngine(board, combatTeam1, combatTeam2, combatSeed: combatSeed, gameParams: Params);
             _combatEngines[pairing.Player1Id] = engine;
         }
 

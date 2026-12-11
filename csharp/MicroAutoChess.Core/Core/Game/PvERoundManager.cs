@@ -14,11 +14,14 @@ namespace MicroAutoChess.Core
         public int InitialBudget { get; private set; }
         public int PlayerBudget { get; private set; }
 
+        public GameParams? Params { get; set; }
+
         private int _roundIndex = 0;
 
-        public PvERoundManager(List<object> configs, int initialBudget = 0)
+        public PvERoundManager(List<object> configs, int initialBudget = 0, GameParams? gameParams = null)
         {
             _configs = configs ?? new List<object>();
+            Params = gameParams;
             int firstInc = 0;
             if (_configs.Count > 0 && _configs[0] is LevelConfig lc) firstInc = lc.BudgetInc;
             InitialBudget = initialBudget + firstInc;
@@ -159,7 +162,7 @@ namespace MicroAutoChess.Core
                 var ut = kv.Value;
                 if (board.IsValidPosition(pos) && board.IsEmpty(pos))
                 {
-                    var u = new Unit(ut, UnitRarity.COMMON, team) { Position = pos };
+                    var u = new Unit(ut, UnitRarity.COMMON, team, Params) { Position = pos };
                     u.CurrentHealth = u.GetMaxHealth();
                     board.PlaceBoardUnit(u, pos);
                     placed.Add(u);

@@ -8,7 +8,7 @@ namespace MicroAutoChess.Core.UnitTypes
         public static UnitStats CreateStats() => new UnitStats(
             health: 1500, attack: 50, spellPower: 1, defense: 60, resistance: 60, range: 1)
         {
-            Spell = SpellsFactory.GetSpellInstanceByName("Heal"),
+            Spell = new SelfShieldSpell(),
             AttackSpeed = 0.8
         };
 

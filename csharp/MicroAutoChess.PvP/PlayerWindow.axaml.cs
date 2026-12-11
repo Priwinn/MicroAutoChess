@@ -5,6 +5,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using MicroAutoChess.AvaloniaApp;
 using MicroAutoChess.Core;
+using MicroAutoChess.Core.Items;
 using SkiaSharp;
 using System;
 using System.Collections.Generic;
@@ -28,6 +29,18 @@ namespace MicroAutoChess.PvPApp
         private int _lastMouseY;
         private List<(UnitType ut, int? cost)> _shopSpecs;
         private bool _gameOver;
+
+        // When the player releases a dragged unit, the move is enqueued and
+        // only applied on the next preparation tick. If we clear drag state
+        // immediately, the unit reappears at its original position for a few
+        // frames. We keep the drag overlay active until the unit's Position
+        // matches the intended target.
+        private bool _pendingMoveOverlay;
+        private Unit? _pendingMoveUnit;
+        private (int, int)? _pendingMoveTo;
+        private SkiaBoardVisualizer? _pendingMoveVisualizer;
+        private DateTime _pendingMoveStartedAt;
+        private readonly TimeSpan _pendingMoveTimeout = TimeSpan.FromMilliseconds(300);
 
         // During combat, we may render a different board (the host's board)
         private Board? _combatBoard;
@@ -75,6 +88,7 @@ namespace MicroAutoChess.PvPApp
             // Mouse tracking
             _image.PointerMoved += (s, ev) =>
             {
+                if (_pendingMoveOverlay) return;
                 var pt = ev.GetPosition(_image);
                 _lastMouseX = Math.Max(0, (int)pt.X);
                 _lastMouseY = Math.Max(0, (int)pt.Y);
@@ -104,6 +118,14 @@ namespace MicroAutoChess.PvPApp
 
         public void OnPreparationPhase()
         {
+            // Preserve damage data from combat visualizer before clearing references
+            if (_combatVisualizer != null)
+            {
+                foreach (var kv in _combatVisualizer.DamageDone) _skiaVisualizer.DamageDone[kv.Key] = kv.Value;
+                foreach (var kv in _combatVisualizer.DamageTaken) _skiaVisualizer.DamageTaken[kv.Key] = kv.Value;
+                foreach (var kv in _combatVisualizer.DamageMitigated) _skiaVisualizer.DamageMitigated[kv.Key] = kv.Value;
+                foreach (var kv in _combatVisualizer.UnitInfo) _skiaVisualizer.UnitInfo[kv.Key] = kv.Value;
+            }
             // Switch back to own board
             _combatBoard = null;
             _combatVisualizer = null;
@@ -111,15 +133,18 @@ namespace MicroAutoChess.PvPApp
             _inspectedPlayerId = null;
             _inspectedBoard = null;
             _inspectedVisualizer = null;
+            // Clear pinned tooltip (unit refs may be stale)
+            _skiaVisualizer.ClearPinnedTooltip();
             UpdateShopSpecs();
         }
 
         public void OnCombatPhase()
         {
-            // Clear inspection when combat starts (board state changes)
+            // Clear inspection and tooltip when combat starts (board state changes)
             _inspectedPlayerId = null;
             _inspectedBoard = null;
             _inspectedVisualizer = null;
+            _skiaVisualizer.ClearPinnedTooltip();
 
             // Determine which board hosts our combat
             var hostId = _manager.GetCombatHostForPlayer(_playerId);
@@ -134,7 +159,15 @@ namespace MicroAutoChess.PvPApp
                 _combatVisualizer = new SkiaBoardVisualizer(
                     _combatBoard, renderFps: 30, cellRadius: baseCell,
                     margin: 16, windowWidth: w, windowHeight: h);
-                _combatVisualizer.ViewerTeam = _myPlayer.team;
+                // Determine our combat team from the board (may differ from original team)
+                if (_combatBoard.Players.ContainsKey(Team.TEAM_1)
+                    && _combatBoard.Players[Team.TEAM_1].PlayerId == _playerId)
+                    _combatVisualizer.ViewerTeam = Team.TEAM_1;
+                else if (_combatBoard.Players.ContainsKey(Team.TEAM_2)
+                    && _combatBoard.Players[Team.TEAM_2].PlayerId == _playerId)
+                    _combatVisualizer.ViewerTeam = Team.TEAM_2;
+                else
+                    _combatVisualizer.ViewerTeam = _myPlayer.team;
             }
             else
             {
@@ -157,10 +190,29 @@ namespace MicroAutoChess.PvPApp
 
         private void OnPointerPressed(object? s, Avalonia.Input.PointerPressedEventArgs ev)
         {
+            if (_pendingMoveOverlay) return;
             var pt = ev.GetPosition(_image);
             int mx = Math.Max(0, (int)pt.X);
             int my = Math.Max(0, (int)pt.Y);
             var viz = ActiveVisualizer;
+
+            // Right-click: pin unit tooltip
+            var currentPoint = ev.GetCurrentPoint(_image);
+            if (currentPoint.Properties.IsRightButtonPressed)
+            {
+                viz.TryPinTooltip(mx, my);
+                ev.Pointer.Capture(null);
+                return;
+            }
+
+            // Left-click while tooltip is pinned: close tooltip, does not consume click
+            if (viz.HasPinnedTooltip)
+            {
+                viz.ClearPinnedTooltip();
+                // ev.Pointer.Capture(null);
+                // return;
+            }
+
             var pauseRect = viz.GetPauseButtonRect();
             var speedUpRect = viz.GetSpeedUpRect();
             var speedDownRect = viz.GetSpeedDownRect();
@@ -215,9 +267,27 @@ namespace MicroAutoChess.PvPApp
                             _inspectedVisualizer = new SkiaBoardVisualizer(
                                 _inspectedBoard, renderFps: 30, cellRadius: baseCell,
                                 margin: 16, windowWidth: w, windowHeight: h);
+                            // Determine the inspected player's team on the viewed board.
+                            // During combat, they may have been reassigned to a different team.
+                            Team inspectedTeam;
+                            if (_manager.Phase == PvPGamePhase.COMBAT
+                                && _inspectedBoard.Players.ContainsKey(Team.TEAM_1)
+                                && _inspectedBoard.Players[Team.TEAM_1].PlayerId == entry.PlayerId)
+                            {
+                                inspectedTeam = Team.TEAM_1;
+                            }
+                            else if (_manager.Phase == PvPGamePhase.COMBAT
+                                && _inspectedBoard.Players.ContainsKey(Team.TEAM_2)
+                                && _inspectedBoard.Players[Team.TEAM_2].PlayerId == entry.PlayerId)
+                            {
+                                inspectedTeam = Team.TEAM_2;
+                            }
+                            else
+                            {
+                                inspectedTeam = _manager.GetPlayer(entry.PlayerId).team;
+                            }
                             // Show the inspected player as red/top (enemy perspective):
                             // set ViewerTeam to the OPPOSITE of the inspected player's team
-                            var inspectedTeam = _manager.GetPlayer(entry.PlayerId).team;
                             _inspectedVisualizer.ViewerTeam = inspectedTeam == Team.TEAM_1 ? Team.TEAM_2 : Team.TEAM_1;
                             // Swap team colors so the inspected player always renders as red
                             var otherTeam = inspectedTeam == Team.TEAM_1 ? Team.TEAM_2 : Team.TEAM_1;
@@ -252,6 +322,39 @@ namespace MicroAutoChess.PvPApp
                     UpdateShopSpecs();
                     ev.Pointer.Capture(null);
                     return;
+                }
+
+                // Item inventory tab toggle
+                if (viz.TryToggleItemTab(mx, my))
+                {
+                    ev.Pointer.Capture(null);
+                    return;
+                }
+
+                // Item inventory clicks (when panel is open)
+                if (viz.TrySelectItem(mx, my, _myPlayer))
+                {
+                    ev.Pointer.Capture(null);
+                    return;
+                }
+
+                // If an item is selected, try equipping it on a clicked unit
+                if (viz.SelectedItemIndex >= 0)
+                {
+                    var equipResult = viz.TryEquipItemOnUnit(mx, my, _myPlayer, _manager.Params.MaxItemSlots);
+                    if (equipResult.HasValue)
+                    {
+                        var (item, unit) = equipResult.Value;
+                        var equipAction = new PlayerAction(_playerId, PlayerActionType.EQUIP_ITEM)
+                        {
+                            EquipItem = item,
+                            EquipTargetUnit = unit
+                        };
+                        _manager.EnqueueAction(equipAction);
+                        viz.SelectedItemIndex = -1;
+                        ev.Pointer.Capture(null);
+                        return;
+                    }
                 }
 
                 int total = _shopSpecs.Count;
@@ -293,8 +396,12 @@ namespace MicroAutoChess.PvPApp
             {
                 if (_manager.Phase == PvPGamePhase.PREPARATION)
                 {
+                    // Clear damage meters and tooltip when starting new combat
                     viz.DamageDone.Clear();
+                    viz.DamageTaken.Clear();
+                    viz.DamageMitigated.Clear();
                     viz.UnitInfo.Clear();
+                    viz.ClearPinnedTooltip();
                     _orchestrator.RequestBeginCombat();
                 }
                 ev.Pointer.Capture(null);
@@ -311,6 +418,7 @@ namespace MicroAutoChess.PvPApp
 
         private void OnPointerReleased(object? s, Avalonia.Input.PointerReleasedEventArgs ev)
         {
+            if (_pendingMoveOverlay) return;
             var pt = ev.GetPosition(_image);
             int mx = Math.Max(0, (int)pt.X);
             int my = Math.Max(0, (int)pt.Y);
@@ -376,18 +484,148 @@ namespace MicroAutoChess.PvPApp
                 }
                 else
                 {
+                    // Validate move before enabling the pending overlay.
+                    // This avoids cases where the board rejects the move
+                    // (e.g. moving into the opponent half) but the UI would
+                    // otherwise keep showing the overlay until the queued
+                    // action is processed.
+                    if (!CanPreviewMove(dragFrom.Value, targetPos.Value, viz))
+                    {
+                        viz.ClearDragState();
+                        return false;
+                    }
+
                     var moveAction = new PlayerAction(_playerId, PlayerActionType.MOVE_UNIT)
                     {
                         FromPosition = dragFrom.Value,
                         ToPosition = targetPos.Value
                     };
+
+                    // Start the pending overlay and keep drag state alive until
+                    // the manager applies the move.
+                    _pendingMoveOverlay = true;
+                    _pendingMoveUnit = dragged;
+                    _pendingMoveTo = targetPos.Value;
+                    _pendingMoveVisualizer = viz;
+                    _pendingMoveStartedAt = DateTime.UtcNow;
+                    LockMouseToCellCenter(viz, targetPos.Value);
+
                     _manager.EnqueueAction(moveAction);
                     moved = true;
+                    return moved; // Do not clear drag state yet.
                 }
             }
 
             viz.ClearDragState();
             return moved;
+        }
+
+        private bool CanPreviewMove((int, int) fromPos, (int, int) toPos, SkiaBoardVisualizer viz)
+        {
+            // Only preview moves that will actually be executed on our board.
+            if (!ReferenceEquals(viz.Board, _myBoard)) return false;
+
+            var board = _myBoard;
+            var team = _myPlayer.team;
+
+            if (fromPos == toPos) return false;
+
+            // Bench coordinates are encoded as: (-1, benchIndex) for TEAM_1, (-2, benchIndex) for TEAM_2.
+            if ((fromPos.Item1 == -1 || toPos.Item1 == -1) && team != Team.TEAM_1) return false;
+            if ((fromPos.Item1 == -2 || toPos.Item1 == -2) && team != Team.TEAM_2) return false;
+
+            // Board coordinates are only allowed in the player's own initial zone.
+            var validBoardPositions = board.GetInitialPositions(team);
+            if (fromPos.Item1 >= 0 && !validBoardPositions.Contains(fromPos)) return false;
+            if (toPos.Item1 >= 0 && !validBoardPositions.Contains(toPos)) return false;
+
+            // ---- bench → board
+            if (fromPos.Item1 < 0 && toPos.Item1 >= 0)
+            {
+                if (fromPos.Item2 < 0 || fromPos.Item2 >= board.BenchSize) return false;
+                var benchUnit = board.GetBenchUnit(team, fromPos.Item2);
+                if (benchUnit == null) return false;
+
+                if (!board.Cells.TryGetValue(toPos, out var toCell)) return false;
+                var toUnit = toCell.Unit;
+                if (toUnit != null && toUnit.Team != team) return false; // can't place onto enemy
+
+                // If target is empty, ensure we're not exceeding max units on board.
+                if (toUnit == null && _myPlayer.UnitsOnBoard.Count >= _myPlayer.MaxUnitsOnBoard)
+                    return false;
+
+                return true;
+            }
+
+            // ---- board → bench
+            if (fromPos.Item1 >= 0 && toPos.Item1 < 0)
+            {
+                if (!board.Cells.TryGetValue(fromPos, out var fromCell)) return false;
+                var fromUnit = fromCell.Unit;
+                if (fromUnit == null || fromUnit.Team != team) return false;
+
+                if (toPos.Item2 < 0 || toPos.Item2 >= board.BenchSize) return false;
+                return true; // swap with an existing bench unit is allowed (same team)
+            }
+
+            // ---- board → board
+            if (fromPos.Item1 >= 0 && toPos.Item1 >= 0)
+            {
+                if (!board.Cells.TryGetValue(fromPos, out var fromCell)) return false;
+                if (!board.Cells.TryGetValue(toPos, out var toCell)) return false;
+                var fromUnit = fromCell.Unit;
+                if (fromUnit == null || fromUnit.Team != team) return false;
+
+                var toUnit = toCell.Unit;
+                if (toUnit != null && toUnit.Team != team) return false; // can't capture enemy
+                return true;
+            }
+
+            // ---- bench → bench
+            if (fromPos.Item1 < 0 && toPos.Item1 < 0)
+            {
+                if (fromPos.Item2 < 0 || fromPos.Item2 >= board.BenchSize) return false;
+                if (toPos.Item2 < 0 || toPos.Item2 >= board.BenchSize) return false;
+
+                var fromBenchUnit = board.GetBenchUnit(team, fromPos.Item2);
+                if (fromBenchUnit == null) return false;
+
+                var toBenchUnit = board.GetBenchUnit(team, toPos.Item2);
+                if (toBenchUnit != null && toBenchUnit.Team != team) return false;
+                return true;
+            }
+
+            return false;
+        }
+
+        private void LockMouseToCellCenter(SkiaBoardVisualizer viz, (int, int) pos)
+        {
+            // We draw the dragged unit at the passed mouse coords, so "locking"
+            // the mouse to the intended destination makes the overlay appear
+            // to snap directly into the destination cell/bench slot.
+            if (pos.Item1 >= 0)
+            {
+                var cellPix = viz.CellPixel(pos);
+                _lastMouseX = cellPix.Item1 + viz.LeftOffset + viz.Margin;
+                _lastMouseY = cellPix.Item2 + viz.TopMargin + viz.CellRadius + 4;
+                return;
+            }
+
+            // Bench: pos.Item1 is -1 (TEAM_1 top bench) or -2 (TEAM_2 bottom bench).
+            var row = pos.Item1;
+            var col = pos.Item2;
+            if (row != -1 && row != -2) return;
+            if (col < 0 || col >= viz.Board.BenchSize) return;
+
+            int displayCol = viz.ViewerTeam == Team.TEAM_1 ? (viz.Board.BenchSize - 1 - col) : col;
+            int centerX = (int)(displayCol * viz.CellRadius * 1.5 + viz.LeftOffset + viz.Margin);
+            bool isTop = viz.ViewerTeam == Team.TEAM_1 ? (row == -2) : (row == -1);
+            int centerY = isTop
+                ? (viz.Margin + viz.CellRadius + 4)
+                : (viz.TopMargin + (int)(1.5 * viz.CellRadius) + 4 + (int)(1.5 * viz.CellRadius * viz.Board.Height));
+
+            _lastMouseX = Math.Max(0, centerX);
+            _lastMouseY = Math.Max(0, centerY);
         }
 
         // =====================================================================
@@ -438,6 +676,27 @@ namespace MicroAutoChess.PvPApp
             // Keep shop specs in sync with actual player state (actions are processed asynchronously)
             if (_manager.Phase == PvPGamePhase.PREPARATION)
                 UpdateShopSpecs();
+
+            // If we enqueued a MOVE_UNIT, wait until the unit position matches
+            // the target before clearing drag state.
+            if (_pendingMoveOverlay && _pendingMoveVisualizer != null)
+            {
+                bool done =
+                    _pendingMoveUnit != null &&
+                    _pendingMoveTo.HasValue &&
+                    _pendingMoveUnit.Position.HasValue &&
+                    _pendingMoveUnit.Position.Value.Equals(_pendingMoveTo.Value);
+
+                bool timedOut = (DateTime.UtcNow - _pendingMoveStartedAt) > _pendingMoveTimeout;
+                if (done || timedOut)
+                {
+                    _pendingMoveOverlay = false;
+                    _pendingMoveUnit = null;
+                    _pendingMoveTo = null;
+                    _pendingMoveVisualizer.ClearDragState();
+                    _pendingMoveVisualizer = null;
+                }
+            }
 
             var bounds = this.ClientSize;
             int w = Math.Max(1, (int)bounds.Width);

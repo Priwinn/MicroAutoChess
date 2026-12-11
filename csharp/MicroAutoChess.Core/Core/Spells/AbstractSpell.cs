@@ -15,6 +15,9 @@ namespace MicroAutoChess.Core.Spells
         public bool ProjectileAnimation { get; set; } = false;
         public bool OnHitAnimation { get; set; } = false;
 
+        /// <summary>Optional config from GameParams. When set, spell values are driven by config.</summary>
+        public SpellParamsConfig? Config { get; set; }
+
         protected AbstractSpell(string name)
         {
             Name = name;
@@ -39,6 +42,9 @@ namespace MicroAutoChess.Core.Spells
         public virtual Dictionary<string, object?>? OnHitRenderCallback(Core.Unit source, Core.Board board) => null;
 
         public virtual void UpdateLevel(int newLevel) { }
+
+        /// <summary>Apply values from Config. Called by SpellsFactory after setting Config.</summary>
+        public virtual void InitFromConfig() { }
 
         /// <summary>Serialize spell state to a JSON-friendly dictionary of primitives.</summary>
         public virtual Dictionary<string, object?> ToJson()

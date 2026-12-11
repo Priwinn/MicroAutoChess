@@ -17,6 +17,17 @@ namespace MicroAutoChess.Core.Spells
             this.Range = 5;
         }
 
+        public override void InitFromConfig()
+        {
+            if (Config == null) return;
+            Damage = Config.BaseDamage;
+            Bounces = Config.Bounces;
+            DamageReduction = Config.DamageReduction;
+            SpellDelay = Config.SpellDelay;
+            Range = Config.Range;
+            Ranged = Config.Ranged;
+        }
+
         public override bool Prepare(Core.Unit source, Core.Board board)
         {
             Target = source.CurrentTarget;
@@ -127,7 +138,12 @@ namespace MicroAutoChess.Core.Spells
 
         public override void UpdateLevel(int newLevel)
         {
-            Damage = 200.0 + (newLevel - 1) * 100.0;
+            double baseDmg = Config?.BaseDamage ?? 200.0;
+            double perLevel = Config?.DamagePerLevel ?? 100.0;
+            Damage = baseDmg + (newLevel - 1) * perLevel;
+            int baseBounces = Config?.Bounces ?? 3;
+            int bouncesPerLvl = Config?.BouncesPerLevel ?? 1;
+            Bounces = baseBounces + (newLevel - 1) * bouncesPerLvl;
             Bounces = 3 + (newLevel - 1);
         }
 

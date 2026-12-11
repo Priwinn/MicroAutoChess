@@ -78,6 +78,8 @@ namespace MicroAutoChess.Core
         RESISTANCE,
         ATTACK_SPEED,
         SPELL_POWER,
-        HEALTH
+        HEALTH,
+        MANA_REGEN,
+        LIFE_STEAL
     }
 }

@@ -10,10 +10,18 @@ namespace MicroAutoChess.Core.Traits
     public static class TraitManager
     {
         /// <summary>
+        /// Resolve the trait definitions to use, preferring GameParams if available.
+        /// </summary>
+        private static Dictionary<TraitType, TraitDefinition> GetDefinitions(GameParams? gp)
+        {
+            return gp?.TraitDefinitions ?? TraitRegistry.Definitions;
+        }
+
+        /// <summary>
         /// Count unique unit types that contribute to each trait for a set of board units.
         /// Only distinct UnitTypes count (multiple copies of the same type don't stack).
         /// </summary>
-        public static Dictionary<TraitType, int> CountTraits(IEnumerable<Unit> boardUnits)
+        public static Dictionary<TraitType, int> CountTraits(IEnumerable<Unit> boardUnits, GameParams? gp = null)
         {
             var counts = new Dictionary<TraitType, int>();
             var seenTypes = new HashSet<UnitType>();
@@ -23,7 +31,7 @@ namespace MicroAutoChess.Core.Traits
                 if (unit == null || !unit.IsAlive()) continue;
                 if (!seenTypes.Add(unit.UnitType)) continue;
 
-                foreach (var trait in Unit.GetTraits(unit.UnitType))
+                foreach (var trait in Unit.GetTraits(unit.UnitType, gp))
                 {
                     counts.TryGetValue(trait, out int current);
                     counts[trait] = current + 1;
@@ -38,13 +46,14 @@ namespace MicroAutoChess.Core.Traits
         /// Returns trait → (definition, active breakpoint) pairs.
         /// </summary>
         public static Dictionary<TraitType, (TraitDefinition Def, TraitBreakpoint Breakpoint)> GetActiveBreakpoints(
-            Dictionary<TraitType, int> traitCounts)
+            Dictionary<TraitType, int> traitCounts, GameParams? gp = null)
         {
             var active = new Dictionary<TraitType, (TraitDefinition, TraitBreakpoint)>();
+            var defs = GetDefinitions(gp);
 
             foreach (var (traitType, count) in traitCounts)
             {
-                if (!TraitRegistry.Definitions.TryGetValue(traitType, out var def)) continue;
+                if (!defs.TryGetValue(traitType, out var def)) continue;
 
                 TraitBreakpoint? best = null;
                 foreach (var bp in def.Breakpoints)
@@ -63,17 +72,17 @@ namespace MicroAutoChess.Core.Traits
         /// <summary>
         /// Apply trait bonuses to a team's board units as status effects.
         /// </summary>
-        public static void ApplyTraitBonuses(IEnumerable<Unit> boardUnits, Team team)
+        public static void ApplyTraitBonuses(IEnumerable<Unit> boardUnits, Team team, GameParams? gp = null)
         {
             var unitList = boardUnits.Where(u => u != null && u.IsAlive()).ToList();
-            var traitCounts = CountTraits(unitList);
-            var activeBreakpoints = GetActiveBreakpoints(traitCounts);
+            var traitCounts = CountTraits(unitList, gp);
+            var activeBreakpoints = GetActiveBreakpoints(traitCounts, gp);
 
             // Build lookup of which units have which traits
             var unitTraits = new Dictionary<int, HashSet<TraitType>>();
             foreach (var unit in unitList)
             {
-                unitTraits[unit.Id] = new HashSet<TraitType>(Unit.GetTraits(unit.UnitType));
+                unitTraits[unit.Id] = new HashSet<TraitType>(Unit.GetTraits(unit.UnitType, gp));
             }
 
             foreach (var (traitType, (def, breakpoint)) in activeBreakpoints)
@@ -131,7 +140,7 @@ namespace MicroAutoChess.Core.Traits
             // Apply new effects to board units only
             var boardUnits = player.UnitsOnBoard.Values.Where(u => u != null).Select(u => u!).ToList();
             if (boardUnits.Count > 0)
-                ApplyTraitBonuses(boardUnits, player.team);
+                ApplyTraitBonuses(boardUnits, player.team, player.GameParams);
 
             // Reset health for all units (during prep all units should be at full health)
             foreach (var u in allUnits)
@@ -156,15 +165,16 @@ namespace MicroAutoChess.Core.Traits
         /// Returns a summary of active traits for display purposes.
         /// Each entry has the trait name, current count, active breakpoint, and next breakpoint.
         /// </summary>
-        public static List<TraitSummary> GetTraitSummary(IEnumerable<Unit> boardUnits)
+        public static List<TraitSummary> GetTraitSummary(IEnumerable<Unit> boardUnits, GameParams? gp = null)
         {
             var unitList = boardUnits.Where(u => u != null).ToList();
-            var traitCounts = CountTraits(unitList);
+            var traitCounts = CountTraits(unitList, gp);
             var summaries = new List<TraitSummary>();
+            var defs = GetDefinitions(gp);
 
             foreach (var (traitType, count) in traitCounts)
             {
-                if (!TraitRegistry.Definitions.TryGetValue(traitType, out var def)) continue;
+                if (!defs.TryGetValue(traitType, out var def)) continue;
 
                 TraitBreakpoint? activeBreakpoint = null;
                 TraitBreakpoint? nextBreakpoint = null;

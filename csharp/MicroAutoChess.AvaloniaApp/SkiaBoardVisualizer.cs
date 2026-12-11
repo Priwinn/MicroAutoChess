@@ -1,9 +1,11 @@
 using SkiaSharp;
 using MicroAutoChess.Core;
+using MicroAutoChess.Core.Items;
 using MicroAutoChess.Core.Spells;
 using MicroAutoChess.Core.Traits;
 using System.Collections.Generic;
 using System;
+using System.Linq;
 
 namespace MicroAutoChess.AvaloniaApp
 {
@@ -82,23 +84,43 @@ namespace MicroAutoChess.AvaloniaApp
 		private Random _rand = new Random();
 
 		// Runtime state containers
-		public Dictionary<int, double> DamageDone { get; } = new Dictionary<int, double>();
-		public Dictionary<int, double> DamageTaken { get; } = new Dictionary<int, double>();
-		public Dictionary<int, double> DamageMitigated { get; } = new Dictionary<int, double>();
+		public Dictionary<int, (double physical, double magical, double trueDmg)> DamageDone { get; } = new();
+		public Dictionary<int, (double physical, double magical, double trueDmg)> DamageTaken { get; } = new();
+		public Dictionary<int, (double physical, double magical, double trueDmg)> DamageMitigated { get; } = new();
 		public Dictionary<int, (string symbol, Team team)> UnitInfo { get; } = new Dictionary<int, (string, Team)>();
 
 		// Damage meter tab state: 0 = Damage Done, 1 = Damage Taken, 2 = Damage Mitigated
 		public int ActiveMeterTab { get; set; } = 0;
 		private static readonly string[] MeterTabLabels = { "Done", "Taken", "Mitigated" };
 
+		// Pinned tooltip state (right-click to show, click anywhere to close)
+		public Unit? PinnedTooltipUnit { get; set; }
+		public (int, int)? PinnedTooltipPos { get; set; }
+		public bool HasPinnedTooltip => PinnedTooltipUnit != null;
+
 		// Performance flags
 		public bool UseAntialiasing { get; set; } = false;
+
+		/// <summary>Font typeface used for all text rendering. Defaults to Segoe UI Symbol for broad Unicode support.</summary>
+		public SKTypeface FontTypeface { get; set; } = SKTypeface.FromFamilyName("Segoe UI Symbol") ?? SKTypeface.Default;
 
 		/// <summary>
 		/// The team of the viewing player. When TEAM_1, the board is mirrored
 		/// so the viewer's units always appear at the bottom.
+		/// Setting this also updates TeamColors so that the viewer team is always blue.
 		/// </summary>
-		public Team ViewerTeam { get; set; } = Team.TEAM_2;
+		private Team _viewerTeam = Team.TEAM_2;
+		public Team ViewerTeam
+		{
+			get => _viewerTeam;
+			set
+			{
+				_viewerTeam = value;
+				var otherTeam = value == Team.TEAM_1 ? Team.TEAM_2 : Team.TEAM_1;
+				TeamColors[value] = new SKColor(60, 140, 220);     // viewer = blue
+				TeamColors[otherTeam] = new SKColor(220, 100, 100); // opponent = red
+			}
+		}
 		private int _mirrorSumX;
 		private int _mirrorSumY;
 
@@ -232,7 +254,7 @@ namespace MicroAutoChess.AvaloniaApp
 			int tabX = chartX + 8;
 			int tabH = tabFontSize + tabPadY * 2;
 
-			using var measPaint = new SKPaint { TextSize = tabFontSize, IsAntialias = UseAntialiasing };
+			using var measPaint = new SKPaint { TextSize = tabFontSize, IsAntialias = UseAntialiasing, Typeface = FontTypeface };
 			for (int t = 0; t < MeterTabLabels.Length; t++)
 			{
 				float tw = measPaint.MeasureText(MeterTabLabels[t]);
@@ -242,6 +264,74 @@ namespace MicroAutoChess.AvaloniaApp
 				tabX += tabW + tabGap;
 			}
 			return -1;
+		}
+
+		/// <summary>Hit-test board and bench cells to find a unit at the given mouse position.</summary>
+		private (Unit unit, (int, int) pos)? FindUnitAtMouse(int mouseX, int mouseY)
+		{
+			(int, int)? pos = null;
+			foreach (var kv in Board.Cells)
+			{
+				var cellPos = kv.Key;
+				var cellPix = CellPixel(cellPos);
+				int centerX = cellPix.Item1 + LeftOffset + Margin;
+				int centerY = cellPix.Item2 + TopMargin + CellRadius + 4;
+				var corners = Board.GetCellCorners((centerX, centerY), CellRadius);
+				if (PointInPolygon(mouseX, mouseY, corners)) { pos = cellPos; break; }
+			}
+			if (!pos.HasValue)
+			{
+				for (int col = 0; col < Board.BenchSize; col++)
+				{
+					var topCenter = GetBenchCellCenter((-1, col));
+					if (topCenter.HasValue)
+					{
+						var corners = GetBenchCellCorners(topCenter.Value, CellRadius);
+						if (PointInPolygon(mouseX, mouseY, corners)) { pos = (-1, col); break; }
+					}
+					var botCenter = GetBenchCellCenter((-2, col));
+					if (botCenter.HasValue)
+					{
+						var corners = GetBenchCellCorners(botCenter.Value, CellRadius);
+						if (PointInPolygon(mouseX, mouseY, corners)) { pos = (-2, col); break; }
+					}
+				}
+			}
+			if (!pos.HasValue) return null;
+
+			Unit? unit = null;
+			if (pos.Value.Item1 < 0)
+			{
+				Team team = pos.Value.Item1 == -1 ? Team.TEAM_1 : Team.TEAM_2;
+				unit = Board.GetBenchUnit(team, pos.Value.Item2);
+			}
+			else
+			{
+				var cell = Board.Cells[pos.Value];
+				if (cell != null) unit = cell.Unit;
+			}
+			if (unit == null) return null;
+			return (unit, pos.Value);
+		}
+
+		/// <summary>Right-click: pin a tooltip for the unit at the given mouse position.</summary>
+		public bool TryPinTooltip(int mouseX, int mouseY)
+		{
+			var result = FindUnitAtMouse(mouseX, mouseY);
+			if (result.HasValue)
+			{
+				PinnedTooltipUnit = result.Value.unit;
+				PinnedTooltipPos = result.Value.pos;
+				return true;
+			}
+			return false;
+		}
+
+		/// <summary>Close the pinned tooltip.</summary>
+		public void ClearPinnedTooltip()
+		{
+			PinnedTooltipUnit = null;
+			PinnedTooltipPos = null;
 		}
 
 		public bool BeginDragAt(int mouseX, int mouseY)
@@ -367,15 +457,21 @@ namespace MicroAutoChess.AvaloniaApp
 			DrawChainAnimations(now, canvas);
 			DrawParticles(now, canvas);
 			DrawDeathAnimations(now, canvas);
-			DrawDamageCharts(engine, canvas);
+			// Show pinned tooltip in the damage meter panel area, or damage charts
+			if (HasPinnedTooltip)
+				DrawPinnedTooltipInPanel(canvas);
+			else
+				DrawDamageCharts(engine, canvas);
 			DrawFloatingTexts(now, canvas);
 			DrawSpeedButtons(canvas, engineFps);
 			DrawPauseButton(canvas, paused);
 			DrawSpawnButtons(canvas, spawnSpecs, spawnBudget, mouseX, mouseY);
 			DrawShopPanel(canvas, spawnSpecs?.Count ?? 5, spawnBudget, player, gameParams, mouseX, mouseY);
 			DrawPlayerListPanel(canvas, playerList, inspectedPlayerId, mouseX, mouseY);
-			DrawTraitPanel(canvas, engine, viewedPlayer ?? player, mouseX, mouseY);
-			DrawHoverTooltip(canvas, mouseX, mouseY);
+			// Item inventory tab + panel overlay the trait panel when open
+			if (!ItemInventoryOpen)
+				DrawTraitPanel(canvas, engine, viewedPlayer ?? player, mouseX, mouseY);
+			DrawItemInventoryPanel(canvas, player, mouseX, mouseY);
 			if (_draggedUnit != null)
 			{
 				// update hover cell based on passed mouse coords
@@ -405,7 +501,7 @@ namespace MicroAutoChess.AvaloniaApp
 				string tip = "Drag here to sell unit";
 				int pad = Math.Max(4, CellRadius / 6);
 				int bigSize = Math.Max(12, TooltipFontSize * 2);
-				using (var textPaint = new SKPaint { Color = new SKColor(240, 240, 240), IsAntialias = UseAntialiasing, TextSize = bigSize })
+				using (var textPaint = new SKPaint { Color = new SKColor(240, 240, 240), IsAntialias = UseAntialiasing, TextSize = bigSize, Typeface = FontTypeface })
 				{
 					var tb = new SKRect();
 					textPaint.MeasureText(tip, ref tb);
@@ -631,8 +727,12 @@ namespace MicroAutoChess.AvaloniaApp
 			if (src != null)
 			{
 				int sid = src.Id;
-				if (!DamageDone.ContainsKey(sid)) DamageDone[sid] = 0.0;
-				DamageDone[sid] += dmg;
+				if (!DamageDone.ContainsKey(sid)) DamageDone[sid] = (0, 0, 0);
+				var dd = DamageDone[sid];
+				if (ev.DmgType == Core.DamageType.PHYSICAL) dd.physical += dmg;
+				else if (ev.DmgType == Core.DamageType.MAGICAL) dd.magical += dmg;
+				else dd.trueDmg += dmg;
+				DamageDone[sid] = dd;
 				string sym = src?.GetSymbol() ?? "?";
 				Team team = src.Team;
 				UnitInfo[sid] = (sym, team);
@@ -642,10 +742,18 @@ namespace MicroAutoChess.AvaloniaApp
 			if (target != null)
 			{
 				int tid = target.Id;
-				if (!DamageTaken.ContainsKey(tid)) DamageTaken[tid] = 0.0;
-				DamageTaken[tid] += dmg;
-				if (!DamageMitigated.ContainsKey(tid)) DamageMitigated[tid] = 0.0;
-				DamageMitigated[tid] += ev.DamageMitigated;
+				if (!DamageTaken.ContainsKey(tid)) DamageTaken[tid] = (0, 0, 0);
+				var dt = DamageTaken[tid];
+				if (ev.DmgType == Core.DamageType.PHYSICAL) dt.physical += dmg;
+				else if (ev.DmgType == Core.DamageType.MAGICAL) dt.magical += dmg;
+				else dt.trueDmg += dmg;
+				DamageTaken[tid] = dt;
+				if (!DamageMitigated.ContainsKey(tid)) DamageMitigated[tid] = (0, 0, 0);
+				var dm = DamageMitigated[tid];
+				if (ev.DmgType == Core.DamageType.PHYSICAL) dm.physical += ev.DamageMitigated;
+				else if (ev.DmgType == Core.DamageType.MAGICAL) dm.magical += ev.DamageMitigated;
+				else dm.trueDmg += ev.DamageMitigated;
+				DamageMitigated[tid] = dm;
 				string sym = target.GetSymbol() ?? "?";
 				Team team = target.Team;
 				UnitInfo[tid] = (sym, team);
@@ -1300,17 +1408,16 @@ namespace MicroAutoChess.AvaloniaApp
 		private void DrawDamageCharts(CombatEngine? engine, SKCanvas canvas)
 		{
 			// Pick the data source based on active tab
-			Dictionary<int, double> activeData;
+			Dictionary<int, (double physical, double magical, double trueDmg)> activeData;
 			switch (ActiveMeterTab)
 			{
 				case 1: activeData = DamageTaken; break;
 				case 2: activeData = DamageMitigated; break;
 				default: activeData = DamageDone; break;
 			}
-			if (engine == null || activeData == null || activeData.Count == 0)
+			if (activeData == null || activeData.Count == 0)
 			{
 				// Still draw the panel + tabs even when empty
-				if (engine == null) return;
 			}
 
 			int spacing = 12;
@@ -1334,7 +1441,7 @@ namespace MicroAutoChess.AvaloniaApp
 			int tabX = chartX + 8;
 			for (int t = 0; t < MeterTabLabels.Length; t++)
 			{
-				using var measPaint = new SKPaint { TextSize = tabFontSize, IsAntialias = UseAntialiasing };
+				using var measPaint = new SKPaint { TextSize = tabFontSize, IsAntialias = UseAntialiasing, Typeface = FontTypeface };
 				float tw = measPaint.MeasureText(MeterTabLabels[t]);
 				int tabW = (int)tw + tabPadX * 2;
 				int tabH = tabFontSize + tabPadY * 2;
@@ -1362,27 +1469,34 @@ namespace MicroAutoChess.AvaloniaApp
 				return;
 			}
 
-			// bucket units by team
-			var unitsByTeam = new Dictionary<Team, List<(string symbol, Team team, double dmg)>>()
+			// bucket units by team with per-type breakdown
+			var unitsByTeam = new Dictionary<Team, List<(string symbol, Team team, double physical, double magical, double trueDmg, double total)>>()
 			{
-				{Team.TEAM_1, new List<(string symbol, Team team, double dmg)>()},
-				{Team.TEAM_2, new List<(string symbol, Team team, double dmg)>()}
+				{Team.TEAM_1, new()},
+				{Team.TEAM_2, new()}
 			};
 
 			foreach (var kv in activeData)
 			{
 				int uid = kv.Key;
-				double dmg = kv.Value;
+				var (physical, magical, trueDmg) = kv.Value;
+				double total = physical + magical + trueDmg;
 				if (!UnitInfo.TryGetValue(uid, out var info)) continue;
 				string sym = info.symbol;
 				Team team = info.team;
-				if (!unitsByTeam.ContainsKey(team)) unitsByTeam[team] = new List<(string symbol, Team team, double dmg)>();
-				unitsByTeam[team].Add((sym, team, dmg));
+				if (!unitsByTeam.ContainsKey(team)) unitsByTeam[team] = new();
+				unitsByTeam[team].Add((sym, team, physical, magical, trueDmg, total));
 			}
 
 			int padLeft = 8;
 			int padTop = tabBarH;
 			int maxShow = 8;
+			int teamLabelH = DamageFontSize + 6;
+
+			// Damage type colors
+			var physColor = new SKColor(220, 80, 80);   // red
+			var magColor = new SKColor(80, 140, 220);    // blue
+			var trueColor = new SKColor(220, 220, 220);  // white
 
 			foreach (Team team in new Team[] { Team.TEAM_1, Team.TEAM_2 })
 			{
@@ -1391,20 +1505,25 @@ namespace MicroAutoChess.AvaloniaApp
 				int regionW = eachW - padLeft - 6;
 				int titleY = chartY + padTop;
 
-				// collect and sort top entries
-				var entries = unitsByTeam.ContainsKey(team) ? unitsByTeam[team] : new List<(string symbol, Team team, double dmg)>();
-				entries.Sort((a,b) => b.Item3.CompareTo(a.Item3));
+				// Draw team label
+				var teamColor = TeamColors.ContainsKey(team) ? TeamColors[team] : new SKColor(200, 200, 200);
+				string teamLabel = team == Team.TEAM_1 ? "Team 1 (Blue)" : "Team 2 (Red)";
+				DrawTextLeft(canvas, teamLabel, DamageFontSize, teamColor, regionX, titleY);
+
+				// collect and sort top entries by total
+				var entries = unitsByTeam.ContainsKey(team) ? unitsByTeam[team] : new();
+				entries.Sort((a, b) => b.total.CompareTo(a.total));
 				if (entries.Count > maxShow) entries = entries.GetRange(0, maxShow);
 
 				if (entries.Count == 0)
 				{
-					DrawText(canvas, "No data", DamageFontSize, new SKColor(160,160,160), regionX + 6 + regionW/2, titleY + DamageFontSize);
+					DrawText(canvas, "No data", DamageFontSize, new SKColor(160,160,160), regionX + 6 + regionW/2, titleY + teamLabelH + DamageFontSize);
 					continue;
 				}
 
-				// compute per-region max
+				// compute per-region max total
 				double maxDamage = 1.0;
-				foreach (var e in entries) if (e.Item3 > maxDamage) maxDamage = e.Item3;
+				foreach (var e in entries) if (e.total > maxDamage) maxDamage = e.total;
 
 				int fontH = DamageFontSize;
 				int barHFixed = Math.Max(Math.Max(fontH + 4, (int)(CellRadius * 0.35)), 12);
@@ -1414,7 +1533,7 @@ namespace MicroAutoChess.AvaloniaApp
 				for (int i = 0; i < entries.Count; i++)
 				{
 					var info = entries[i];
-					int y = titleY + DamageFontSize + 6 + i * rowH;
+					int y = titleY + teamLabelH + i * rowH;
 					int bx = regionX;
 					int by = y + 2;
 					int bw = regionW;
@@ -1423,16 +1542,233 @@ namespace MicroAutoChess.AvaloniaApp
 					// background bar
 					DrawRect(canvas, bx, by, bw, bh, new SKColor(30,30,30));
 
-					int fillW = maxDamage > 0 ? (int)(bw * (info.Item3 / maxDamage)) : 0;
-					var color = TeamColors.ContainsKey(info.Item2) ? TeamColors[info.Item2] : new SKColor(200,200,60);
-					DrawRect(canvas, bx, by, fillW, bh, color);
+					// total fill width proportional to max
+					int fillW = maxDamage > 0 ? (int)(bw * (info.total / maxDamage)) : 0;
 
-					string label = $"{info.Item1} { (int)info.Item3 }";
+					// split the fill into physical / magical / true segments
+					if (fillW > 0 && info.total > 0)
+					{
+						int physW = (int)(fillW * (info.physical / info.total));
+						int magW = (int)(fillW * (info.magical / info.total));
+						int trueW = fillW - physW - magW; // remainder to avoid rounding gaps
+						int cx = bx;
+						if (physW > 0) { DrawRect(canvas, cx, by, physW, bh, physColor); cx += physW; }
+						if (magW > 0) { DrawRect(canvas, cx, by, magW, bh, magColor); cx += magW; }
+						if (trueW > 0) { DrawRect(canvas, cx, by, trueW, bh, trueColor); }
+					}
+
+					string label = $"{info.symbol} {(int)info.total}";
 					// draw label left inside bar
 					DrawTextLeft(canvas, label, DamageFontSize, new SKColor(255,255,255), bx + 4, by + 4);
 				}
 			}
+
+			// Draw damage type legend at bottom of panel
+			int legendY = chartY + chartH - DamageFontSize - 8;
+			int legendX = chartX + 8;
+			int swatchW = DamageFontSize;
+			int swatchH = Math.Max(6, DamageFontSize - 2);
+			var legendItems = new (string label, SKColor color)[] { ("Physical", physColor), ("Magical", magColor), ("True", trueColor) };
+			foreach (var (label, color) in legendItems)
+			{
+				DrawRect(canvas, legendX, legendY, swatchW, swatchH, color);
+				DrawTextLeft(canvas, label, Math.Max(8, DamageFontSize - 2), new SKColor(200, 200, 200), legendX + swatchW + 4, legendY);
+				using var lp = new SKPaint { TextSize = Math.Max(8, DamageFontSize - 2), IsAntialias = UseAntialiasing, Typeface = FontTypeface };
+				float lw = lp.MeasureText(label);
+				legendX += swatchW + 4 + (int)lw + 12;
+			}
 		}
+
+		/// <summary>
+		/// Draw the pinned tooltip content inside the damage meter panel area.
+		/// Replaces damage charts while a tooltip is pinned.
+		/// </summary>
+		private void DrawPinnedTooltipInPanel(SKCanvas canvas)
+		{
+			var unit = PinnedTooltipUnit;
+			if (unit == null) return;
+
+			int totalW = RightPanelWidth;
+			int playerEntryW = Math.Max(160, (int)(CellRadius * 5));
+			int panelX = WindowWidth - playerEntryW - Margin - totalW - 8;
+			int panelY = Margin;
+			int panelH = WindowHeight - 2 * Margin;
+
+			// Panel background
+			DrawRect(canvas, panelX, panelY, totalW, panelH, new SKColor(40, 40, 40));
+
+			int pad = Math.Max(6, CellRadius / 2);
+			int spacing = (int)(CellRadius * 0.18);
+			int contentW = totalW - pad * 2;
+			int contentX = panelX + pad;
+			int yoff = panelY + pad;
+
+			// Title
+			string title = GetUnitDisplayName(unit.UnitType);
+			var titleRect = new SKRect();
+			using (var pt = new SKPaint { TextSize = Math.Max(10, TooltipFontSize + 2), IsAntialias = UseAntialiasing, Typeface = FontTypeface }) pt.MeasureText(title, ref titleRect);
+			DrawText(canvas, title, Math.Max(10, TooltipFontSize + 2), new SKColor(250, 250, 210), panelX + totalW / 2, yoff + (int)titleRect.Height / 2);
+			yoff += (int)titleRect.Height + spacing;
+
+			// Traits
+			var unitTraits = Unit.GetTraits(unit.UnitType);
+			var traitNames = new List<string>();
+			foreach (var t in unitTraits)
+				if (TraitRegistry.Definitions.TryGetValue(t, out var tdef))
+					traitNames.Add(tdef.Name);
+			string traitLine = traitNames.Count > 0 ? string.Join(", ", traitNames) : "";
+			int traitFontSize = Math.Max(8, TooltipFontSize - 2);
+			if (traitLine.Length > 0)
+			{
+				DrawTextLeft(canvas, traitLine, traitFontSize, new SKColor(180, 200, 220), contentX, yoff);
+				var traitRect = new SKRect();
+				using (var ptt = new SKPaint { TextSize = traitFontSize, IsAntialias = UseAntialiasing, Typeface = FontTypeface }) ptt.MeasureText(traitLine, ref traitRect);
+				yoff += (int)traitRect.Height + spacing;
+			}
+			yoff += spacing;
+
+			// HP bar + numeric (with shield scaling)
+			int curHp = (int)Math.Max(0, unit.CurrentHealth);
+			int maxHp = (int)unit.GetMaxHealth();
+			int bar_h = Math.Max(6, (int)(CellRadius * 0.18));
+			int bar_w = Math.Min(contentW * 2 / 3, CellRadius * 4);
+			int bar_x = contentX;
+			int bar_y = yoff;
+
+			double totalShield = 0;
+			foreach (var eff in unit.ActiveStatusEffects)
+				if (eff.EffectType == StatusEffectType.SHIELD && eff.ShieldAmount > 0)
+					totalShield += eff.ShieldAmount;
+			double hpRefValue = Math.Max(unit.GetMaxHealth(), unit.CurrentHealth + totalShield);
+			if (hpRefValue <= 0) hpRefValue = 1;
+			DrawRect(canvas, bar_x, bar_y, bar_w, bar_h, new SKColor(40, 40, 40));
+			double hpRatio = Math.Max(0.0, Math.Min(1.0, unit.CurrentHealth / hpRefValue));
+			int hpW = (int)(bar_w * hpRatio);
+			DrawRect(canvas, bar_x, bar_y, hpW, bar_h, new SKColor(50, 200, 100));
+			if (totalShield > 0)
+			{
+				double shieldFrac = Math.Max(0.0, Math.Min(1.0, totalShield / hpRefValue));
+				int shieldW = (int)(bar_w * shieldFrac);
+				if (shieldW > 0)
+					DrawRect(canvas, bar_x + hpW, bar_y, shieldW, bar_h, new SKColor(220, 220, 255));
+			}
+			using var measurePaint = new SKPaint { TextSize = TooltipFontSize, IsAntialias = UseAntialiasing, Typeface = FontTypeface };
+			var hpRect = new SKRect();
+			measurePaint.MeasureText($"HP: {curHp}/{maxHp}", ref hpRect);
+			DrawTextLeft(canvas, $"HP: {curHp}/{maxHp}", TooltipFontSize, new SKColor(230, 230, 230), bar_x + bar_w + 8, bar_y - (bar_h / 2));
+			yoff += Math.Max(bar_h, (int)hpRect.Height) + spacing;
+
+			// Mana bar
+			int curMana = (int)Math.Max(0, unit.CurrentMana);
+			int maxMana = (int)(unit.BaseStats?.MaxMana ?? 0);
+			bar_x = contentX;
+			bar_y = yoff;
+			DrawRect(canvas, bar_x, bar_y, bar_w, bar_h, new SKColor(40, 40, 40));
+			double manaRatio = 0.0;
+			if (maxMana > 0) manaRatio = Math.Max(0.0, Math.Min(1.0, unit.CurrentMana / (double)maxMana));
+			DrawRect(canvas, bar_x, bar_y, (int)(bar_w * manaRatio), bar_h, new SKColor(80, 140, 220));
+			var manaRect = new SKRect();
+			measurePaint.MeasureText($"Mana: {curMana}/{maxMana}", ref manaRect);
+			DrawTextLeft(canvas, $"Mana: {curMana}/{maxMana}", TooltipFontSize, new SKColor(230, 230, 230), bar_x + bar_w + 8, bar_y - (bar_h / 2));
+			yoff += Math.Max(bar_h, (int)manaRect.Height) + spacing;
+
+			// Stats block (ATK, AS, SP, RNG, DEF, RES, CR, CD) in 4 columns
+			var bs = unit.BaseStats;
+			var stats = new List<(string, string)>
+			{
+				("ATK", ((int)unit.GetAttack()).ToString()),
+				("AS", unit.GetAttackSpeed().ToString("0.00")),
+				("SP", ((int)(bs?.SpellPower ?? 0)).ToString()),
+				("RNG", ((int)(bs?.Range ?? 1)).ToString()),
+				("DEF", ((int)unit.GetDefense()).ToString()),
+				("RES", ((int)unit.GetResistance()).ToString()),
+				("CR", ((bs?.CritRate ?? 0.0) * 100.0).ToString("0") + "%"),
+				("CD", (bs?.CritDmg ?? 1.0).ToString("0.0") + "x")
+			};
+			int n = stats.Count;
+			int perCol = (n + 3) / 4;
+			var left = stats.GetRange(0, Math.Min(perCol, n));
+			var midleft = n > perCol ? stats.GetRange(perCol, Math.Min(perCol, n - perCol)) : new List<(string, string)>();
+			var midright = n > perCol * 2 ? stats.GetRange(perCol * 2, Math.Min(perCol, n - perCol * 2)) : new List<(string, string)>();
+			var right = n > perCol * 3 ? stats.GetRange(perCol * 3, Math.Min(perCol, n - perCol * 3)) : new List<(string, string)>();
+
+			int leftW = 0, midleftW = 0, midrightW = 0, rightW = 0;
+			SKRect tmp = new SKRect();
+			foreach (var s in left) { measurePaint.MeasureText($"{s.Item1}: {s.Item2}", ref tmp); leftW = Math.Max(leftW, (int)tmp.Width); }
+			foreach (var s in midleft) { measurePaint.MeasureText($"{s.Item1}: {s.Item2}", ref tmp); midleftW = Math.Max(midleftW, (int)tmp.Width); }
+			foreach (var s in midright) { measurePaint.MeasureText($"{s.Item1}: {s.Item2}", ref tmp); midrightW = Math.Max(midrightW, (int)tmp.Width); }
+			foreach (var s in right) { measurePaint.MeasureText($"{s.Item1}: {s.Item2}", ref tmp); rightW = Math.Max(rightW, (int)tmp.Width); }
+			int gapCols = 10;
+
+			int col_x = contentX;
+			int col_y = yoff;
+			for (int i = 0; i < left.Count; i++) DrawTextLeft(canvas, $"{left[i].Item1}: {left[i].Item2}", TooltipFontSize, new SKColor(220, 220, 220), col_x, col_y + i * (TooltipFontSize + 2));
+			int cur_x = col_x + leftW + gapCols;
+			if (midleft.Count > 0)
+			{
+				for (int i = 0; i < midleft.Count; i++) DrawTextLeft(canvas, $"{midleft[i].Item1}: {midleft[i].Item2}", TooltipFontSize, new SKColor(220, 220, 220), cur_x, col_y + i * (TooltipFontSize + 2));
+				cur_x += midleftW + gapCols;
+			}
+			if (midright.Count > 0)
+			{
+				for (int i = 0; i < midright.Count; i++) DrawTextLeft(canvas, $"{midright[i].Item1}: {midright[i].Item2}", TooltipFontSize, new SKColor(220, 220, 220), cur_x, col_y + i * (TooltipFontSize + 2));
+				cur_x += midrightW + gapCols;
+			}
+			if (right.Count > 0)
+			{
+				for (int i = 0; i < right.Count; i++) DrawTextLeft(canvas, $"{right[i].Item1}: {right[i].Item2}", TooltipFontSize, new SKColor(220, 220, 220), cur_x, col_y + i * (TooltipFontSize + 2));
+			}
+			int statsH = Math.Max(1, (left.Count > 0 ? left.Count : 0)) * (TooltipFontSize + 2);
+			yoff += statsH + spacing;
+
+			// Spell name
+			var spell = unit.BaseStats?.Spell;
+			string spellName = spell != null ? spell.Name : "No Spell";
+			DrawTextLeft(canvas, spellName, TooltipFontSize, new SKColor(200, 200, 255), contentX, yoff);
+			var spellRect = new SKRect();
+			measurePaint.MeasureText(spellName, ref spellRect);
+			yoff += (int)spellRect.Height + spacing;
+
+			// Spell description (word-wrapped to panel width)
+			string desc = spell != null ? spell.Description() ?? "No description available." : "No description available.";
+			var words = desc.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+			var descLines = new List<string>();
+			string curLine = "";
+			foreach (var w in words)
+			{
+				var test = string.IsNullOrEmpty(curLine) ? w : curLine + " " + w;
+				var rect = new SKRect();
+				measurePaint.MeasureText(test, ref rect);
+				if (rect.Width > contentW && curLine.Length > 0)
+				{
+					descLines.Add(curLine);
+					curLine = w;
+				}
+				else curLine = test;
+			}
+			if (!string.IsNullOrEmpty(curLine)) descLines.Add(curLine);
+
+			foreach (var l in descLines)
+			{
+				DrawTextLeft(canvas, l, TooltipFontSize, new SKColor(230, 230, 230), contentX, yoff);
+				yoff += TooltipFontSize + 4;
+			}
+
+			// Equipped items
+			if (unit.EquippedItems.Count > 0)
+			{
+				yoff += spacing;
+				DrawTextLeft(canvas, "Items:", TooltipFontSize, new SKColor(255, 215, 0), contentX, yoff);
+				yoff += TooltipFontSize + 4;
+				foreach (var eq in unit.EquippedItems)
+				{
+					var def = eq.GetDefinition();
+					DrawTextLeft(canvas, $"  [{def.Symbol}] {def.Name} — {def.Description}", TooltipFontSize, new SKColor(255, 230, 150), contentX, yoff);
+					yoff += TooltipFontSize + 4;
+				}
+			}
+		}
+
 		private void DrawFloatingTexts(DateTime now, SKCanvas canvas)
 		{
 			var remaining = new List<object>();
@@ -1466,8 +1802,8 @@ namespace MicroAutoChess.AvaloniaApp
 					else if (colorObj is System.Collections.Generic.List<int> il && il.Count >= 3) fillColor = new SKColor((byte)il[0], (byte)il[1], (byte)il[2]);
 					else if (colorObj is Core.ColorRgb cr) fillColor = ToSKColor(cr);
 
-					var outlinePaint = new SKPaint { Color = new SKColor(255,255,255, (byte)alpha), IsAntialias = UseAntialiasing, TextSize = DamageFontSize };
-					var fillPaint = new SKPaint { Color = new SKColor(fillColor.Red, fillColor.Green, fillColor.Blue, (byte)alpha), IsAntialias = UseAntialiasing, TextSize = DamageFontSize };
+					var outlinePaint = new SKPaint { Color = new SKColor(255,255,255, (byte)alpha), IsAntialias = UseAntialiasing, TextSize = DamageFontSize, Typeface = FontTypeface };
+					var fillPaint = new SKPaint { Color = new SKColor(fillColor.Red, fillColor.Green, fillColor.Blue, (byte)alpha), IsAntialias = UseAntialiasing, TextSize = DamageFontSize, Typeface = FontTypeface };
 
 					// measure to center text
 					var bounds = new SKRect();
@@ -1539,7 +1875,13 @@ namespace MicroAutoChess.AvaloniaApp
 			}
 
 			// Title / basic stats
-			string title = unit.UnitType.ToString();
+			string title = GetUnitDisplayName(unit.UnitType);
+			var unitTraits = Unit.GetTraits(unit.UnitType);
+			var traitNames = new List<string>();
+			foreach (var t in unitTraits)
+				if (TraitRegistry.Definitions.TryGetValue(t, out var tdef))
+					traitNames.Add(tdef.Name);
+			string traitLine = traitNames.Count > 0 ? string.Join(", ", traitNames) : "";
 			int curHp = (int)Math.Max(0, unit.CurrentHealth);
 			int maxHp = (int)unit.GetMaxHealth();
 			int curMana = (int)Math.Max(0, unit.CurrentMana);
@@ -1553,7 +1895,7 @@ namespace MicroAutoChess.AvaloniaApp
 			// Wrap description into lines using SKPaint measurements
 			int pad = Math.Max(6, CellRadius / 2);
 			int maxWidth = Math.Min(TooltipFontSize * 24, CellRadius * 6);
-			var paintMeasure = new SKPaint { TextSize = TooltipFontSize, IsAntialias = UseAntialiasing };
+			var paintMeasure = new SKPaint { TextSize = TooltipFontSize, IsAntialias = UseAntialiasing, Typeface = FontTypeface };
 			var words = desc.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
 			var descLines = new List<string>();
 			string cur = "";
@@ -1593,8 +1935,12 @@ namespace MicroAutoChess.AvaloniaApp
 
 			// Measure text widths for layout
 			var titleRect = new SKRect();
-			using (var pt = new SKPaint { TextSize = Math.Max(10, TooltipFontSize + 2), IsAntialias = UseAntialiasing }) pt.MeasureText(title, ref titleRect);
-			using var spellPaint = new SKPaint { TextSize = TooltipFontSize, IsAntialias = UseAntialiasing };
+			using (var pt = new SKPaint { TextSize = Math.Max(10, TooltipFontSize + 2), IsAntialias = UseAntialiasing, Typeface = FontTypeface }) pt.MeasureText(title, ref titleRect);
+			var traitRect = new SKRect();
+			int traitFontSize = Math.Max(8, TooltipFontSize - 2);
+			if (traitLine.Length > 0)
+				using (var ptt = new SKPaint { TextSize = traitFontSize, IsAntialias = UseAntialiasing, Typeface = FontTypeface }) ptt.MeasureText(traitLine, ref traitRect);
+			using var spellPaint = new SKPaint { TextSize = TooltipFontSize, IsAntialias = UseAntialiasing, Typeface = FontTypeface };
 			var spellRect = new SKRect();
 			spellPaint.MeasureText(spellName, ref spellRect);
 			var hpRect = new SKRect();
@@ -1623,15 +1969,17 @@ namespace MicroAutoChess.AvaloniaApp
 
 			int contentW = Math.Max((int)titleRect.Width, Math.Max(descMaxW, Math.Max((int)spellRect.Width, Math.Max((int)hpRect.Width + Math.Min(200, CellRadius * 4) + 8, (int)manaRect.Width + Math.Min(200, CellRadius * 4) + 8))));
 			contentW = Math.Max(contentW, statsBlockW);
+			if (traitLine.Length > 0) contentW = Math.Max(contentW, (int)traitRect.Width);
 			int boxW = contentW + pad * 2;
 
 			// compute heights
 			int spacing = (int)(CellRadius * 0.18);
 			int bar_h = Math.Max(6, (int)(CellRadius * 0.18));
 			int titleH = (int)titleRect.Height;
+			int traitH = traitLine.Length > 0 ? (int)traitRect.Height + spacing : 0;
 			int statsH = Math.Max(1, (left.Count > 0 ? left.Count : 0)) * (TooltipFontSize + 2);
 			int descH = descLines.Count * (TooltipFontSize + 4);
-			int boxH = pad + titleH + spacing + Math.Max(bar_h, (int)hpRect.Height) + spacing + Math.Max(bar_h, (int)manaRect.Height) + spacing + statsH + spacing + (int)spellRect.Height + spacing + descH + pad;
+			int boxH = pad + titleH + traitH + spacing + Math.Max(bar_h, (int)hpRect.Height) + spacing + Math.Max(bar_h, (int)manaRect.Height) + spacing + statsH + spacing + (int)spellRect.Height + spacing + descH + pad;
 
 			// position near unit center
 			var pix = pos.Value.Item1 < 0 ? GetBenchCellCenter((pos.Value.Item1, pos.Value.Item2)) ?? (LeftOffset + Margin, TopMargin + CellRadius) : CellPixel((pos.Value.Item1, pos.Value.Item2));
@@ -1649,15 +1997,36 @@ namespace MicroAutoChess.AvaloniaApp
 			// draw title
 			DrawText(canvas, title, Math.Max(10, TooltipFontSize + 2), new SKColor(250, 250, 210), bx + pad + contentW / 2, by + pad + titleH / 2);
 
-			int yoff = by + pad + titleH + 2 * spacing;
-			// HP bar + numeric
+			int yoff = by + pad + titleH + spacing;
+			// draw traits below title
+			if (traitLine.Length > 0)
+			{
+				DrawTextLeft(canvas, traitLine, traitFontSize, new SKColor(180, 200, 220), bx + pad, yoff);
+				yoff += (int)traitRect.Height + spacing;
+			}
+			yoff += spacing;
+			// HP bar + numeric (with shield white scaling)
 			int bar_x = bx + pad;
 			int bar_y = yoff;
 			int bar_w = Math.Min(200, CellRadius * 4);
+			double totalShield = 0;
+			foreach (var eff in unit.ActiveStatusEffects)
+				if (eff.EffectType == StatusEffectType.SHIELD && eff.ShieldAmount > 0)
+					totalShield += eff.ShieldAmount;
+			double hpRefValue = Math.Max(unit.GetMaxHealth(), unit.CurrentHealth + totalShield);
+			if (hpRefValue <= 0) hpRefValue = 1;
 			// background
 			DrawRect(canvas, bar_x, bar_y, bar_w, bar_h, new SKColor(40, 40, 40));
-			double hpRatio = Math.Max(0.0, Math.Min(1.0, unit.CurrentHealth / Math.Max(1.0, unit.GetMaxHealth())));
-			DrawRect(canvas, bar_x, bar_y, (int)(bar_w * hpRatio), bar_h, new SKColor(50, 200, 100));
+			double hpRatio = Math.Max(0.0, Math.Min(1.0, unit.CurrentHealth / hpRefValue));
+			int hpW = (int)(bar_w * hpRatio);
+			DrawRect(canvas, bar_x, bar_y, hpW, bar_h, new SKColor(50, 200, 100));
+			if (totalShield > 0)
+			{
+				double shieldFrac = Math.Max(0.0, Math.Min(1.0, totalShield / hpRefValue));
+				int shieldW = (int)(bar_w * shieldFrac);
+				if (shieldW > 0)
+					DrawRect(canvas, bar_x + hpW, bar_y, shieldW, bar_h, new SKColor(220, 220, 255));
+			}
 			// numeric right of bar
 			DrawTextLeft(canvas, $"HP: {curHp}/{maxHp}", TooltipFontSize, new SKColor(230, 230, 230), bar_x + bar_w + 8, bar_y - (bar_h / 2) );
 			yoff += Math.Max(bar_h, (int)hpRect.Height) + spacing;
@@ -1886,6 +2255,157 @@ namespace MicroAutoChess.AvaloniaApp
 			}
 		}
 
+		// ── Item inventory panel ──
+
+		/// <summary>Selected item index from the inventory panel (-1 = none).</summary>
+		public int SelectedItemIndex { get; set; } = -1;
+
+		/// <summary>Whether the left-side item inventory tab is expanded (overlaying traits).</summary>
+		public bool ItemInventoryOpen { get; set; } = false;
+
+		// ── Left-panel item inventory layout helpers ──
+
+		/// <summary>Returns the rect for the item inventory toggle tab at the top of the left panel.</summary>
+		public SKRect GetItemTabRect()
+		{
+			int panelW = Math.Max(120, LeftOffset - Margin);
+			int panelX = Margin / 2;
+			int tabH = Math.Max(22, (int)(CellRadius * 0.8));
+			return new SKRect(panelX, Margin / 2f, panelX + panelW, Margin / 2f + tabH);
+		}
+
+		/// <summary>Returns the rect for the n-th item entry in the left-side inventory panel.</summary>
+		public SKRect GetItemSlotRect(int index, int shopTotal = 5)
+		{
+			int panelW = Math.Max(120, LeftOffset - Margin);
+			int panelX = Margin / 2;
+			var tab = GetItemTabRect();
+			int entryH = Math.Max(24, (int)(CellRadius * 0.9));
+			int gap = Math.Max(2, (int)(CellRadius * 0.08));
+			float startY = tab.Bottom + gap;
+			float y = startY + index * (entryH + gap);
+			return new SKRect(panelX, y, panelX + panelW, y + entryH);
+		}
+
+		/// <summary>Try clicking the item inventory toggle tab. Returns true if the tab was clicked.</summary>
+		public bool TryToggleItemTab(int mouseX, int mouseY)
+		{
+			var tabRect = GetItemTabRect();
+			if (mouseX >= tabRect.Left && mouseX <= tabRect.Right && mouseY >= tabRect.Top && mouseY <= tabRect.Bottom)
+			{
+				ItemInventoryOpen = !ItemInventoryOpen;
+				if (!ItemInventoryOpen) SelectedItemIndex = -1;
+				return true;
+			}
+			return false;
+		}
+
+		/// <summary>Draws the item inventory toggle tab and, if open, the item list overlaying the trait panel.</summary>
+		public void DrawItemInventoryPanel(SKCanvas canvas, Player? player, int mouseX, int mouseY)
+		{
+			int itemCount = player?.ItemInventory.Count ?? 0;
+
+			// Always draw the toggle tab
+			var tabRect = GetItemTabRect();
+			bool tabHover = mouseX >= tabRect.Left && mouseX <= tabRect.Right && mouseY >= tabRect.Top && mouseY <= tabRect.Bottom;
+			var tabBg = ItemInventoryOpen ? new SKColor(60, 55, 35) : tabHover ? new SKColor(55, 50, 45) : new SKColor(40, 40, 45);
+			using (var p = new SKPaint { Style = SKPaintStyle.Fill, Color = tabBg, IsAntialias = UseAntialiasing })
+				canvas.DrawRoundRect(tabRect, 4, 4, p);
+			var tabBorder = ItemInventoryOpen ? new SKColor(255, 215, 0) : new SKColor(100, 100, 100);
+			using (var p = new SKPaint { Style = SKPaintStyle.Stroke, Color = tabBorder, StrokeWidth = 1, IsAntialias = UseAntialiasing })
+				canvas.DrawRoundRect(tabRect, 4, 4, p);
+			int tabFont = Math.Max(10, (int)(tabRect.Height * 0.5));
+			string tabLabel = ItemInventoryOpen ? $"\u25BC Items ({itemCount})" : $"\u25B6 Items ({itemCount})";
+			var tabTextColor = itemCount > 0 ? new SKColor(255, 215, 0) : new SKColor(160, 160, 160);
+			DrawTextLeftAligned(canvas, tabLabel, tabFont, tabTextColor, tabRect.Left + 6, tabRect.MidY);
+
+			if (!ItemInventoryOpen || player == null || itemCount == 0) return;
+
+			// Draw item entries
+			int entryH = Math.Max(24, (int)(CellRadius * 0.9));
+			int fontSize = Math.Max(10, (int)(entryH * 0.45));
+			for (int i = 0; i < itemCount; i++)
+			{
+				var rect = GetItemSlotRect(i);
+				var item = player.ItemInventory[i];
+				var def = item.GetDefinition();
+
+				bool hovered = mouseX >= rect.Left && mouseX <= rect.Right && mouseY >= rect.Top && mouseY <= rect.Bottom;
+				bool selected = (i == SelectedItemIndex);
+				var bg = selected ? new SKColor(100, 80, 30) : hovered ? new SKColor(65, 60, 45) : new SKColor(45, 45, 50);
+				using (var p = new SKPaint { Style = SKPaintStyle.Fill, Color = bg, IsAntialias = UseAntialiasing })
+					canvas.DrawRoundRect(rect, 4, 4, p);
+				var border = selected ? new SKColor(255, 215, 0) : new SKColor(100, 100, 100);
+				using (var p = new SKPaint { Style = SKPaintStyle.Stroke, Color = border, StrokeWidth = selected ? 2 : 1, IsAntialias = UseAntialiasing })
+					canvas.DrawRoundRect(rect, 4, 4, p);
+
+				// Left gold accent bar
+				float barW = Math.Max(3, rect.Width * 0.03f);
+				var barColor = selected ? new SKColor(255, 215, 0) : new SKColor(180, 150, 60);
+				using (var p = new SKPaint { Style = SKPaintStyle.Fill, Color = barColor, IsAntialias = UseAntialiasing })
+					canvas.DrawRoundRect(new SKRect(rect.Left, rect.Top, rect.Left + barW, rect.Bottom), 4, 0, p);
+
+				// Symbol + name
+				float textX = rect.Left + barW + 4;
+				string label = $"{def.Symbol} {def.Name}";
+				var textColor = selected ? new SKColor(255, 230, 150) : new SKColor(220, 220, 220);
+				DrawTextLeftAligned(canvas, label, fontSize, textColor, textX, rect.MidY);
+
+				// Hover tooltip
+				if (hovered)
+				{
+					string tip = $"{def.Name}: {def.Description}";
+					var tipPaint = new SKPaint { TextSize = TooltipFontSize, IsAntialias = UseAntialiasing, Typeface = FontTypeface };
+					var tipBounds = new SKRect();
+					tipPaint.MeasureText(tip, ref tipBounds);
+					int tipW = (int)tipBounds.Width + 12;
+					int tipH = TooltipFontSize + 8;
+					int tx = (int)rect.Right + 4;
+					int ty = (int)rect.Top;
+					if (tx + tipW > WindowWidth) tx = (int)rect.Left - tipW - 4;
+					using (var bg2 = new SKPaint { Style = SKPaintStyle.Fill, Color = new SKColor(30, 30, 30, 230), IsAntialias = UseAntialiasing })
+						canvas.DrawRoundRect(new SKRect(tx, ty, tx + tipW, ty + tipH), 4, 4, bg2);
+					DrawTextLeft(canvas, tip, TooltipFontSize, new SKColor(255, 230, 150), tx + 6, ty + 2);
+					tipPaint.Dispose();
+				}
+			}
+		}
+
+		/// <summary>Try to select/deselect an item from the inventory panel on click.</summary>
+		public bool TrySelectItem(int mouseX, int mouseY, Player? player)
+		{
+			if (!ItemInventoryOpen || player == null) return false;
+			for (int i = 0; i < player.ItemInventory.Count; i++)
+			{
+				var rect = GetItemSlotRect(i);
+				if (mouseX >= rect.Left && mouseX <= rect.Right && mouseY >= rect.Top && mouseY <= rect.Bottom)
+				{
+					SelectedItemIndex = (SelectedItemIndex == i) ? -1 : i;
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// If an item is selected and the user clicks a unit, return the item and unit
+		/// so the caller can create an EQUIP_ITEM action. Returns null if no match.
+		/// </summary>
+		public (Item item, Unit unit)? TryEquipItemOnUnit(int mouseX, int mouseY, Player? player, int maxSlots = 3)
+		{
+			if (player == null || SelectedItemIndex < 0 || SelectedItemIndex >= player.ItemInventory.Count) return null;
+			var found = FindUnitAtMouse(mouseX, mouseY);
+			if (!found.HasValue) return null;
+			var unit = found.Value.unit;
+			if (unit.EquippedItems.Count >= maxSlots) return null;
+			// Verify the unit belongs to the player
+			bool owned = player.Bench.Values.Any(u => u == unit) ||
+			             player.UnitsOnBoard.Values.Any(u => u == unit);
+			if (!owned) return null;
+			var item = player.ItemInventory[SelectedItemIndex];
+			return (item, unit);
+		}
+
 		private static string GetUnitDisplayName(UnitType ut)
 		{
 			// "LIGHTNING_MAGE" → "Lightning Mage",  "WARRIOR" → "Warrior"
@@ -1964,11 +2484,11 @@ namespace MicroAutoChess.AvaloniaApp
 					int pad = Math.Max(6, CellRadius / 3);
 					var titleSize = new SKRect();
 					var costSize = new SKRect();
-					using (var pt = new SKPaint { Color = new SKColor(250,250,210), IsAntialias = UseAntialiasing, TextSize = TooltipFontSize }) pt.MeasureText(title, ref titleSize);
-					using (var pc = new SKPaint { Color = new SKColor(200,200,200), IsAntialias = UseAntialiasing, TextSize = TooltipFontSize }) pc.MeasureText(costText, ref costSize);
+					using (var pt = new SKPaint { Color = new SKColor(250,250,210), IsAntialias = UseAntialiasing, TextSize = TooltipFontSize, Typeface = FontTypeface }) pt.MeasureText(title, ref titleSize);
+					using (var pc = new SKPaint { Color = new SKColor(200,200,200), IsAntialias = UseAntialiasing, TextSize = TooltipFontSize, Typeface = FontTypeface }) pc.MeasureText(costText, ref costSize);
 					// wrap description lines
 					int maxWidth = Math.Min(TooltipFontSize * 24, CellRadius * 6);
-					var measure = new SKPaint { TextSize = TooltipFontSize, IsAntialias = UseAntialiasing };
+					var measure = new SKPaint { TextSize = TooltipFontSize, IsAntialias = UseAntialiasing, Typeface = FontTypeface };
 					var words = desc.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
 					var descLines = new List<string>();
 					string curLine = "";
@@ -2108,6 +2628,19 @@ namespace MicroAutoChess.AvaloniaApp
 			var borderCol = LevelBorderColor(level);
 			int borderThickness = Math.Max(2, (int)(CellRadius * 0.08));
 			DrawCircleBorder(canvas, cx, cy, r, borderThickness, borderCol);
+			// item dots
+			if (unit.EquippedItems.Count > 0)
+			{
+				int dotR = Math.Max(2, (int)(CellRadius * 0.08));
+				int spacing = dotR * 3;
+				int totalW = unit.EquippedItems.Count * spacing - spacing;
+				int startX = cx - totalW / 2;
+				int dotY = cy + r + dotR + 2;
+				for (int i = 0; i < unit.EquippedItems.Count; i++)
+				{
+					DrawFilledCircle(canvas, startX + i * spacing, dotY, dotR, new SKColor(255, 215, 0));
+				}
+			}
 		}
 
 
@@ -2246,7 +2779,9 @@ namespace MicroAutoChess.AvaloniaApp
 			int gap = Math.Max(2, (int)(CellRadius * 0.08));
 			int panelW = Math.Max(120, LeftOffset - Margin);
 			int panelX = Margin / 2;
-			int startY = Margin;
+			// Start below the item inventory tab
+			var itemTab = GetItemTabRect();
+			int startY = (int)itemTab.Bottom + gap;
 			int fontSize = Math.Max(10, (int)(entryH * 0.45));
 
 			for (int i = 0; i < summaries.Count; i++)
@@ -2324,7 +2859,7 @@ namespace MicroAutoChess.AvaloniaApp
 
 			int pad = Math.Max(6, CellRadius / 3);
 			int lineH = TooltipFontSize + 4;
-			var measure = new SKPaint { TextSize = TooltipFontSize, IsAntialias = UseAntialiasing };
+			var measure = new SKPaint { TextSize = TooltipFontSize, IsAntialias = UseAntialiasing, Typeface = FontTypeface };
 
 			// Title line
 			string title = $"{def.Name} ({trait.CurrentCount})";
@@ -2342,7 +2877,7 @@ namespace MicroAutoChess.AvaloniaApp
 				foreach (var bonus in bp.Bonuses)
 				{
 					string statName = bonus.Stat.ToString().Replace('_', ' ');
-					string valStr = bonus.IsMultiplicative
+					string valStr = (bonus.IsMultiplicative || (bonus.Value != 0 && Math.Abs(bonus.Value) < 1))
 						? $"+{bonus.Value * 100:0}%"
 						: $"+{bonus.Value:0}";
 					string scope = bonus.Scope == TraitBonusScope.ALL_TEAM ? " (team)" : "";
@@ -2392,7 +2927,7 @@ namespace MicroAutoChess.AvaloniaApp
 
 		private void DrawTextLeftAligned(SKCanvas canvas, string text, int fontSize, SKColor color, float leftX, float centerY)
 		{
-			using var p = new SKPaint { Color = color, IsAntialias = UseAntialiasing, TextSize = fontSize };
+			using var p = new SKPaint { Color = color, IsAntialias = UseAntialiasing, TextSize = fontSize, Typeface = FontTypeface };
 			var bounds = new SKRect();
 			p.MeasureText(text, ref bounds);
 			canvas.DrawText(text, leftX - bounds.Left, centerY - bounds.MidY, p);
@@ -2549,7 +3084,7 @@ namespace MicroAutoChess.AvaloniaApp
 
 		private void DrawText(SKCanvas canvas, string text, int fontSize, SKColor color, float centerX, float centerY)
 		{
-			using var p = new SKPaint { Color = color, IsAntialias = UseAntialiasing, TextSize = fontSize };
+			using var p = new SKPaint { Color = color, IsAntialias = UseAntialiasing, TextSize = fontSize, Typeface = FontTypeface };
 			var bounds = new SKRect();
 			p.MeasureText(text, ref bounds);
 			canvas.DrawText(text, centerX - bounds.MidX, centerY - bounds.MidY, p);
@@ -2557,7 +3092,7 @@ namespace MicroAutoChess.AvaloniaApp
 
 		private void DrawTextLeft(SKCanvas canvas, string text, int fontSize, SKColor color, float leftX, float topY)
 		{
-			using var p = new SKPaint { Color = color, IsAntialias = UseAntialiasing, TextSize = fontSize };
+			using var p = new SKPaint { Color = color, IsAntialias = UseAntialiasing, TextSize = fontSize, Typeface = FontTypeface };
 			var bounds = new SKRect();
 			p.MeasureText(text, ref bounds);
 			// Draw at top-left (leftX, topY)
@@ -2566,7 +3101,7 @@ namespace MicroAutoChess.AvaloniaApp
 
 		private void DrawTextRight(SKCanvas canvas, string text, int fontSize, SKColor color, float rightX, float centerY)
 		{
-			using var p = new SKPaint { Color = color, IsAntialias = UseAntialiasing, TextSize = fontSize };
+			using var p = new SKPaint { Color = color, IsAntialias = UseAntialiasing, TextSize = fontSize, Typeface = FontTypeface };
 			var bounds = new SKRect();
 			p.MeasureText(text, ref bounds);
 			canvas.DrawText(text, rightX - bounds.Width - bounds.Left, centerY - bounds.MidY, p);

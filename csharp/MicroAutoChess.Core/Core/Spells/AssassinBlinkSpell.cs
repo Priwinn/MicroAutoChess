@@ -7,11 +7,24 @@ namespace MicroAutoChess.Core.Spells
     {
         new public int Range { get; private set; } = 3;
         public double Damage { get; private set; } = 100.0;
+        private int _initialRange = 3;
+        private int _rangeIncreasePerCast = 1;
 
         public AssassinBlinkSpell() : base("Assassin Blink")
         {
             SpellDelay = 3;
             Ranged = true;
+        }
+
+        public override void InitFromConfig()
+        {
+            if (Config == null) return;
+            Damage = Config.BaseDamage;
+            _initialRange = Config.InitialRange;
+            _rangeIncreasePerCast = Config.RangeIncreasePerCast;
+            Range = _initialRange;
+            SpellDelay = Config.SpellDelay;
+            Ranged = Config.Ranged;
         }
 
         public override bool Prepare(Core.Unit source, Core.Board board)
@@ -70,7 +83,7 @@ namespace MicroAutoChess.Core.Spells
             var d = new MicroAutoChess.Core.Damage { Value = dmg, Crit = false, FrameNumber = frameNumber, DmgType = MicroAutoChess.Core.DamageType.PHYSICAL, SpellName = Name };
             tgt.TakeDamage(d, source);
             source.CurrentTarget = tgt;
-            Range += 1;
+            Range += _rangeIncreasePerCast;
         }
 
         public override string Description() => $"Blinks to the weakest enemy within {Range} cells and deals {(int)(Damage * SpellPower)} physical damage. Range increases by 1 each cast.";
@@ -78,12 +91,14 @@ namespace MicroAutoChess.Core.Spells
         public override void RoundReset()
         {
             base.RoundReset();
-            Range = 3;
+            Range = _initialRange;
         }
 
         public override void UpdateLevel(int newLevel)
         {
-            Damage = 100.0 + (newLevel - 1) * 50.0;
+            double baseDmg = Config?.BaseDamage ?? 100.0;
+            double perLevel = Config?.DamagePerLevel ?? 50.0;
+            Damage = baseDmg + (newLevel - 1) * perLevel;
         }
 
         public override Dictionary<string, object?> ToJson()

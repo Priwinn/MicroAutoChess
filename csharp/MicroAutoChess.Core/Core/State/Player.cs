@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using MicroAutoChess.Core.Items;
 
 namespace MicroAutoChess.Core
 {
@@ -23,6 +24,7 @@ namespace MicroAutoChess.Core
 
         public Dictionary<int, Unit?> Bench { get; set; } = new Dictionary<int, Unit?>();
         public Dictionary<(int, int), Unit?> UnitsOnBoard { get; set; } = new Dictionary<(int, int), Unit?>();
+        public List<Item> ItemInventory { get; set; } = new List<Item>();
 
         private static readonly Random _rand = new Random();
 
@@ -54,7 +56,7 @@ namespace MicroAutoChess.Core
             {
                 var ut = (UnitType)types.GetValue(_rand.Next(types.Length))!;
                 var rarity = rarities.TryGetValue(ut, out var r) ? r : UnitRarity.COMMON;
-                var u = new Unit(ut, rarity, team);
+                var u = new Unit(ut, rarity, team, GameParams);
                 ShopUnits.Add(u);
             }
         }
@@ -303,6 +305,9 @@ namespace MicroAutoChess.Core
             // clone shop
             p.ShopUnits = new System.Collections.Generic.List<Unit?>();
             foreach (var s in ShopUnits) p.ShopUnits.Add(s != null ? s.Clone() : null);
+
+            // clone item inventory
+            p.ItemInventory = new List<Item>(ItemInventory);
 
             return p;
         }

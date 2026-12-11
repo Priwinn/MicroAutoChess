@@ -5,9 +5,9 @@ namespace MicroAutoChess.Core.Spells
 {
     public static class SpellsFactory
     {
-        public static AbstractSpell? GetSpellInstanceByName(string name)
+        public static AbstractSpell? GetSpellInstanceByName(string name, GameParams? gp = null)
         {
-            return name switch
+            AbstractSpell? spell = name switch
             {
                 "Fireball" => new FireballSpell(),
                 "Spin Slash" => new SpinSlashSpell(),
@@ -21,6 +21,12 @@ namespace MicroAutoChess.Core.Spells
                 "Plague" => new SingleTargetDotSpell(),
                 _ => null
             };
+            if (spell != null && gp != null && gp.SpellParams.TryGetValue(name, out var cfg))
+            {
+                spell.Config = cfg;
+                spell.InitFromConfig();
+            }
+            return spell;
         }
     }
 }

@@ -14,6 +14,15 @@ namespace MicroAutoChess.Core.Spells
             Ranged = false;
         }
 
+        public override void InitFromConfig()
+        {
+            if (Config == null) return;
+            Damage = Config.BaseDamage;
+            StunDuration = Config.StunDuration;
+            SpellDelay = Config.SpellDelay;
+            Ranged = Config.Ranged;
+        }
+
         public override bool Prepare(Core.Unit source, Core.Board board)
         {
             Target = source.CurrentTarget;
@@ -59,8 +68,12 @@ namespace MicroAutoChess.Core.Spells
 
         public override void UpdateLevel(int newLevel)
         {
-            Damage = 80.0 + (newLevel - 1) * 40.0;
-            StunDuration = 15 + (newLevel - 1) * 3;
+            double baseDmg = Config?.BaseDamage ?? 80.0;
+            double perLevel = Config?.DamagePerLevel ?? 40.0;
+            Damage = baseDmg + (newLevel - 1) * perLevel;
+            int baseStun = Config?.StunDuration ?? 15;
+            int stunPerLvl = Config?.StunDurationPerLevel ?? 3;
+            StunDuration = baseStun + (newLevel - 1) * stunPerLvl;
         }
 
         public override Dictionary<string, object?> ToJson()

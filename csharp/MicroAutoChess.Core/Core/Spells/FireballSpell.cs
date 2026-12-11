@@ -6,12 +6,23 @@ namespace MicroAutoChess.Core.Spells
     public class FireballSpell : AbstractSpell
     {
         public double Damage { get; private set; } = 250.0;
+        public double AoeSplashRatio { get; private set; } = 0.5;
 
         public FireballSpell() : base("Fireball")
         {
             Ranged = true;
             SpellDelay = 2;
             this.Range = 5;
+        }
+
+        public override void InitFromConfig()
+        {
+            if (Config == null) return;
+            Damage = Config.BaseDamage;
+            AoeSplashRatio = Config.AoeSplashRatio;
+            SpellDelay = Config.SpellDelay;
+            Range = Config.Range;
+            Ranged = Config.Ranged;
         }
 
         public override bool Prepare(Core.Unit source, Core.Board board)
@@ -37,7 +48,7 @@ namespace MicroAutoChess.Core.Spells
                     {
                         if (cell != null && cell.Unit != null && cell.Unit.IsAlive() && cell.Unit != tgt && cell.Unit.Team == tgt.Team)
                         {
-                            var dmg2 = new MicroAutoChess.Core.Damage { Value = damage / 2.0, Crit = (canCrit && critRoll < critRate), FrameNumber = frameNumber, DmgType = MicroAutoChess.Core.DamageType.MAGICAL, SpellName = Name };
+                            var dmg2 = new MicroAutoChess.Core.Damage { Value = damage * AoeSplashRatio, Crit = (canCrit && critRoll < critRate), FrameNumber = frameNumber, DmgType = MicroAutoChess.Core.DamageType.MAGICAL, SpellName = Name };
                             cell.Unit.TakeDamage(dmg2, source);
                         }
                     }
@@ -46,7 +57,7 @@ namespace MicroAutoChess.Core.Spells
             }
         }
 
-        public override string Description() => $"Deals {(int)(Damage * SpellPower)} magical damage to a target and {(int)(Damage/2 * SpellPower)} to adjacent enemies.";
+        public override string Description() => $"Deals {(int)(Damage * SpellPower)} magical damage to a target and {(int)(Damage * AoeSplashRatio * SpellPower)} to adjacent enemies.";
 
         public override Dictionary<string, object?>? ProjectileRenderCallback(Core.Unit source, Core.Board board)
         {
@@ -72,7 +83,9 @@ namespace MicroAutoChess.Core.Spells
 
         public override void UpdateLevel(int newLevel)
         {
-            Damage = 250.0 + (newLevel - 1) * 125.0;
+            double baseDmg = Config?.BaseDamage ?? 250.0;
+            double perLevel = Config?.DamagePerLevel ?? 125.0;
+            Damage = baseDmg + (newLevel - 1) * perLevel;
         }
         public override Dictionary<string, object?> ToJson()
         {

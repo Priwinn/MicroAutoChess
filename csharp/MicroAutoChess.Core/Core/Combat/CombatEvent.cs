@@ -17,6 +17,7 @@ namespace MicroAutoChess.Core
         public double DamageMitigated { get; set; } = 0;
         public bool CritBool { get; set; } = false;
         public bool IsDot { get; set; } = false;
+        public DamageType? DmgType { get; set; }
         public (int, int)? Position { get; set; }
         public string Description { get; set; } = string.Empty;
         public int? MatchId { get; set; }

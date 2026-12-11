@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MicroAutoChess.Core.Items;
 using MicroAutoChess.Core.Spells;
 using MicroAutoChess.Core.Traits;
 using MicroAutoChess.Core.UnitTypes;
@@ -30,6 +31,7 @@ namespace MicroAutoChess.Core
         public Unit? CurrentTarget { get; set; }
         public Dictionary<string, double> Buffs { get; set; } = new Dictionary<string, double>();
         public List<StatusEffect> ActiveStatusEffects { get; set; } = new List<StatusEffect>();
+        public List<Item> EquippedItems { get; set; } = new List<Item>();
 
         public UnitStats BaseStats { get; set; }
         public GameParams? Params { get; set; }
@@ -40,19 +42,33 @@ namespace MicroAutoChess.Core
         /// </summary>
         public List<CombatEvent> CombatLog { get; set; } = GlobalLog.CombatLog;
 
-        public Unit(UnitType unitType, UnitRarity rarity, Team team)
+        public Unit(UnitType unitType, UnitRarity rarity, Team team, GameParams? gameParams = null)
         {
             Id = _counter++;
             UnitType = unitType;
             Rarity = rarity;
             Team = team;
+            Params = gameParams;
             BaseStats = GetDefaultStats(unitType);
+            BasicAttackMana = Params?.DefaultBasicAttackMana ?? 10.0;
             CurrentHealth = GetMaxHealth();
             CurrentMana = BaseStats.InitialMana;
         }
 
         private UnitStats GetDefaultStats(UnitType ut)
         {
+            if (Params != null && Params.UnitBaseStats.TryGetValue(ut, out var cfg))
+            {
+                return new UnitStats(cfg.Health, cfg.Attack, cfg.SpellPower, cfg.Defense, cfg.Resistance, cfg.Range)
+                {
+                    CritRate = cfg.CritRate,
+                    CritDmg = cfg.CritDmg,
+                    MaxMana = cfg.MaxMana,
+                    AttackSpeed = cfg.AttackSpeed,
+                    InitialMana = cfg.InitialMana,
+                    Spell = Spells.SpellsFactory.GetSpellInstanceByName(cfg.SpellName, Params),
+                };
+            }
             return ut switch
             {
                 UnitType.WARRIOR => WarriorDef.CreateStats(),
@@ -104,6 +120,16 @@ namespace MicroAutoChess.Core
             return (BaseStats.SpellPower + GetStatBuffAdditive(StatType.SPELL_POWER)) * GetStatBuffMultiplicative(StatType.SPELL_POWER);
         }
 
+        public double GetManaRegen()
+        {
+            return GetStatBuffAdditive(StatType.MANA_REGEN);
+        }
+
+        public double GetLifeSteal()
+        {
+            return GetStatBuffAdditive(StatType.LIFE_STEAL);
+        }
+
         public bool IsStunned => ActiveStatusEffects.Any(e => e.EffectType == StatusEffectType.STUN && !e.IsExpired);
 
         public int GetCost()
@@ -127,13 +153,15 @@ namespace MicroAutoChess.Core
 
             PremigitationMana(damageObj.Value);
             double mitigatedDamage;
+            double armorConst = Params?.ArmorConstant ?? 100.0;
+            double minDmg = Params?.MinMitigatedDamage ?? 1.0;
             if (damageObj.DmgType == DamageType.PHYSICAL)
             {
-                mitigatedDamage = Math.Max(1, damageObj.Value * 100.0 / (100.0 + GetDefense()));
+                mitigatedDamage = Math.Max(minDmg, damageObj.Value * armorConst / (armorConst + GetDefense()));
             }
             else if (damageObj.DmgType == DamageType.MAGICAL)
             {
-                mitigatedDamage = Math.Max(1, damageObj.Value * 100.0 / (100.0 + GetResistance()));
+                mitigatedDamage = Math.Max(minDmg, damageObj.Value * armorConst / (armorConst + GetResistance()));
             }
             else
             {
@@ -161,11 +189,24 @@ namespace MicroAutoChess.Core
                 DamageMitigated = mitigatedAmount,
                 CritBool = damageObj.Crit,
                 IsDot = damageObj.Dot,
+                DmgType = damageObj.DmgType,
                 Position = Position,
                 Description = $"{(source != null ? source.UnitType.ToString() : "Unknown")} dealt {actualDamage} {damageObj.DmgType} damage to {UnitType}{(damageObj.Crit ? " with a crit" : "")}",
                 MatchId = null
             };
-            try { CombatLog.Add(ev); } catch { }
+            CombatLog.Add(ev);
+
+            // Life steal: heal source for a percentage of post-mitigation damage
+            if (source != null && source != this && source.IsAlive() && actualDamage > 0)
+            {
+                double lifeSteal = source.GetLifeSteal();
+                if (lifeSteal > 0)
+                {
+                    double healAmount = actualDamage * lifeSteal;
+                    var healDmg = new Damage { Value = healAmount, Heal = true, FrameNumber = damageObj.FrameNumber, SourceUnitId = source.Id, SpellName = "Life Steal" };
+                    source.Heal(healDmg, source, "Life Steal");
+                }
+            }
 
             if (CurrentHealth <= 0)
             {
@@ -182,7 +223,7 @@ namespace MicroAutoChess.Core
                     Description = $"{UnitType} died.",
                     MatchId = null
                 };
-                try { CombatLog.Add(death); } catch { }
+                CombatLog.Add(death);
             }
 
             return actualDamage;
@@ -218,10 +259,12 @@ namespace MicroAutoChess.Core
             return (baseDamage, false);
         }
 
-        public void AddBasicAttackMana() => CurrentMana += BasicAttackMana;
+        public bool IsManaLocked => ActiveStatusEffects.Any(e => e.EffectType == StatusEffectType.SHIELD && !e.IsExpired && e.SourceUnitId == Id);
 
-        public void PremigitationMana(double dmg) => CurrentMana = Math.Min(BaseStats.MaxMana, CurrentMana + (Params?.PreMitigationManaRate ?? 0.01) * dmg);
-        public void PostmigitationMana(double dmg) => CurrentMana = Math.Min(BaseStats.MaxMana, CurrentMana + (Params?.PostMitigationManaRate ?? 0.07) * dmg);
+        public void AddBasicAttackMana() { if (!IsManaLocked) CurrentMana += BasicAttackMana; }
+
+        public void PremigitationMana(double dmg) { if (!IsManaLocked) CurrentMana = Math.Min(BaseStats.MaxMana, CurrentMana + (Params?.PreMitigationManaRate ?? 0.01) * dmg); }
+        public void PostmigitationMana(double dmg) { if (!IsManaLocked) CurrentMana = Math.Min(BaseStats.MaxMana, CurrentMana + (Params?.PostMitigationManaRate ?? 0.07) * dmg); }
 
         public void LevelUp()
         {
@@ -253,8 +296,10 @@ namespace MicroAutoChess.Core
             };
         }
 
-        public static TraitType[] GetTraits(UnitType ut)
+        public static TraitType[] GetTraits(UnitType ut, GameParams? gameParams = null)
         {
+            if (gameParams != null && gameParams.UnitTraits.TryGetValue(ut, out var traits))
+                return traits;
             return ut switch
             {
                 UnitType.WARRIOR => WarriorDef.Traits,
@@ -284,7 +329,7 @@ namespace MicroAutoChess.Core
 
         public Unit Clone()
         {
-            var u = new Unit(this.UnitType, this.Rarity, this.Team);
+            var u = new Unit(this.UnitType, this.Rarity, this.Team, this.Params);
             u.Level = this.Level;
             u.BaseStats = this.BaseStats;
             u.CurrentHealth = this.CurrentHealth;
@@ -297,6 +342,7 @@ namespace MicroAutoChess.Core
             u.PlannedPosition = this.PlannedPosition;
             u.Buffs = new Dictionary<string, double>(this.Buffs);
             u.ActiveStatusEffects = this.ActiveStatusEffects.Select(e => e.Clone()).ToList();
+            u.EquippedItems = new List<Item>(this.EquippedItems);
             return u;
         }
 
@@ -320,14 +366,14 @@ namespace MicroAutoChess.Core
             catch { }
         }
 
-        public void TickStatusEffects(int frameNumber)
+        public void TickStatusEffects(int frameNumber, Random rng)
         {
             // Tick all active effects (DoTs deal damage, durations decrement)
             for (int i = ActiveStatusEffects.Count - 1; i >= 0; i--)
             {
                 var effect = ActiveStatusEffects[i];
                 if (!effect.IsExpired)
-                    effect.Tick(this, frameNumber);
+                    effect.Tick(this, frameNumber, rng);
             }
             RemoveExpiredEffects(frameNumber);
         }

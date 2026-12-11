@@ -6,16 +6,27 @@ namespace MicroAutoChess.Core.Spells
 {
     public class SingleTargetDotSpell : AbstractSpell
     {
-        public double DotDamagePerTick { get; private set; } = 15.0;
-        public int DotDuration { get; private set; } = 30;
+        public double DotDamagePerTick { get; private set; } = 20.0;
+        public int DotDuration { get; private set; } = 100;
         public int TickInterval { get; private set; } = 5;
         private Unit? _originalTarget;
 
         public SingleTargetDotSpell() : base("Plague")
         {
             SpellDelay = 2;
-            Ranged = true;
+            Ranged = false;
             Range = 4;
+        }
+
+        public override void InitFromConfig()
+        {
+            if (Config == null) return;
+            DotDamagePerTick = Config.DotDamagePerTick;
+            DotDuration = Config.DotDuration;
+            TickInterval = Config.TickInterval;
+            SpellDelay = Config.SpellDelay;
+            Range = Config.Range;
+            Ranged = Config.Ranged;
         }
 
         public override bool Prepare(Core.Unit source, Core.Board board)
@@ -46,11 +57,10 @@ namespace MicroAutoChess.Core.Spells
             if (Target == null || !Target.IsAlive()) return;
 
             double dmgPerTick = DotDamagePerTick * SpellPower;
-            if (canCrit && critRoll < critRate)
-                dmgPerTick *= critDmg;
 
             var dot = StatusEffect.CreateDoT(Name, source.Id, source.Team,
-                dmgPerTick, DamageType.MAGICAL, DotDuration, TickInterval);
+                dmgPerTick, DamageType.MAGICAL, DotDuration, TickInterval, sourceUnit: source,
+                canCrit: canCrit, critRate: critRate, critDmg: critDmg);
             Target.ApplyStatusEffect(dot, frameNumber);
 
             // Return to original target for basic attacks
@@ -73,8 +83,12 @@ namespace MicroAutoChess.Core.Spells
 
         public override void UpdateLevel(int newLevel)
         {
-            DotDamagePerTick = 15.0 + (newLevel - 1) * 8.0;
-            DotDuration = 30 + (newLevel - 1) * 10;
+            double baseDmg = Config?.DotDamagePerTick ?? 20.0;
+            double perLevel = Config?.DotDamagePerLevel ?? 10.0;
+            DotDamagePerTick = baseDmg + (newLevel - 1) * perLevel;
+            int baseDur = Config?.DotDuration ?? 100;
+            int durPerLvl = Config?.DotDurationPerLevel ?? 10;
+            DotDuration = baseDur + (newLevel - 1) * durPerLvl;
         }
 
         public override void RoundReset()

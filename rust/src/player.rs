@@ -1,0 +1,291 @@
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
+
+use crate::params::GameParams;
+use crate::types::Team;
+use crate::{ItemRef, Pos, PlayerRef, UnitRef};
+
+/// Player state. The C# legacy helpers that bypass SharedUnitBag
+/// (GenerateShop/RerollShop with a static unseeded Random) are intentionally
+/// omitted; Manager/shop flows use SharedUnitBag like the C# PvP path.
+#[derive(Debug)]
+pub struct Player {
+    pub player_id: i32,
+    pub team: Team,
+    pub health: i32,
+    pub gold: i32,
+    pub level: i32,
+    pub experience: i32,
+    pub max_units_on_board: i32,
+    pub shop_units: Vec<Option<UnitRef>>,
+    pub rerolls_this_turn: i32,
+    pub params: Rc<GameParams>,
+    pub bench: BTreeMap<i32, Option<UnitRef>>,
+    pub units_on_board: BTreeMap<Pos, Option<UnitRef>>,
+    pub item_inventory: Vec<ItemRef>,
+}
+
+pub fn ptr_key_unit(u: &UnitRef) -> usize {
+    Rc::as_ptr(u) as usize
+}
+pub fn ptr_key_item(i: &ItemRef) -> usize {
+    Rc::as_ptr(i) as usize
+}
+
+impl Player {
+    pub fn new(player_id: i32, team: Team, params: Rc<GameParams>) -> PlayerRef {
+        let mut bench = BTreeMap::new();
+        for i in 0..params.bench_size {
+            bench.insert(i, None);
+        }
+        let p = Player {
+            player_id,
+            team,
+            health: params.initial_player_health,
+            gold: params.initial_player_gold,
+            level: params.initial_player_level,
+            experience: 0,
+            max_units_on_board: params.initial_player_level,
+            shop_units: vec![None; 5],
+            rerolls_this_turn: 0,
+            bench,
+            units_on_board: BTreeMap::new(),
+            item_inventory: Vec::new(),
+            params: params.clone(),
+        };
+        let max_units = p.max_units_on_board;
+        let _ = max_units;
+        Rc::new(RefCell::new(p))
+    }
+
+    pub fn add_unit_to_bench(&mut self, unit: &UnitRef, bench_index: i32) -> bool {
+        if bench_index == -1 {
+            for i in 0..self.params.bench_size {
+                if !self.bench.contains_key(&i) || self.bench[&i].is_none() {
+                    unit.borrow_mut().position = Some((-(self.team as i32), i));
+                    self.bench.insert(i, Some(unit.clone()));
+                    return true;
+                }
+            }
+            false
+        } else if bench_index >= 0
+            && bench_index < self.params.bench_size
+            && (!self.bench.contains_key(&bench_index) || self.bench[&bench_index].is_none())
+        {
+            unit.borrow_mut().position = Some((-(self.team as i32), bench_index));
+            self.bench.insert(bench_index, Some(unit.clone()));
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn add_unit_to_board(&mut self, unit: &UnitRef, position: Pos) -> bool {
+        if self.units_on_board.values().filter(|u| u.is_some()).count() >= self.max_units_on_board as usize {
+            return false;
+        }
+        if let Some(Some(_)) = self.units_on_board.get(&position) {
+            return false;
+        }
+        unit.borrow_mut().position = Some(position);
+        self.units_on_board.insert(position, Some(unit.clone()));
+        true
+    }
+
+    pub fn add_unit(&mut self, unit: &UnitRef) -> bool {
+        let used = self.bench.values().filter(|u| u.is_some()).count();
+        if (used as i32) < self.params.bench_size {
+            return self.add_unit_to_bench(unit, -1);
+        }
+        if (self.units_on_board.values().filter(|u| u.is_some()).count() as i32) < self.max_units_on_board {
+            let mut i = 0;
+            loop {
+                let pos = (i, 0);
+                if !self.units_on_board.contains_key(&pos) {
+                    return self.add_unit_to_board(unit, pos);
+                }
+                i += 1;
+            }
+        }
+        false
+    }
+
+    pub fn remove_unit(&mut self, unit: &UnitRef) -> bool {
+        let Some(pos) = unit.borrow().position else { return false };
+        if pos.0 == -(self.team as i32) {
+            let idx = pos.1;
+            if let Some(Some(u)) = self.bench.get(&idx) {
+                if Rc::ptr_eq(u, unit) {
+                    self.bench.insert(idx, None);
+                    return true;
+                }
+            }
+        } else if pos.0 >= 0 {
+            if let Some(Some(u)) = self.units_on_board.get(&pos) {
+                if Rc::ptr_eq(u, unit) {
+                    self.units_on_board.remove(&pos);
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub fn gain_experience(&mut self, amount: i32) {
+        self.experience += amount;
+        while self.level < self.params.max_level() {
+            let needed = self.xp_to_next_level();
+            if needed <= 0 || self.experience < needed {
+                break;
+            }
+            self.experience -= needed;
+            self.level += 1;
+            self.max_units_on_board = self.level;
+        }
+        if self.level >= self.params.max_level() {
+            self.experience = 0;
+        }
+    }
+
+    pub fn xp_to_next_level(&self) -> i32 {
+        if self.level >= self.params.max_level() {
+            return 0;
+        }
+        self.params.xp_per_level[self.level as usize]
+    }
+
+    pub fn take_damage(&mut self, damage: i32) {
+        self.health = (self.health - damage).max(0);
+    }
+
+    pub fn is_alive(&self) -> bool {
+        self.health > 0
+    }
+
+    pub fn get_total_unit_count(&self) -> i32 {
+        (self.bench.values().filter(|u| u.is_some()).count()
+            + self.units_on_board.values().filter(|u| u.is_some()).count()) as i32
+    }
+
+    pub fn to_array(&self) -> Vec<f32> {
+        let bench_used = self.bench.values().filter(|u| u.is_some()).count();
+        let board_used = self.units_on_board.values().filter(|u| u.is_some()).count();
+        vec![
+            self.health as f32 / 100.0,
+            self.gold as f32 / 100.0,
+            self.level as f32 / 10.0,
+            self.experience as f32 / 20.0,
+            bench_used as f32 / (self.params.bench_size.max(1) as f32),
+            board_used as f32 / (self.units_on_board.len().max(1) as f32),
+            self.rerolls_this_turn as f32 / 10.0,
+        ]
+    }
+
+    pub fn set_units_on_board_from_list(&mut self, units: &[UnitRef]) {
+        self.units_on_board.clear();
+        for u in units {
+            let pos = u.borrow().position.expect("unit must have a position");
+            self.units_on_board.insert(pos, Some(u.clone()));
+        }
+    }
+
+    pub fn get_units_on_board_list(&self) -> Vec<UnitRef> {
+        self.units_on_board
+            .values()
+            .flatten()
+            .cloned()
+            .collect()
+    }
+
+    /// Deep clone registering clones in shared maps (fork support).
+    pub fn clone_with_maps(
+        player: &PlayerRef,
+        unit_map: &mut HashMap<usize, UnitRef>,
+        item_map: &mut HashMap<usize, ItemRef>,
+    ) -> PlayerRef {
+        let (owned, scalars) = {
+            let p = player.borrow();
+            let mut owned: Vec<UnitRef> = Vec::new();
+            owned.extend(p.bench.values().flatten().cloned());
+            owned.extend(p.units_on_board.values().flatten().cloned());
+            owned.extend(p.shop_units.iter().flatten().cloned());
+            (
+                owned,
+                (
+                    p.player_id,
+                    p.team,
+                    p.health,
+                    p.gold,
+                    p.level,
+                    p.experience,
+                    p.max_units_on_board,
+                    p.rerolls_this_turn,
+                    p.params.clone(),
+                ),
+            )
+        };
+        crate::unit::Unit::clone_set(&owned, unit_map, item_map);
+        let (pid, team, health, gold, level, xp, max_units, rerolls, params) = scalars;
+        let bench_size = params.bench_size;
+        let mut bench = BTreeMap::new();
+        for i in 0..bench_size {
+            bench.insert(i, None);
+        }
+        let np = Rc::new(RefCell::new(Player {
+            player_id: pid,
+            team,
+            health,
+            gold,
+            level,
+            experience: xp,
+            max_units_on_board: max_units,
+            shop_units: Vec::new(),
+            rerolls_this_turn: rerolls,
+            params,
+            bench,
+            units_on_board: BTreeMap::new(),
+            item_inventory: Vec::new(),
+        }));
+        {
+            let p = player.borrow();
+            let mut nb = np.borrow_mut();
+            for (i, u) in p.bench.iter() {
+                if let Some(u) = u {
+                    let c = unit_map.get(&ptr_key_unit(u)).cloned();
+                    nb.bench.insert(*i, c);
+                }
+            }
+            for (pos, u) in p.units_on_board.iter() {
+                if let Some(u) = u {
+                    if let Some(c) = unit_map.get(&ptr_key_unit(u)) {
+                        nb.units_on_board.insert(*pos, Some(c.clone()));
+                    }
+                }
+            }
+            nb.shop_units = p
+                .shop_units
+                .iter()
+                .map(|s| s.as_ref().and_then(|u| unit_map.get(&ptr_key_unit(u)).cloned()))
+                .collect();
+            nb.item_inventory = p
+                .item_inventory
+                .iter()
+                .map(|it| {
+                    let k = ptr_key_item(it);
+                    item_map
+                        .entry(k)
+                        .or_insert_with(|| Rc::new(RefCell::new(it.borrow().clone_item())))
+                        .clone()
+                })
+                .collect();
+        }
+        np
+    }
+
+    pub fn clone_player(player: &PlayerRef) -> PlayerRef {
+        let mut um = HashMap::new();
+        let mut im = HashMap::new();
+        Self::clone_with_maps(player, &mut um, &mut im)
+    }
+}

@@ -1,0 +1,7 @@
+# RL stack (M6). The C# bridge host must be built separately:
+#   dotnet build csharp/MicroAutoChess.RlHost/MicroAutoChess.RlHost.csproj
+gymnasium>=1.0
+numpy
+stable-baselines3>=2.0
+sb3-contrib>=2.0
+torch

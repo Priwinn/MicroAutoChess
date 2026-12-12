@@ -1,0 +1,129 @@
+# MicroAutoChess — Rust port
+
+Behavioral-parity port of the C# engine (`csharp/MicroAutoChess.Core`) plus
+the RL bridge host and headless/replay infrastructure. Same mechanics,
+numbers, config schema (`configs/default.json`), and host JSON-lines
+protocol as the C# implementation; seeded traces are **not** bit-identical
+(agents use the owned `DeterministicRandom` here vs `System.Random` in C#).
+
+## Layout
+
+| Path | Contents |
+|------|----------|
+| `src/params.rs` | `GameParams` (serde, camelCase JSON identical to C# configs; defaults parsed from the embedded repo `configs/default.json`), load/validate/clone/hash |
+| `src/types.rs`, `src/rng.rs` | Enums; xorshift64* `DeterministicRandom` (same algorithm as C# M2) |
+| `src/unit.rs`, `src/status.rs`, `src/spells.rs`, `src/traits.rs`, `src/items.rs` | Units/stats, damage/heal, status effects, all 10 spells, traits, items + recipes |
+| `src/board.rs`, `src/player.rs` | Hex/Square/DiagonalSquare boards, A* pathfinding, bench/star-up/moves; player economy/XP |
+| `src/combat.rs` | Frame-stepped combat engine (+ fork) |
+| `src/bag.rs`, `src/manager.rs`, `src/agent_api.rs` | Shared shop bag, matchmaker, PvP match flow/handlers, observation/DTO/legal-action API, manager fork |
+| `src/agents.rs`, `src/headless.rs` | 4 baseline bots + DTO agent adapter; UI-free `HeadlessMatch` driver + round history |
+| `src/pve.rs` | PvE levels + round manager |
+| `src/replay.rs` | JSONL replay write/load/verify + frame-stepped playback (same format as C#) |
+| `src/bin/rl_host.rs` | RL bridge host: stdin/stdout JSON lines (`reset`/`step`/`close`), protocol-compatible with `rl/microautochess_env.py` |
+| `examples/sweep.rs` | Standard-field bot sweep (parity spot-checks vs `csharp/MicroAutoChess.Sweep`) |
+| `tests/parity.rs` | Behavioral tests: config, geometry, seeded bag/combat determinism, headless match reproduction, DTO submit, forks, replay round-trip/tamper/partial, PvE setup |
+
+## Build & test
+
+```powershell
+cargo test --manifest-path rust\Cargo.toml
+cargo run  --manifest-path rust\Cargo.toml --example sweep -- 5 1000 8
+```
+
+## Playable PvE UI (egui)
+
+```powershell
+cargo run --manifest-path rust\Cargo.toml --bin microautochess-pve-ui
+```
+
+State/logic lives in `src/pve_game.rs` (`PvEGame`, unit-tested); the binary
+(`src/bin/pve_ui.rs`) only renders and forwards input. Flow mirrors the C#
+Avalonia PvE app: budget from level increments, 5 spawn buttons (Warrior /
+Archer / Mage / Tank / Assassin with costs), click or drag-and-drop a bench
+or board unit onto a destination cell (own half) / bench slot to place or
+bench it (your initial zone tints while dragging), drag onto the shop bar
+(or Sell button) to sell, Start Combat → pause/resume + speed in the bottom
+bar, win advances a level, loss retries the round, clearing the last level
+shows the victory screen. Board/bench coordinates, hex pixel math, bench
+placement (1.5R columns, 2R above/below), full-radius polygon hit-testing
+and 0.45R unit circles follow the C# visualizer formulas. Left panel:
+trait summaries with breakpoint pips + hover tooltips (enemy snapshot in
+combat, yours in prep). Right panel: damage meters (Done/Taken/Mitigated
+tabs, per-team stacked bars), replaced by the pinned unit detail panel on
+right-click (left-click clears and consumes). Hovering a unit shows the
+condensed tooltip; damage/heal numbers float from the combat log.
+Cell hit-testing uses point-in-hexagon containment (matching the drawn
+cells) with a nearest-centre fallback in the gaps.
+
+## Playable PvP UI (egui, hotseat)
+
+```powershell
+cargo run --manifest-path rust\Cargo.toml --bin microautochess-pvp-ui
+```
+
+Single-window equivalent of the C# PvP app (one window per human there);
+screen regions follow the C# Skia layout (bare canvas, no top bar): setup
+screen mirrors C# defaults (4 seats: 1 Human + 3 TwoTrick AI, seed 123;
+player count 2–8, per-seat kind cycling). Humans take prep turns via the
+right-side player list (shop/bench/board, click or drag-and-drop placement,
+equip by clicking an inventory item then a unit, sell via button or
+drag-to-shop), with bot seats ticking along through
+`HeadlessMatch::prep_tick` like `PvPOrchestrator`. The far-right player
+list (C# `DrawPlayerListPanel`) shows every player sorted by health with a
+health bar (`Health/MaxHealth`), level, ELIMINATED marker and combat
+badges; clicking a Human entry takes control of that seat, clicking an AI
+entry inspects their board (spectating puts the viewed player red on top
+with their bench units on top; both bench cell rows always render for a
+stable board size, but your bench units show only on your home board or in
+a combat you are fighting in, and the bottom shop row keeps a fixed-height
+invisible placeholder while hidden), and in combat clicking an entry views that
+player's fight (viewed fighter red on top when spectating). Hover a
+unit for a stat tooltip, right-click to pin full details; the drag ghost
+uses the same renderer as static units. Layout: Items tab + traits in the
+left column (items replace traits while open), Gold/BuyXP/Reroll/Lv stack
+left of the bottom shop row, damage meters (side-by-side teams) or pinned
+detail in the panel left of the player list, and Engine FPS / X2 / X0.5 /
+Start-Pause controls at the bottom of the player list. Start ends prep for
+everyone; combats play back per-pairing with the same planned-action
+animations as the PvE UI. TEAM_1 seats are mirrored 180° (C# `CellPixel`
+mirror) so your units are always at the bottom. If every human is
+eliminated, remaining rounds auto-play. Divergences from C#: one shared
+window instead of per-player windows; TwoTrick AI picks come from the seat
+seed instead of forced Tank/Mage; meter headings keep viewer-relative team
+colors instead of C#'s hardcoded "(Blue)/(Red)" text; Lock Shop/Sell
+buttons and the game-over overlay are Rust extras (C# has neither in PvP);
+left-clicking a shop/action button while a tooltip is pinned still fires
+that button (C# consumes the whole click).
+
+## RL env against the Rust host
+
+```powershell
+cargo build --manifest-path rust\Cargo.toml
+$env:MAC_RL_HOST_BIN = "$PWD\rust\target\debug\microautochess-rl-host.exe"
+python rl\test_env.py
+python rl\train.py --timesteps 30000 --players 4 --opponents random --envs 4 --out rl\runs\rust-smoke
+```
+
+Without `MAC_RL_HOST_BIN`, the Python env uses the C# host DLL as before.
+
+## Parity spot-check (seeds 1000–1004, 8-player standard field)
+
+| Agent | Rust mean placement | C# mean placement |
+|-------|--------------------:|------------------:|
+| Random | 2.90 | 3.10 |
+| Focused | 3.30 | 3.00 |
+| OneTrick | 7.50 | 7.50 |
+| TwoTrick | 4.30 | 4.40 |
+
+(Matches run to the 30-round cap in both engines; placement ordering and
+means track closely.)
+
+## Intentional omissions / divergences
+
+- Rendering-only APIs (pixel coords, board printing, render callbacks) and
+  the Avalonia/WinForms UI apps are not ported.
+- `CombatEvent` has no live `SpellInstance` reference (visualizer-only in C#).
+- Final standings at the round cap sort alive players by id (C# used
+  HashSet bucket order) — deterministic in both, different tie order.
+- C# legacy `Player.GenerateShop/RerollShop/BuyUnit` helpers (static unseeded
+  RNG paths bypassing the bag) are omitted; shop flow uses `SharedUnitBag`.

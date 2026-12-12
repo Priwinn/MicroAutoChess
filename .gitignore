@@ -162,3 +162,7 @@ cython_debug/
 # csharp/
 # *sln
 .vscode/
+
+# RL training runs / sweep output (regenerable)
+rl/runs/
+sweep-results.csv

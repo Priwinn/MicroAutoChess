@@ -4,13 +4,15 @@
 MicroAutoChess is a lightweight research environment and proof-of-concept for auto-battler style games, inspired by Teamfight Tactics and MicroRTS. The project aims to provide a clean-room, minimal implementation for research and experiments in game AI, strategy, and automated playtesting. 
 
 ## Current State
-Currently, the environment is set up as a standalone PvE game. The player is given a certain budget to buy units and beat 10 different levels to reach the MOST MAGNIFICENT victory screen.
+The live engine is the C# port (`csharp/MicroAutoChess.Core`, .NET 10): an 8-player auto-battler match loop with a shared finite shop bag, rerolls, player XP/levels, star-ups, bench, items (equip/combine/drops), traits, matchmaking with ghost pairings, and four heuristic baseline AI players. It runs as a local hotseat PvP app (Avalonia, `csharp/MicroAutoChess.PvP`) and as a PvE visualizer (`csharp/MicroAutoChess.AvaloniaApp`). The original Python PvE game (`src/core`, budget buying against 10 levels to the MOST MAGNIFICENT victory screen) is kept as a legacy reference and is no longer extended.
 
+Agent/research infrastructure (headless runner, observation/action DTOs, state forking, config files, replays, Gymnasium env) is documented and tracked in [`docs/agents/`](docs/agents/README.md).
 
 ## Features
 - Simple, seeded combat simulation suitable for reproducible experiments
-- Configurable unit definitions, levels, and spells.
-- Visualizer for playing and inspecting combat
+- Configurable unit definitions, levels, and spells (`GameParams` in C#)
+- Visualizers for playing and inspecting combat
+- Headless, UI-free match runner for bots/tests (`HeadlessMatch` in Core)
 
 ## Getting Started (running the game)
 If you are running windows you can access an .exe in [releases](https://github.com/Priwinn/MicroAutoChess/releases) or in the [itch page](https://priwinn.itch.io/microautochess)
@@ -19,61 +21,81 @@ If you are running windows you can access an .exe in [releases](https://github.c
 These instructions get you a local development environment running quickly.
 
 ### Prerequisites
-- Python 3.8+ (3.10 recommended)
+- .NET SDK 10 (C# engine — recommended)
+- Python 3.8+ (3.10 recommended) — only for the legacy Python game / RL env
 
-### Quickstart
+### Quickstart (C#)
 1. Clone the repository:
 
    git clone <repo-url>
    cd MicroAutoChess
 
-2. Create and activate a virtual environment:
+2. Build everything:
+
+   dotnet build MicroAutoChess.sln
+
+3. Run a game:
+
+   dotnet run --project csharp\MicroAutoChess.PvP          # local PvP (hotseat + bots)
+   dotnet run --project csharp\MicroAutoChess.AvaloniaApp  # PvE visualizer
+   dotnet run --project csharp\MicroAutoChess.App          # console combat demo
+
+4. Run the tests:
+
+   dotnet test csharp\MicroAutoChess.Tests\MicroAutoChess.Tests.csproj
+
+### Quickstart (legacy Python)
+1. Create and activate a virtual environment:
 
    python -m venv .venv
 
-   PowerShell
+   PowerShell:  .\.venv\Scripts\Activate.ps1
+   cmd:         .\.venv\Scripts\activate.bat
 
-   .\.venv\Scripts\Activate.ps1
+   If you use the provided `build` scripts they expect the venv to be at `.venv`.
 
-   cmd
-
-   .\.venv\Scripts\activate.bat
-
-    If you use the provided `build` scripts they expect the venv to be at `.venv`.
-
-3. Install runtime deps:
+2. Install runtime deps:
 
    pip install -r requirements.txt
 
-4. Run the visualizer:
+3. Run the visualizer:
 
    python src\core\visualize_combat.py
 
 ### Running headless
-Headless mode has not been maintained, current intended behaviour is the one in `visualize_combat.py`. The headless mode is available by running `combat_test.py`, while it runs succesfully, behaviour has not been checked to match the one in `visualize_combat.py`. Specifically, sorting units by position ensures reproducibility in `visualize_combat.py`.
+C# headless play (no UI, seeded, reproducible) is available via `HeadlessMatch`
+in `csharp/MicroAutoChess.Core`, used by the tests and the RL bridge host.
+Python headless mode (`combat_test.py`) is legacy and its behaviour has not
+been checked against `visualize_combat.py`; sorting units by position ensures
+reproducibility there.
 
 
 ## Build (Windows)
-The repository includes `build\build_exe.ps1` which packages the visualizer into a single-file Windows executable using PyInstaller. The script expects a virtualenv at `.venv`.
+Build the C# solution with `dotnet build MicroAutoChess.sln` (above).
+
+For the legacy Python game, the repository includes `build_exe.ps1` at the
+repo root, which packages the visualizer into a single-file Windows executable
+using PyInstaller. The script expects a virtualenv at `.venv`.
 
 PowerShell:
 
-   .\build\build_exe.ps1
+   .\build_exe.ps1
 
 ## Future Roadmap
 
 Game Mechanics
 
-- Implement the meta game: random shop, refresh, level up, PvP.
-- Other core mechanics: star up, items, traits.
+- ✅ Meta game: random shop (shared finite bag), refresh, level up, local PvP (C#).
+- ✅ Other core mechanics: star up, items, traits (C#).
+- Remote/networked PvP.
 
 Game AI
 - Clearer separation between visualisation and game engine.
-- Expose a minimal API for external agents to query game state and submit actions (for RL and search agents).
-- Create a forward model.
-- Implement parameter config files to study meta shifts and balance tuning (board types, sizes, numeric values, etc.)
-- Integrate with RL libraries (Stable Baselines, RLlib) and provide baseline agents.
-- Save and load replay files.
+- ✅ Minimal API for external agents to query game state and submit actions (for RL and search agents): headless runner + serializable observation/action DTOs in C# Core.
+- ✅ Create a forward model: state forking/cloning in C# Core.
+- ✅ Parameter config files to study meta shifts and balance tuning (board types, sizes, numeric values, etc.): JSON `GameParams` load/save in C# Core.
+- ✅ Integrate with RL libraries (Stable Baselines, RLlib) and provide baseline agents: heuristic baselines in C#; Gymnasium + MaskablePPO env over a bridge host (`rl/`, smoke-trained vs Random).
+- ✅ Save and load replay files (JSONL, C# Core).
 
 ## Contributing
 Contributions are welcome. Please:

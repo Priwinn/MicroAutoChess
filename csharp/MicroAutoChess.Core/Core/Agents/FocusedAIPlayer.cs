@@ -51,6 +51,7 @@ namespace MicroAutoChess.Core.Agents
 
         private PlayerAction? TryBuyOrReroll(int playerId, Player player, GameParams gameParams)
         {
+            if (player.Bench.Values.Count(u => u != null) >= gameParams.BenchSize) return null;
             for (int i = 0; i < player.ShopUnits.Count; i++)
             {
                 var unit = player.ShopUnits[i];
@@ -66,6 +67,7 @@ namespace MicroAutoChess.Core.Agents
 
         private PlayerAction? TryPlaceOne(int playerId, Player player, Board board, GameParams gameParams)
         {
+            if (player.UnitsOnBoard.Values.Count(u => u != null) >= player.MaxUnitsOnBoard) return null;
             if (_shuffledPositions == null)
             {
                 _shuffledPositions = board.GetInitialPositions(player.team).ToList();

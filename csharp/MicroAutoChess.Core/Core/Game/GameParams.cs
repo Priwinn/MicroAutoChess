@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using MicroAutoChess.Core.Items;
 using MicroAutoChess.Core.Traits;
 
@@ -71,13 +72,18 @@ namespace MicroAutoChess.Core
         public int RangeIncreasePerCast { get; set; } = 1;
     }
 
-    public class GameParams
+    public partial class GameParams
     {
+        /// <summary>Config file schema version (see GameParams.Config.cs).</summary>
+        [JsonPropertyName("version")]
+        public int ConfigVersion { get; set; } = 1;
+
         public int MaxRounds { get; set; } = 30;
         public int InitialPlayerHealth { get; set; } = 100;
         public int InitialPlayerGold { get; set; } = 5;
         public int InitialPlayerLevel { get; set; } = 3;
         public string BoardType { get; set; } = "hex";
+        [JsonConverter(typeof(BoardSizeJsonConverter))]
         public (int Width, int Height) BoardSize { get; set; } = (7, 8);
         public int BenchSize { get; set; } = 9;
         public bool UnitLevelUp { get; set; } = true;
@@ -114,6 +120,7 @@ namespace MicroAutoChess.Core
         public int[] XpPerLevel { get; set; } = new[] { 0, 2, 4, 6, 10, 20, 32, 56, 68, 58};
         // index: 0(unused) 1→2  2→3  3→4  4→5  5→6  6→7  7→8  8→9
 
+        [JsonIgnore]
         public int MaxLevel => XpPerLevel.Length - 1;
 
         // Timer durations (seconds)

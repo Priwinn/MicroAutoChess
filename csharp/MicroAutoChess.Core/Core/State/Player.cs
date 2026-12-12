@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using MicroAutoChess.Core.Items;
 
 namespace MicroAutoChess.Core
@@ -277,37 +278,47 @@ namespace MicroAutoChess.Core
             return outList;
         }
 
-        public Player Clone()
-        {
-            var p = new Player(PlayerId, team, GameParams);
-            p.Health = Health;
-            p.Gold = Gold;
-            p.Level = Level;
-            p.Experience = Experience;
-            p.MaxUnitsOnBoard = MaxUnitsOnBoard;
-            p.RerollsThisTurn = RerollsThisTurn;
+        public Player Clone() => Clone(new Dictionary<Unit, Unit>(), new Dictionary<Item, Item>());
 
-            // clone bench
+        /// <summary>
+        /// Deep clone registering every cloned unit/item in the shared maps,
+        /// so cross-references (board cells, targets, queued actions) can be
+        /// remapped to the same clone objects (M2 forward model).
+        /// </summary>
+        internal Player Clone(Dictionary<Unit, Unit> unitMap, Dictionary<Item, Item> itemMap)
+        {
+            var p = new Player(PlayerId, team, GameParams)
+            {
+                Health = Health,
+                Gold = Gold,
+                Level = Level,
+                Experience = Experience,
+                MaxUnitsOnBoard = MaxUnitsOnBoard,
+                RerollsThisTurn = RerollsThisTurn,
+            };
+
+            var owned = new List<Unit>();
+            owned.AddRange(Bench.Values.Where(u => u != null).Select(u => u!));
+            owned.AddRange(UnitsOnBoard.Values.Where(u => u != null).Select(u => u!));
+            owned.AddRange(ShopUnits.Where(u => u != null).Select(u => u!));
+            Unit.CloneSet(owned, unitMap, itemMap);
+
             p.Bench.Clear();
             for (int i = 0; i < GameParams.BenchSize; i++)
-            {
-                if (Bench.ContainsKey(i) && Bench[i] != null) p.Bench[i] = Bench[i]!.Clone();
-                else p.Bench[i] = null;
-            }
+                p.Bench[i] = Bench.TryGetValue(i, out var bu) && bu != null ? unitMap[bu] : null;
 
-            // clone units on board
             p.UnitsOnBoard.Clear();
             foreach (var kv in UnitsOnBoard)
+                if (kv.Value != null) p.UnitsOnBoard[kv.Key] = unitMap[kv.Value];
+
+            p.ShopUnits = new List<Unit?>();
+            foreach (var s in ShopUnits) p.ShopUnits.Add(s != null ? unitMap[s] : null);
+
+            p.ItemInventory = ItemInventory.Select(item =>
             {
-                if (kv.Value != null) p.UnitsOnBoard[kv.Key] = kv.Value.Clone();
-            }
-
-            // clone shop
-            p.ShopUnits = new System.Collections.Generic.List<Unit?>();
-            foreach (var s in ShopUnits) p.ShopUnits.Add(s != null ? s.Clone() : null);
-
-            // clone item inventory
-            p.ItemInventory = new List<Item>(ItemInventory);
+                if (!itemMap.TryGetValue(item, out var c)) { c = item.Clone(); itemMap[item] = c; }
+                return c;
+            }).ToList();
 
             return p;
         }

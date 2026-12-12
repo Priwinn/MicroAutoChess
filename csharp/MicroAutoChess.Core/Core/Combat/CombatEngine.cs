@@ -51,7 +51,7 @@ namespace MicroAutoChess.Core
         private Board _board;
         private Player _player1;
         private Player _player2;
-        private Random _rng;
+        private DeterministicRandom _rng;
         public GameParams? Params { get; private set; }
         public int FrameNumber { get; private set; } = 0;
         public int MaxFrames { get; set; } = 2000;
@@ -72,7 +72,7 @@ namespace MicroAutoChess.Core
             _player2 = p2;
             Params = gameParams;
             CombatSeed = combatSeed;
-            _rng = combatSeed.HasValue ? new Random(combatSeed.Value) : new Random();
+            _rng = new DeterministicRandom(combatSeed ?? 0);
             MaxFrames = gameParams?.MaxCombatFrames ?? 2000;
             ActionTiming = actionTiming ?? new ActionTiming
             {
@@ -327,7 +327,9 @@ namespace MicroAutoChess.Core
                     var pa = new PlannedAction(unit, CombatAction.CAST_SPELL) { SpellInstance = unit.BaseStats.Spell, Target = unit.BaseStats.Spell.Target };
                     return pa;
                 }
-                else throw new InvalidOperationException("Invalid prepare for spell");
+                // No valid spell target right now: fall through to attack/move
+                // instead of crashing the combat (latent bug found by M4 sweep,
+                // seed 1001 variant-pool config). Mana is not deducted.
             }
 
             var target = FindTarget(unit, enemies);
@@ -343,7 +345,7 @@ namespace MicroAutoChess.Core
                     unit.CurrentMana -= unit.BaseStats.MaxMana;
                     return new PlannedAction(unit, CombatAction.CAST_SPELL) { SpellInstance = unit.BaseStats.Spell, Target = unit.BaseStats.Spell.Target };
                 }
-                else throw new InvalidOperationException("Invalid prepare for spell");
+                // No valid spell target right now: fall through to attack/move.
             }
 
             if (distance <= unit.BaseStats.Range + _board.RangeOffset * unit.BaseStats.Range)
@@ -498,6 +500,116 @@ namespace MicroAutoChess.Core
             return closest;
         }
 
+        // ── Forking (M2 forward model) ──
+
+        private CombatEngine(Board board, Player p1, Player p2, GameParams? gp, int? seed,
+            DeterministicRandom rng, int frameNumber, int maxFrames, ActionTiming timing)
+        {
+            _board = board;
+            _player1 = p1;
+            _player2 = p2;
+            Params = gp;
+            CombatSeed = seed;
+            _rng = rng;
+            FrameNumber = frameNumber;
+            MaxFrames = maxFrames;
+            ActionTiming = timing;
+        }
+
+        /// <summary>
+        /// Exact fork of a live engine: cloned board/players/units/spells/log/
+        /// queue and RNG state. Does NOT re-apply trait/item bonuses or reset
+        /// health (unlike the public constructor). Stepping the fork never
+        /// mutates this engine. Unit Ids are newly allocated by clones —
+        /// compare events by (team, type, initial position), not raw Id.
+        /// </summary>
+        public CombatEngine Fork()
+        {
+            var unitMap = new Dictionary<Unit, Unit>();
+            var itemMap = new Dictionary<Items.Item, Items.Item>();
+            var p1c = _player1.Clone(unitMap, itemMap);
+            var p2c = _player2.Clone(unitMap, itemMap);
+
+            var playerMemo = new Dictionary<Player, Player>();
+            Player Remap(Player orig)
+            {
+                if (ReferenceEquals(orig, _player1)) return p1c;
+                if (ReferenceEquals(orig, _player2)) return p2c;
+                if (!playerMemo.TryGetValue(orig, out var c)) { c = orig.Clone(unitMap, itemMap); playerMemo[orig] = c; }
+                return c;
+            }
+            var boardC = _board.Clone(Remap, unitMap, itemMap);
+
+            var timingC = new ActionTiming
+            {
+                AttackDelay = ActionTiming.AttackDelay,
+                MoveDelay = ActionTiming.MoveDelay,
+                SpellDelay = ActionTiming.SpellDelay,
+                WaitDelay = ActionTiming.WaitDelay,
+            };
+            var fork = new CombatEngine(boardC, p1c, p2c, Params, CombatSeed, _rng.Clone(), FrameNumber, MaxFrames, timingC);
+
+            Unit? RemapUnit(Unit? u) => u != null && unitMap.TryGetValue(u, out var c) ? c : null;
+
+            foreach (var ev in CombatLog)
+            {
+                var spellCopy = ev.SpellInstance?.ShallowCopy();
+                if (spellCopy != null) spellCopy.Target = RemapUnit(ev.SpellInstance!.Target);
+                fork.CombatLog.Add(new CombatEvent
+                {
+                    FrameNumber = ev.FrameNumber,
+                    Source = RemapUnit(ev.Source),
+                    Target = RemapUnit(ev.Target),
+                    EventType = ev.EventType,
+                    SpellName = ev.SpellName,
+                    Damage = ev.Damage,
+                    RawDamage = ev.RawDamage,
+                    DamageMitigated = ev.DamageMitigated,
+                    CritBool = ev.CritBool,
+                    IsDot = ev.IsDot,
+                    DmgType = ev.DmgType,
+                    Position = ev.Position,
+                    Description = ev.Description,
+                    MatchId = ev.MatchId,
+                    SpellInstance = spellCopy,
+                });
+            }
+
+            foreach (var a in ActionQueue)
+            {
+                var unitC = RemapUnit(a.Unit)!;
+                fork.ActionQueue.Add(new PlannedAction(unitC, a.ActionType)
+                {
+                    SpellInstance = unitC.BaseStats.Spell,
+                    Target = RemapUnit(a.Target),
+                    TargetPosition = a.TargetPosition,
+                    ResolutionFrame = a.ResolutionFrame,
+                    PlannedFrame = a.PlannedFrame,
+                    Description = a.Description,
+                    StartPosition = a.StartPosition,
+                });
+            }
+
+            foreach (var kv in TraitSnapshots)
+                fork.TraitSnapshots[kv.Key] = kv.Value.Select(s => new TraitSummary
+                {
+                    TraitType = s.TraitType,
+                    Name = s.Name,
+                    CurrentCount = s.CurrentCount,
+                    ActiveBreakpoint = s.ActiveBreakpoint,
+                    NextBreakpoint = s.NextBreakpoint,
+                    Breakpoints = (int[])s.Breakpoints.Clone(),
+                    IsActive = s.IsActive,
+                }).ToList();
+
+            foreach (var u in p1c.UnitsOnBoard.Values.Concat(p2c.UnitsOnBoard.Values))
+                if (u != null) u.CombatLog = fork.CombatLog;
+            foreach (var u in p1c.Bench.Values.Concat(p2c.Bench.Values))
+                if (u != null) u.CombatLog = fork.CombatLog;
+
+            return fork;
+        }
+
         public Dictionary<string, object> GetCombatSummary()
         {
             return new Dictionary<string, object>
@@ -514,7 +626,7 @@ namespace MicroAutoChess.Core
         public void SetCombatSeed(int? seed)
         {
             CombatSeed = seed;
-            _rng = seed.HasValue ? new Random(seed.Value) : new Random();
+            _rng = new DeterministicRandom(seed ?? 0);
         }
 
         public int? GetCombatSeed() => CombatSeed;

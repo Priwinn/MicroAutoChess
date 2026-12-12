@@ -46,6 +46,13 @@ namespace MicroAutoChess.Core.Spells
         /// <summary>Apply values from Config. Called by SpellsFactory after setting Config.</summary>
         public virtual void InitFromConfig() { }
 
+        /// <summary>
+        /// Independent copy of this spell, including private subclass state
+        /// (e.g. AssassinBlinkSpell's grown range). Used by Unit cloning (M2).
+        /// Caller must remap <see cref="Target"/> to the cloned unit set.
+        /// </summary>
+        public AbstractSpell ShallowCopy() => (AbstractSpell)MemberwiseClone();
+
         /// <summary>Serialize spell state to a JSON-friendly dictionary of primitives.</summary>
         public virtual Dictionary<string, object?> ToJson()
         {

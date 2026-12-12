@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using MicroAutoChess.Core.Items;
 
 namespace MicroAutoChess.Core
 {
@@ -576,14 +577,54 @@ namespace MicroAutoChess.Core
             InvalidateOccupiedCache();
         }
 
-        public Board Clone()
+        /// <summary>
+        /// Deep clone preserving the concrete board type (M2). Cell units are
+        /// the clones registered in <paramref name="unitMap"/> (clone players
+        /// first with the same maps, or they are cloned here on demand).
+        /// <paramref name="playerRemap"/> maps original board Players to
+        /// already-cloned players (e.g. manager/engine forks).
+        /// </summary>
+        public Board Clone(Func<Player, Player>? playerRemap = null,
+            Dictionary<Unit, Unit>? unitMap = null, Dictionary<Item, Item>? itemMap = null)
         {
-            var nb = new Board((Width, Height));
+            unitMap ??= new Dictionary<Unit, Unit>();
+            itemMap ??= new Dictionary<Item, Item>();
+
+            Board nb = this switch
+            {
+                DiagonalSquareBoard => new DiagonalSquareBoard((Width, Height)),
+                HexBoard => new HexBoard((Width, Height)),
+                SquareBoard => new SquareBoard((Width, Height)),
+                _ => new Board((Width, Height)),
+            };
+            nb.BenchSize = BenchSize;
+            nb.RangeOffset = RangeOffset;
+
+            nb.Players.Clear();
+            foreach (var kv in Players)
+                nb.Players[kv.Key] = playerRemap?.Invoke(kv.Value) ?? kv.Value.Clone(unitMap, itemMap);
+
             foreach (var kv in Cells)
             {
-                if (kv.Value.Unit != null) nb.PlaceBoardUnit(kv.Value.Unit.Clone(), kv.Key);
+                var src = kv.Value;
+                var dst = nb.Cells[kv.Key];
+                dst.CellType = src.CellType;
+                if (src.Unit != null)
+                {
+                    var cu = GetOrCloneUnit(src.Unit, unitMap, itemMap);
+                    dst.Unit = cu;
+                    cu.Position = kv.Key;
+                    if (src.CellType == CellType.PLANNED) cu.PlannedPosition = kv.Key;
+                }
             }
+            nb.InvalidateOccupiedCache();
             return nb;
+        }
+
+        private static Unit GetOrCloneUnit(Unit u, Dictionary<Unit, Unit> unitMap, Dictionary<Item, Item> itemMap)
+        {
+            if (unitMap.TryGetValue(u, out var c)) return c;
+            return Unit.CloneSet(new[] { u }, unitMap, itemMap)[0];
         }
 
         public virtual void PrintBoard(string title = "") { throw new NotImplementedException(); }

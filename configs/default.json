@@ -1,0 +1,1218 @@
+{
+  "version": 1,
+  "maxRounds": 30,
+  "initialPlayerHealth": 100,
+  "initialPlayerGold": 5,
+  "initialPlayerLevel": 3,
+  "boardType": "hex",
+  "boardSize": [
+    7,
+    8
+  ],
+  "benchSize": 9,
+  "unitLevelUp": true,
+  "playerCount": 8,
+  "shopSize": 5,
+  "rerollCost": 2,
+  "baseGoldIncome": 5,
+  "interestPerGold": 10,
+  "interestCap": 5,
+  "xpPerRound": 2,
+  "buyXpCost": 4,
+  "buyXpAmount": 4,
+  "baseCombatDamage": 2,
+  "healthScalingPerLevel": 0.5,
+  "attackScalingPerLevel": 0.3,
+  "preMitigationManaRate": 0.01,
+  "postMitigationManaRate": 0.07,
+  "defaultBasicAttackMana": 10,
+  "manaRegenTickInterval": 10,
+  "xpPerLevel": [
+    0,
+    2,
+    4,
+    6,
+    10,
+    20,
+    32,
+    56,
+    68,
+    58
+  ],
+  "preparationTimerSeconds": 30,
+  "combatTimerSeconds": 60,
+  "maxCombatFrames": 2000,
+  "attackDelay": 10,
+  "moveDelay": 4,
+  "combatSpellDelay": 10,
+  "waitDelay": 2,
+  "armorConstant": 100,
+  "minMitigatedDamage": 1,
+  "unitBaseStats": {
+    "WARRIOR": {
+      "health": 1200,
+      "attack": 65,
+      "spellPower": 1,
+      "defense": 40,
+      "resistance": 40,
+      "range": 1,
+      "critRate": 0.25,
+      "critDmg": 1.5,
+      "maxMana": 100,
+      "attackSpeed": 1,
+      "initialMana": 0,
+      "spellName": "adjacent_physical_damage"
+    },
+    "ARCHER": {
+      "health": 700,
+      "attack": 60,
+      "spellPower": 1,
+      "defense": 20,
+      "resistance": 20,
+      "range": 4,
+      "critRate": 0.25,
+      "critDmg": 1.5,
+      "maxMana": 70,
+      "attackSpeed": 1,
+      "initialMana": 0,
+      "spellName": "self_attack_speed_buff"
+    },
+    "MAGE": {
+      "health": 600,
+      "attack": 40,
+      "spellPower": 1,
+      "defense": 20,
+      "resistance": 20,
+      "range": 4,
+      "critRate": 0.25,
+      "critDmg": 1.5,
+      "maxMana": 50,
+      "attackSpeed": 1,
+      "initialMana": 0,
+      "spellName": "single_target_magic_damage_splash"
+    },
+    "TANK": {
+      "health": 1500,
+      "attack": 50,
+      "spellPower": 1,
+      "defense": 60,
+      "resistance": 60,
+      "range": 1,
+      "critRate": 0.25,
+      "critDmg": 1.5,
+      "maxMana": 100,
+      "attackSpeed": 0.8,
+      "initialMana": 0,
+      "spellName": "self_shield"
+    },
+    "ASSASSIN": {
+      "health": 800,
+      "attack": 60,
+      "spellPower": 1,
+      "defense": 25,
+      "resistance": 30,
+      "range": 1,
+      "critRate": 0.5,
+      "critDmg": 1.5,
+      "maxMana": 50,
+      "attackSpeed": 1.2,
+      "initialMana": 0,
+      "spellName": "blink_lowest_health_physical_damage"
+    },
+    "LIGHTNING_MAGE": {
+      "health": 650,
+      "attack": 35,
+      "spellPower": 1,
+      "defense": 20,
+      "resistance": 25,
+      "range": 4,
+      "critRate": 0.25,
+      "critDmg": 1.5,
+      "maxMana": 70,
+      "attackSpeed": 1,
+      "initialMana": 0,
+      "spellName": "chain_magic_damage"
+    },
+    "ICE_TANK": {
+      "health": 1400,
+      "attack": 55,
+      "spellPower": 1,
+      "defense": 55,
+      "resistance": 50,
+      "range": 1,
+      "critRate": 0.25,
+      "critDmg": 1.5,
+      "maxMana": 100,
+      "attackSpeed": 0.85,
+      "initialMana": 0,
+      "spellName": "single_target_physical_damage_stun"
+    },
+    "EARTH_TANK": {
+      "health": 1500,
+      "attack": 45,
+      "spellPower": 1,
+      "defense": 60,
+      "resistance": 55,
+      "range": 1,
+      "critRate": 0.25,
+      "critDmg": 1.5,
+      "maxMana": 100,
+      "attackSpeed": 0.8,
+      "initialMana": 0,
+      "spellName": "aoe_magic_damage_stun"
+    },
+    "FOREST_ARCHER": {
+      "health": 750,
+      "attack": 50,
+      "spellPower": 1,
+      "defense": 20,
+      "resistance": 25,
+      "range": 4,
+      "critRate": 0.25,
+      "critDmg": 1.5,
+      "maxMana": 40,
+      "attackSpeed": 1,
+      "initialMana": 0,
+      "spellName": "single_target_magic_damage_dot"
+    }
+  },
+  "unitTraits": {
+    "WARRIOR": [
+      "Bulwark",
+      "Quickblade"
+    ],
+    "ARCHER": [
+      "Farshot",
+      "Quickblade"
+    ],
+    "MAGE": [
+      "Spellweave",
+      "Aegis Aura"
+    ],
+    "TANK": [
+      "Bulwark",
+      "Aegis Aura"
+    ],
+    "ASSASSIN": [
+      "Quickblade",
+      "Vitality"
+    ],
+    "LIGHTNING_MAGE": [
+      "Spellweave",
+      "Aegis Aura"
+    ],
+    "ICE_TANK": [
+      "Bulwark",
+      "Aegis Aura"
+    ],
+    "EARTH_TANK": [
+      "Bulwark",
+      "Vitality"
+    ],
+    "FOREST_ARCHER": [
+      "Farshot",
+      "Vitality"
+    ]
+  },
+  "spellParams": {
+    "single_target_magic_damage_splash": {
+      "baseDamage": 250,
+      "damagePerLevel": 125,
+      "spellDelay": 2,
+      "range": 5,
+      "ranged": true,
+      "aoeSplashRatio": 0.5,
+      "bounces": 3,
+      "bouncesPerLevel": 1,
+      "damageReduction": 0.25,
+      "stunDuration": 0,
+      "stunDurationPerLevel": 3,
+      "radius": 1,
+      "shieldAmount": 0,
+      "shieldPerLevel": 0,
+      "shieldDuration": 60,
+      "healAmount": 0,
+      "healPerLevel": 0,
+      "buffAmount": 0,
+      "buffPerLevel": 0,
+      "dotDamagePerTick": 0,
+      "dotDamagePerLevel": 0,
+      "dotDuration": 0,
+      "dotDurationPerLevel": 0,
+      "tickInterval": 5,
+      "initialRange": 3,
+      "rangeIncreasePerCast": 1
+    },
+    "chain_magic_damage": {
+      "baseDamage": 200,
+      "damagePerLevel": 100,
+      "spellDelay": 2,
+      "range": 5,
+      "ranged": true,
+      "aoeSplashRatio": 0.5,
+      "bounces": 3,
+      "bouncesPerLevel": 1,
+      "damageReduction": 0.25,
+      "stunDuration": 0,
+      "stunDurationPerLevel": 3,
+      "radius": 1,
+      "shieldAmount": 0,
+      "shieldPerLevel": 0,
+      "shieldDuration": 60,
+      "healAmount": 0,
+      "healPerLevel": 0,
+      "buffAmount": 0,
+      "buffPerLevel": 0,
+      "dotDamagePerTick": 0,
+      "dotDamagePerLevel": 0,
+      "dotDuration": 0,
+      "dotDurationPerLevel": 0,
+      "tickInterval": 5,
+      "initialRange": 3,
+      "rangeIncreasePerCast": 1
+    },
+    "adjacent_physical_damage": {
+      "baseDamage": 100,
+      "damagePerLevel": 50,
+      "spellDelay": 2,
+      "range": 1,
+      "ranged": false,
+      "aoeSplashRatio": 0.5,
+      "bounces": 3,
+      "bouncesPerLevel": 1,
+      "damageReduction": 0.25,
+      "stunDuration": 0,
+      "stunDurationPerLevel": 3,
+      "radius": 1,
+      "shieldAmount": 0,
+      "shieldPerLevel": 0,
+      "shieldDuration": 60,
+      "healAmount": 0,
+      "healPerLevel": 0,
+      "buffAmount": 0,
+      "buffPerLevel": 0,
+      "dotDamagePerTick": 0,
+      "dotDamagePerLevel": 0,
+      "dotDuration": 0,
+      "dotDurationPerLevel": 0,
+      "tickInterval": 5,
+      "initialRange": 3,
+      "rangeIncreasePerCast": 1
+    },
+    "self_shield": {
+      "baseDamage": 0,
+      "damagePerLevel": 0,
+      "spellDelay": 1,
+      "range": 1,
+      "ranged": false,
+      "aoeSplashRatio": 0.5,
+      "bounces": 3,
+      "bouncesPerLevel": 1,
+      "damageReduction": 0.25,
+      "stunDuration": 0,
+      "stunDurationPerLevel": 3,
+      "radius": 1,
+      "shieldAmount": 300,
+      "shieldPerLevel": 150,
+      "shieldDuration": 60,
+      "healAmount": 0,
+      "healPerLevel": 0,
+      "buffAmount": 0,
+      "buffPerLevel": 0,
+      "dotDamagePerTick": 0,
+      "dotDamagePerLevel": 0,
+      "dotDuration": 0,
+      "dotDurationPerLevel": 0,
+      "tickInterval": 5,
+      "initialRange": 3,
+      "rangeIncreasePerCast": 1
+    },
+    "self_heal": {
+      "baseDamage": 0,
+      "damagePerLevel": 0,
+      "spellDelay": 1,
+      "range": 1,
+      "ranged": false,
+      "aoeSplashRatio": 0.5,
+      "bounces": 3,
+      "bouncesPerLevel": 1,
+      "damageReduction": 0.25,
+      "stunDuration": 0,
+      "stunDurationPerLevel": 3,
+      "radius": 1,
+      "shieldAmount": 0,
+      "shieldPerLevel": 0,
+      "shieldDuration": 60,
+      "healAmount": 100,
+      "healPerLevel": 50,
+      "buffAmount": 0,
+      "buffPerLevel": 0,
+      "dotDamagePerTick": 0,
+      "dotDamagePerLevel": 0,
+      "dotDuration": 0,
+      "dotDurationPerLevel": 0,
+      "tickInterval": 5,
+      "initialRange": 3,
+      "rangeIncreasePerCast": 1
+    },
+    "blink_lowest_health_physical_damage": {
+      "baseDamage": 100,
+      "damagePerLevel": 50,
+      "spellDelay": 3,
+      "range": 1,
+      "ranged": true,
+      "aoeSplashRatio": 0.5,
+      "bounces": 3,
+      "bouncesPerLevel": 1,
+      "damageReduction": 0.25,
+      "stunDuration": 0,
+      "stunDurationPerLevel": 3,
+      "radius": 1,
+      "shieldAmount": 0,
+      "shieldPerLevel": 0,
+      "shieldDuration": 60,
+      "healAmount": 0,
+      "healPerLevel": 0,
+      "buffAmount": 0,
+      "buffPerLevel": 0,
+      "dotDamagePerTick": 0,
+      "dotDamagePerLevel": 0,
+      "dotDuration": 0,
+      "dotDurationPerLevel": 0,
+      "tickInterval": 5,
+      "initialRange": 3,
+      "rangeIncreasePerCast": 1
+    },
+    "self_attack_speed_buff": {
+      "baseDamage": 0,
+      "damagePerLevel": 0,
+      "spellDelay": 1,
+      "range": 1,
+      "ranged": false,
+      "aoeSplashRatio": 0.5,
+      "bounces": 3,
+      "bouncesPerLevel": 1,
+      "damageReduction": 0.25,
+      "stunDuration": 0,
+      "stunDurationPerLevel": 3,
+      "radius": 1,
+      "shieldAmount": 0,
+      "shieldPerLevel": 0,
+      "shieldDuration": 60,
+      "healAmount": 0,
+      "healPerLevel": 0,
+      "buffAmount": 0.25,
+      "buffPerLevel": 0.025,
+      "dotDamagePerTick": 0,
+      "dotDamagePerLevel": 0,
+      "dotDuration": 0,
+      "dotDurationPerLevel": 0,
+      "tickInterval": 5,
+      "initialRange": 3,
+      "rangeIncreasePerCast": 1
+    },
+    "single_target_physical_damage_stun": {
+      "baseDamage": 80,
+      "damagePerLevel": 40,
+      "spellDelay": 2,
+      "range": 1,
+      "ranged": false,
+      "aoeSplashRatio": 0.5,
+      "bounces": 3,
+      "bouncesPerLevel": 1,
+      "damageReduction": 0.25,
+      "stunDuration": 15,
+      "stunDurationPerLevel": 3,
+      "radius": 1,
+      "shieldAmount": 0,
+      "shieldPerLevel": 0,
+      "shieldDuration": 60,
+      "healAmount": 0,
+      "healPerLevel": 0,
+      "buffAmount": 0,
+      "buffPerLevel": 0,
+      "dotDamagePerTick": 0,
+      "dotDamagePerLevel": 0,
+      "dotDuration": 0,
+      "dotDurationPerLevel": 0,
+      "tickInterval": 5,
+      "initialRange": 3,
+      "rangeIncreasePerCast": 1
+    },
+    "aoe_magic_damage_stun": {
+      "baseDamage": 60,
+      "damagePerLevel": 30,
+      "spellDelay": 20,
+      "range": 1,
+      "ranged": false,
+      "aoeSplashRatio": 0.5,
+      "bounces": 3,
+      "bouncesPerLevel": 1,
+      "damageReduction": 0.25,
+      "stunDuration": 10,
+      "stunDurationPerLevel": 3,
+      "radius": 1,
+      "shieldAmount": 0,
+      "shieldPerLevel": 0,
+      "shieldDuration": 60,
+      "healAmount": 0,
+      "healPerLevel": 0,
+      "buffAmount": 0,
+      "buffPerLevel": 0,
+      "dotDamagePerTick": 0,
+      "dotDamagePerLevel": 0,
+      "dotDuration": 0,
+      "dotDurationPerLevel": 0,
+      "tickInterval": 5,
+      "initialRange": 3,
+      "rangeIncreasePerCast": 1
+    },
+    "single_target_magic_damage_dot": {
+      "baseDamage": 0,
+      "damagePerLevel": 0,
+      "spellDelay": 2,
+      "range": 4,
+      "ranged": false,
+      "aoeSplashRatio": 0.5,
+      "bounces": 3,
+      "bouncesPerLevel": 1,
+      "damageReduction": 0.25,
+      "stunDuration": 0,
+      "stunDurationPerLevel": 3,
+      "radius": 1,
+      "shieldAmount": 0,
+      "shieldPerLevel": 0,
+      "shieldDuration": 60,
+      "healAmount": 0,
+      "healPerLevel": 0,
+      "buffAmount": 0,
+      "buffPerLevel": 0,
+      "dotDamagePerTick": 20,
+      "dotDamagePerLevel": 10,
+      "dotDuration": 100,
+      "dotDurationPerLevel": 10,
+      "tickInterval": 5,
+      "initialRange": 3,
+      "rangeIncreasePerCast": 1
+    }
+  },
+  "traitDefinitions": {
+    "Bulwark": {
+      "traitType": "Bulwark",
+      "name": "Bulwark",
+      "breakpoints": [
+        {
+          "requiredCount": 2,
+          "bonuses": [
+            {
+              "stat": "DEFENSE",
+              "value": 15,
+              "isMultiplicative": false,
+              "scope": "TRAIT_OWNERS"
+            },
+            {
+              "stat": "RESISTANCE",
+              "value": 15,
+              "isMultiplicative": false,
+              "scope": "TRAIT_OWNERS"
+            }
+          ]
+        },
+        {
+          "requiredCount": 4,
+          "bonuses": [
+            {
+              "stat": "DEFENSE",
+              "value": 35,
+              "isMultiplicative": false,
+              "scope": "TRAIT_OWNERS"
+            },
+            {
+              "stat": "RESISTANCE",
+              "value": 35,
+              "isMultiplicative": false,
+              "scope": "TRAIT_OWNERS"
+            }
+          ]
+        }
+      ]
+    },
+    "Quickblade": {
+      "traitType": "Quickblade",
+      "name": "Quickblade",
+      "breakpoints": [
+        {
+          "requiredCount": 2,
+          "bonuses": [
+            {
+              "stat": "ATTACK_SPEED",
+              "value": 0.15,
+              "isMultiplicative": false,
+              "scope": "TRAIT_OWNERS"
+            }
+          ]
+        },
+        {
+          "requiredCount": 3,
+          "bonuses": [
+            {
+              "stat": "ATTACK_SPEED",
+              "value": 0.3,
+              "isMultiplicative": false,
+              "scope": "TRAIT_OWNERS"
+            }
+          ]
+        }
+      ]
+    },
+    "Farshot": {
+      "traitType": "Farshot",
+      "name": "Farshot",
+      "breakpoints": [
+        {
+          "requiredCount": 2,
+          "bonuses": [
+            {
+              "stat": "ATTACK",
+              "value": 20,
+              "isMultiplicative": false,
+              "scope": "TRAIT_OWNERS"
+            }
+          ]
+        }
+      ]
+    },
+    "Spellweave": {
+      "traitType": "Spellweave",
+      "name": "Spellweave",
+      "breakpoints": [
+        {
+          "requiredCount": 2,
+          "bonuses": [
+            {
+              "stat": "SPELL_POWER",
+              "value": 0.3,
+              "isMultiplicative": false,
+              "scope": "ALL_TEAM"
+            }
+          ]
+        }
+      ]
+    },
+    "Vitality": {
+      "traitType": "Vitality",
+      "name": "Vitality",
+      "breakpoints": [
+        {
+          "requiredCount": 2,
+          "bonuses": [
+            {
+              "stat": "HEALTH",
+              "value": 150,
+              "isMultiplicative": false,
+              "scope": "ALL_TEAM"
+            }
+          ]
+        },
+        {
+          "requiredCount": 3,
+          "bonuses": [
+            {
+              "stat": "HEALTH",
+              "value": 300,
+              "isMultiplicative": false,
+              "scope": "ALL_TEAM"
+            }
+          ]
+        }
+      ]
+    },
+    "Aegis Aura": {
+      "traitType": "Aegis Aura",
+      "name": "Aegis Aura",
+      "breakpoints": [
+        {
+          "requiredCount": 2,
+          "bonuses": [
+            {
+              "stat": "RESISTANCE",
+              "value": 15,
+              "isMultiplicative": false,
+              "scope": "ALL_TEAM"
+            }
+          ]
+        },
+        {
+          "requiredCount": 3,
+          "bonuses": [
+            {
+              "stat": "RESISTANCE",
+              "value": 25,
+              "isMultiplicative": false,
+              "scope": "ALL_TEAM"
+            }
+          ]
+        },
+        {
+          "requiredCount": 4,
+          "bonuses": [
+            {
+              "stat": "RESISTANCE",
+              "value": 40,
+              "isMultiplicative": false,
+              "scope": "ALL_TEAM"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "unitTypeRarities": {
+    "WARRIOR": "COMMON",
+    "ARCHER": "COMMON",
+    "MAGE": "COMMON",
+    "TANK": "COMMON",
+    "ASSASSIN": "COMMON",
+    "LIGHTNING_MAGE": "UNCOMMON",
+    "ICE_TANK": "UNCOMMON",
+    "EARTH_TANK": "UNCOMMON",
+    "FOREST_ARCHER": "UNCOMMON"
+  },
+  "poolSizes": {
+    "COMMON": 29,
+    "UNCOMMON": 22,
+    "RARE": 18,
+    "EPIC": 10,
+    "LEGENDARY": 9
+  },
+  "rarityProbabilities": [
+    [
+      1,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0.6,
+      0.3,
+      0.1,
+      0,
+      0
+    ],
+    [
+      0.5,
+      0.35,
+      0.13,
+      0.02,
+      0
+    ],
+    [
+      0.4,
+      0.35,
+      0.2,
+      0.05,
+      0
+    ],
+    [
+      0.3,
+      0.3,
+      0.25,
+      0.13,
+      0.02
+    ]
+  ],
+  "maxItemSlots": 3,
+  "maxItemInventory": 10,
+  "itemDropChance": 0.33,
+  "itemDefinitions": {
+    "WARRIORS_BLADE": {
+      "itemType": "WARRIORS_BLADE",
+      "name": "Warrior's Blade",
+      "symbol": "LS",
+      "description": "\u002B15 Attack",
+      "bonuses": [
+        {
+          "stat": "ATTACK",
+          "value": 15,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": false
+    },
+    "LINKED_MAIL": {
+      "itemType": "LINKED_MAIL",
+      "name": "Linked Mail",
+      "symbol": "CV",
+      "description": "\u002B20 Defense",
+      "bonuses": [
+        {
+          "stat": "DEFENSE",
+          "value": 20,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": false
+    },
+    "WARDING_CLOAK": {
+      "itemType": "WARDING_CLOAK",
+      "name": "Warding Cloak",
+      "symbol": "NC",
+      "description": "\u002B20 Resistance",
+      "bonuses": [
+        {
+          "stat": "RESISTANCE",
+          "value": 20,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": false
+    },
+    "OGRE_BELT": {
+      "itemType": "OGRE_BELT",
+      "name": "Giant\u0027s Belt",
+      "symbol": "GB",
+      "description": "\u002B150 Health",
+      "bonuses": [
+        {
+          "stat": "HEALTH",
+          "value": 150,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": false
+    },
+    "HUNTSMAN_BOW": {
+      "itemType": "HUNTSMAN_BOW",
+      "name": "Huntsman Bow",
+      "symbol": "RB",
+      "description": "\u002B15% Attack Speed",
+      "bonuses": [
+        {
+          "stat": "ATTACK_SPEED",
+          "value": 0.15,
+          "isMultiplicative": true
+        }
+      ],
+      "isCombined": false
+    },
+    "ARCHMAGE_ROD": {
+      "itemType": "ARCHMAGE_ROD",
+      "name": "Archmage Rod",
+      "symbol": "NR",
+      "description": "\u002B20% Spell Power",
+      "bonuses": [
+        {
+          "stat": "SPELL_POWER",
+          "value": 0.2,
+          "isMultiplicative": true
+        }
+      ],
+      "isCombined": false
+    },
+    "LIMITLESS_EDGE": {
+      "itemType": "LIMITLESS_EDGE",
+      "name": "Limitless Edge",
+      "symbol": "IE",
+      "description": "\u002B35 Attack",
+      "bonuses": [
+        {
+          "stat": "ATTACK",
+          "value": 35,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": true
+    },
+    "REBIRTH_PLATE": {
+      "itemType": "REBIRTH_PLATE",
+      "name": "Rebirth Plate",
+      "symbol": "GA",
+      "description": "\u002B15 Attack, \u002B20 Defense, \u002B50 Health",
+      "bonuses": [
+        {
+          "stat": "ATTACK",
+          "value": 15,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "DEFENSE",
+          "value": 20,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "HEALTH",
+          "value": 50,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": true
+    },
+    "RUNEBLADE_HARVESTER": {
+      "itemType": "RUNEBLADE_HARVESTER",
+      "name": "Runeblade Harvester",
+      "symbol": "HG",
+      "description": "\u002B15 Attack, \u002B20 Resistance, \u002B10% Life Steal",
+      "bonuses": [
+        {
+          "stat": "ATTACK",
+          "value": 15,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "RESISTANCE",
+          "value": 20,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "LIFE_STEAL",
+          "value": 0.1,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": true
+    },
+    "CRIMSON_LIFEBLADE": {
+      "itemType": "CRIMSON_LIFEBLADE",
+      "name": "Crimson Lifeblade",
+      "symbol": "BT",
+      "description": "\u002B15 Attack, \u002B150 Health, \u002B15% Life Steal",
+      "bonuses": [
+        {
+          "stat": "ATTACK",
+          "value": 15,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "HEALTH",
+          "value": 150,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "LIFE_STEAL",
+          "value": 0.15,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": true
+    },
+    "BONEBREAKER_BLADE": {
+      "itemType": "BONEBREAKER_BLADE",
+      "name": "Bonebreaker Blade",
+      "symbol": "BK",
+      "description": "\u002B20 Attack, \u002B20% Attack Speed",
+      "bonuses": [
+        {
+          "stat": "ATTACK",
+          "value": 20,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "ATTACK_SPEED",
+          "value": 0.2,
+          "isMultiplicative": true
+        }
+      ],
+      "isCombined": true
+    },
+    "SPELL_EDGE": {
+      "itemType": "SPELL_EDGE",
+      "name": "Spellblade",
+      "symbol": "SB",
+      "description": "\u002B20 Attack, \u002B25% Spell Power",
+      "bonuses": [
+        {
+          "stat": "ATTACK",
+          "value": 20,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "SPELL_POWER",
+          "value": 0.25,
+          "isMultiplicative": true
+        }
+      ],
+      "isCombined": true
+    },
+    "THORNPLATE": {
+      "itemType": "THORNPLATE",
+      "name": "Thornplate",
+      "symbol": "BV",
+      "description": "\u002B45 Defense",
+      "bonuses": [
+        {
+          "stat": "DEFENSE",
+          "value": 45,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": true
+    },
+    "STONEWARD_AEGIS": {
+      "itemType": "STONEWARD_AEGIS",
+      "name": "Stoneward Aegis",
+      "symbol": "GS",
+      "description": "\u002B25 Defense, \u002B25 Resistance",
+      "bonuses": [
+        {
+          "stat": "DEFENSE",
+          "value": 25,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "RESISTANCE",
+          "value": 25,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": true
+    },
+    "MOUNTAINHEART": {
+      "itemType": "MOUNTAINHEART",
+      "name": "Warmog\u0027s Armor",
+      "symbol": "WA",
+      "description": "\u002B20 Defense, \u002B200 Health",
+      "bonuses": [
+        {
+          "stat": "DEFENSE",
+          "value": 20,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "HEALTH",
+          "value": 200,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": true
+    },
+    "EVASION_CLOAK": {
+      "itemType": "EVASION_CLOAK",
+      "name": "Evasion Cloak",
+      "symbol": "PD",
+      "description": "\u002B20 Defense, \u002B15% Attack Speed, \u002B50 Health",
+      "bonuses": [
+        {
+          "stat": "DEFENSE",
+          "value": 20,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "ATTACK_SPEED",
+          "value": 0.15,
+          "isMultiplicative": true
+        },
+        {
+          "stat": "HEALTH",
+          "value": 50,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": true
+    },
+    "STORM_IDOL": {
+      "itemType": "STORM_IDOL",
+      "name": "Storm Idol",
+      "symbol": "IS",
+      "description": "\u002B20 Defense, \u002B25% Spell Power",
+      "bonuses": [
+        {
+          "stat": "DEFENSE",
+          "value": 20,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "SPELL_POWER",
+          "value": 0.25,
+          "isMultiplicative": true
+        }
+      ],
+      "isCombined": true
+    },
+    "WYRMCLAW_MANTLE": {
+      "itemType": "WYRMCLAW_MANTLE",
+      "name": "Dragon\u0027s Claw",
+      "symbol": "DC",
+      "description": "\u002B45 Resistance",
+      "bonuses": [
+        {
+          "stat": "RESISTANCE",
+          "value": 45,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": true
+    },
+    "GALE_CHARM": {
+      "itemType": "GALE_CHARM",
+      "name": "Zephyr",
+      "symbol": "ZP",
+      "description": "\u002B20 Resistance, \u002B200 Health",
+      "bonuses": [
+        {
+          "stat": "RESISTANCE",
+          "value": 20,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "HEALTH",
+          "value": 200,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": true
+    },
+    "WARDING_BLADE": {
+      "itemType": "WARDING_BLADE",
+      "name": "Wit\u0027s End",
+      "symbol": "WE",
+      "description": "\u002B20 Resistance, \u002B15% Attack Speed, \u002B5 Mana Regen",
+      "bonuses": [
+        {
+          "stat": "RESISTANCE",
+          "value": 20,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "ATTACK_SPEED",
+          "value": 0.15,
+          "isMultiplicative": true
+        },
+        {
+          "stat": "MANA_REGEN",
+          "value": 5,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": true
+    },
+    "DOOMSPIRE_CROWN": {
+      "itemType": "DOOMSPIRE_CROWN",
+      "name": "Rabadon\u0027s Deathcap",
+      "symbol": "RD",
+      "description": "\u002B25 Resistance, \u002B30% Spell Power",
+      "bonuses": [
+        {
+          "stat": "RESISTANCE",
+          "value": 25,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "SPELL_POWER",
+          "value": 0.3,
+          "isMultiplicative": true
+        }
+      ],
+      "isCombined": true
+    },
+    "BULWARK_VALOR": {
+      "itemType": "BULWARK_VALOR",
+      "name": "Titan\u0027s Resolve",
+      "symbol": "TR",
+      "description": "\u002B350 Health",
+      "bonuses": [
+        {
+          "stat": "HEALTH",
+          "value": 350,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": true
+    },
+    "RALLY_HORN": {
+      "itemType": "RALLY_HORN",
+      "name": "Zeke\u0027s Herald",
+      "symbol": "ZH",
+      "description": "\u002B150 Health, \u002B15% Attack Speed, \u002B10% Life Steal",
+      "bonuses": [
+        {
+          "stat": "HEALTH",
+          "value": 150,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "ATTACK_SPEED",
+          "value": 0.15,
+          "isMultiplicative": true
+        },
+        {
+          "stat": "LIFE_STEAL",
+          "value": 0.1,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": true
+    },
+    "BLIGHT_TOME": {
+      "itemType": "BLIGHT_TOME",
+      "name": "Blight Tome",
+      "symbol": "MN",
+      "description": "\u002B150 Health, \u002B25% Spell Power",
+      "bonuses": [
+        {
+          "stat": "HEALTH",
+          "value": 150,
+          "isMultiplicative": false
+        },
+        {
+          "stat": "SPELL_POWER",
+          "value": 0.25,
+          "isMultiplicative": true
+        }
+      ],
+      "isCombined": true
+    },
+    "TWIN_SHOT_BOW": {
+      "itemType": "TWIN_SHOT_BOW",
+      "name": "Runaan\u0027s Hurricane",
+      "symbol": "RH",
+      "description": "\u002B35% Attack Speed",
+      "bonuses": [
+        {
+          "stat": "ATTACK_SPEED",
+          "value": 0.35,
+          "isMultiplicative": true
+        }
+      ],
+      "isCombined": true
+    },
+    "FURYBRAND": {
+      "itemType": "FURYBRAND",
+      "name": "Guinsoo\u0027s Rageblade",
+      "symbol": "GR",
+      "description": "\u002B20% Attack Speed, \u002B25% Spell Power",
+      "bonuses": [
+        {
+          "stat": "ATTACK_SPEED",
+          "value": 0.2,
+          "isMultiplicative": true
+        },
+        {
+          "stat": "SPELL_POWER",
+          "value": 0.25,
+          "isMultiplicative": true
+        }
+      ],
+      "isCombined": true
+    },
+    "ARCHONS_STAFF": {
+      "itemType": "ARCHONS_STAFF",
+      "name": "Archangel\u0027s Staff",
+      "symbol": "AR",
+      "description": "\u002B45% Spell Power, \u002B5 Mana Regen",
+      "bonuses": [
+        {
+          "stat": "SPELL_POWER",
+          "value": 0.45,
+          "isMultiplicative": true
+        },
+        {
+          "stat": "MANA_REGEN",
+          "value": 5,
+          "isMultiplicative": false
+        }
+      ],
+      "isCombined": true
+    }
+  }
+}

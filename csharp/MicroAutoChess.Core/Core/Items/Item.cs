@@ -15,6 +15,9 @@ namespace MicroAutoChess.Core.Items
             ItemType = itemType;
         }
 
+        /// <summary>Deep clone (new instance/Id, same type) for state forking (M2).</summary>
+        public Item Clone() => new Item(ItemType);
+
         /// <summary>
         /// Look up this item's definition from GameParams or the default registry.
         /// </summary>

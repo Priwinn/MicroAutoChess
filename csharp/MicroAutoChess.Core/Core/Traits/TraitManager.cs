@@ -10,11 +10,16 @@ namespace MicroAutoChess.Core.Traits
     public static class TraitManager
     {
         /// <summary>
-        /// Resolve the trait definitions to use, preferring GameParams if available.
+        /// Resolve trait definitions: GameParams entries win per-key over the
+        /// defaults (M4 — previously a supplied-but-incomplete GameParams
+        /// silently dropped every trait it didn't redefine).
         /// </summary>
         private static Dictionary<TraitType, TraitDefinition> GetDefinitions(GameParams? gp)
         {
-            return gp?.TraitDefinitions ?? TraitRegistry.Definitions;
+            if (gp == null) return TraitRegistry.Definitions;
+            var merged = new Dictionary<TraitType, TraitDefinition>(TraitRegistry.Definitions);
+            foreach (var kv in gp.TraitDefinitions) merged[kv.Key] = kv.Value;
+            return merged;
         }
 
         /// <summary>

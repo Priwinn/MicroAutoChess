@@ -47,6 +47,9 @@ namespace MicroAutoChess.Core.Agents
 
         private PlayerAction? TryBuyOne(int playerId, Player player)
         {
+            // Never propose a buy the manager will reject (full bench) — the
+            // headless runner has no phase timer to mask a failing loop.
+            if (player.Bench.Values.Count(u => u != null) >= player.GameParams.BenchSize) return null;
             var available = new List<int>();
             for (int i = 0; i < player.ShopUnits.Count; i++)
             {
@@ -65,6 +68,7 @@ namespace MicroAutoChess.Core.Agents
 
         private PlayerAction? TryPlaceOne(int playerId, Player player, Board board, GameParams gameParams)
         {
+            if (player.UnitsOnBoard.Values.Count(u => u != null) >= player.MaxUnitsOnBoard) return null;
             if (_shuffledPositions == null)
             {
                 _shuffledPositions = board.GetInitialPositions(player.team).ToList();

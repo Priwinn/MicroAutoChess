@@ -40,7 +40,7 @@ namespace MicroAutoChess.Core
     ///   - Applying round results (damage, gold income, XP)
     ///   - Tracking eliminations / win condition
     /// </summary>
-    public class PvPGameManager
+    public partial class PvPGameManager
     {
         // --- Configuration ---
         public GameParams Params { get; }
@@ -71,7 +71,7 @@ namespace MicroAutoChess.Core
         // Shared systems
         public SharedUnitBag UnitBag { get; private set; }
         private PvPMatchmaker _matchmaker;
-        private Random _rng;
+        private DeterministicRandom _rng;
 
         // Current round combat results
         private List<CombatResult> _lastRoundResults = new();
@@ -97,14 +97,14 @@ namespace MicroAutoChess.Core
             if (playerCount < 2) throw new ArgumentException("Need at least 2 players");
             Params = gameParams ?? new GameParams();
             MasterSeed = masterSeed;
-            _rng = masterSeed.HasValue ? new Random(masterSeed.Value) : new Random();
+            _rng = new DeterministicRandom(masterSeed ?? 0);
 
             // Derive sub-seeds deterministically from master seed
-            int bagSeed = _rng.Next();
-            int matchmakerSeed = _rng.Next();
+            int bagSeed = _rng.NextSeed();
+            int matchmakerSeed = _rng.NextSeed();
 
             UnitBag = new SharedUnitBag(Params, seed: bagSeed);
-            _matchmaker = new PvPMatchmaker(new Random(matchmakerSeed));
+            _matchmaker = new PvPMatchmaker(new DeterministicRandom(matchmakerSeed));
 
             for (int i = 1; i <= playerCount; i++)
             {
@@ -210,7 +210,7 @@ namespace MicroAutoChess.Core
             Phase = PvPGamePhase.PREPARATION;
             _phaseStartTime = DateTime.UtcNow;
 
-            foreach (var pid in _alivePlayers)
+            foreach (var pid in _alivePlayers.OrderBy(id => id))
             {
                 GenerateShopForPlayer(pid);
             }
@@ -235,13 +235,13 @@ namespace MicroAutoChess.Core
             _actionLog.Add($"[Round {CurrentRound}] COMBAT phase — {_currentPairings.Count} matches");
 
             // Derive a per-round combat seed from master RNG
-            int roundCombatSeed = _rng.Next();
-            var combatSeedRng = new Random(roundCombatSeed);
+            int roundCombatSeed = _rng.NextSeed();
+            var combatSeedRng = new DeterministicRandom(roundCombatSeed);
 
             // Set up a CombatEngine for each pairing
             foreach (var pairing in _currentPairings)
             {
-                SetupCombatForPairing(pairing, combatSeedRng.Next());
+                SetupCombatForPairing(pairing, combatSeedRng.NextSeed());
             }
         }
 
@@ -465,7 +465,7 @@ namespace MicroAutoChess.Core
             _phaseStartTime = DateTime.UtcNow;
 
             // Generate new shops (unless locked)
-            foreach (var pid in _alivePlayers)
+            foreach (var pid in _alivePlayers.OrderBy(id => id))
             {
                 if (_lockedShops.Contains(pid))
                 {
@@ -528,7 +528,9 @@ namespace MicroAutoChess.Core
         /// </summary>
         public void ProcessPendingActions()
         {
-            foreach (var playerId in _alivePlayers)
+            // Sorted iteration: processing order affects shared-bag draws, so
+            // it must be identical across processes (replay determinism, M5).
+            foreach (var playerId in _alivePlayers.OrderBy(id => id))
             {
                 if (!_actionQueues.TryGetValue(playerId, out var queue)) continue;
                 if (!queue.TryDequeue(out var action)) continue;
@@ -1009,13 +1011,112 @@ namespace MicroAutoChess.Core
             }
         }
 
+        // =====================================================================
+        // Forking (M2 forward model)
+        // =====================================================================
+
+        private PvPGameManager(GameParams gp)
+        {
+            Params = gp;
+            _rng = new DeterministicRandom(0);
+            UnitBag = null!;
+            _matchmaker = null!;
+        }
+
+        /// <summary>
+        /// Exact fork of the whole match (players, boards, bag, matchmaker
+        /// history, queues, eliminations, RNG states). Supported at phase
+        /// boundaries: PREPARATION and GAME_OVER. During COMBAT, fork the
+        /// individual engines via GetCombatEngine(playerId).Fork() instead.
+        /// Forked managers carry no live combat engines. GameParams is shared
+        /// (treat as immutable; clone it explicitly for sweeps — M4).
+        /// Stepping/mutating the fork never affects this manager.
+        /// </summary>
+        public PvPGameManager Fork()
+        {
+            if (Phase == PvPGamePhase.COMBAT || Phase == PvPGamePhase.ROUND_END)
+                throw new InvalidOperationException(
+                    "PvPGameManager.Fork is only supported during PREPARATION or GAME_OVER; during COMBAT fork engines via GetCombatEngine(id).Fork().");
+
+            var fork = new PvPGameManager(Params)
+            {
+                MasterSeed = MasterSeed,
+                Phase = Phase,
+                CurrentRound = CurrentRound,
+                _rng = _rng.Clone(),
+                UnitBag = UnitBag.Clone(),
+                _matchmaker = _matchmaker.Clone(),
+                _phaseStartTime = DateTime.UtcNow,
+            };
+
+            var unitMap = new Dictionary<Unit, Unit>();
+            var itemMap = new Dictionary<Item, Item>();
+
+            foreach (var kv in _players.OrderBy(k => k.Key))
+                fork._players[kv.Key] = kv.Value.Clone(unitMap, itemMap);
+            foreach (var pid in _alivePlayers) fork._alivePlayers.Add(pid);
+            foreach (var pid in _lockedShops) fork._lockedShops.Add(pid);
+            fork._eliminationOrder.AddRange(_eliminationOrder);
+            fork._actionLog.AddRange(_actionLog);
+
+            Unit? RemapUnit(Unit? u) => u != null && unitMap.TryGetValue(u, out var c) ? c : u;
+            Item? RemapItem(Item? i) => i != null && itemMap.TryGetValue(i, out var c) ? c : i;
+
+            foreach (var kv in _players.OrderBy(k => k.Key))
+            {
+                var pid = kv.Key;
+                fork._lastActionResults[pid] = _lastActionResults.TryGetValue(pid, out var r) && r != null
+                    ? new PlayerActionResult { Success = r.Success, Message = r.Message }
+                    : null;
+                var q = new ConcurrentQueue<PlayerAction>();
+                if (_actionQueues.TryGetValue(pid, out var origQ))
+                    foreach (var a in origQ)
+                        q.Enqueue(new PlayerAction(a.PlayerId, a.ActionType)
+                        {
+                            ShopIndex = a.ShopIndex,
+                            TargetUnit = RemapUnit(a.TargetUnit),
+                            FromPosition = a.FromPosition,
+                            ToPosition = a.ToPosition,
+                            EquipItem = RemapItem(a.EquipItem),
+                            EquipTargetUnit = RemapUnit(a.EquipTargetUnit),
+                        });
+                fork._actionQueues[pid] = q;
+            }
+
+            var playerMemo = new Dictionary<Player, Player>();
+            Player RemapPlayer(Player orig)
+            {
+                if (playerMemo.TryGetValue(orig, out var c)) return c;
+                // Real match players map to their forked counterparts (by id + ref check via _players values).
+                foreach (var kv in _players)
+                    if (ReferenceEquals(kv.Value, orig) && fork._players.TryGetValue(kv.Key, out var fp)) { playerMemo[orig] = fp; return fp; }
+                c = orig.Clone(unitMap, itemMap);
+                playerMemo[orig] = c;
+                return c;
+            }
+            foreach (var kv in _boards.OrderBy(k => k.Key))
+                fork._boards[kv.Key] = kv.Value.Clone(RemapPlayer, unitMap, itemMap);
+
+            fork._lastRoundResults = _lastRoundResults.Select(r => new CombatResult
+            {
+                Player1Id = r.Player1Id, Player2Id = r.Player2Id, Winner = r.Winner,
+                DamageToLoser = r.DamageToLoser, SurvivingUnits = r.SurvivingUnits, IsGhostMatch = r.IsGhostMatch,
+            }).ToList();
+            fork._currentPairings = _currentPairings.Select(p => new MatchPairing
+            {
+                Player1Id = p.Player1Id, Player2Id = p.Player2Id, IsGhostMatch = p.IsGhostMatch,
+            }).ToList();
+
+            return fork;
+        }
+
         /// <summary>Set a new master seed and re-derive sub-system seeds.</summary>
         public void SetMasterSeed(int seed)
         {
             MasterSeed = seed;
-            _rng = new Random(seed);
-            UnitBag.SetSeed(_rng.Next());
-            _matchmaker = new PvPMatchmaker(new Random(_rng.Next()));
+            _rng = new DeterministicRandom(seed);
+            UnitBag.SetSeed(_rng.NextSeed());
+            _matchmaker = new PvPMatchmaker(new DeterministicRandom(_rng.NextSeed()));
         }
     }
 }

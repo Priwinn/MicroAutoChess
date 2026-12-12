@@ -52,7 +52,7 @@ namespace MicroAutoChess.Core
         }
 
         /// <summary>Advance one frame. For DoTs, deals tick damage when the interval is reached.</summary>
-        public void Tick(Unit target, int frameNumber, Random rng)
+        public void Tick(Unit target, int frameNumber, DeterministicRandom rng)
         {
             if (EffectType == StatusEffectType.DOT && target.IsAlive())
             {

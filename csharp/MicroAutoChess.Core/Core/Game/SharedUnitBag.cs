@@ -16,7 +16,7 @@ namespace MicroAutoChess.Core
         // Pool: keyed by UnitType → remaining count
         private readonly Dictionary<UnitType, int> _pool = new();
         private readonly GameParams _params;
-        private Random _rng;
+        private DeterministicRandom _rng;
         private int? _seed;
 
         // Unit types that can appear in the shop
@@ -32,7 +32,7 @@ namespace MicroAutoChess.Core
         {
             _params = gameParams;
             _seed = seed;
-            _rng = seed.HasValue ? new Random(seed.Value) : new Random();
+            _rng = new DeterministicRandom(seed ?? 0);
             var sizes = _params.PoolSizes;
             var rarities = _params.UnitTypeRarities;
             foreach (var ut in ShoppableTypes)
@@ -82,8 +82,24 @@ namespace MicroAutoChess.Core
         /// then picks a unit whose fixed rarity matches that tier, weighted by remaining
         /// copies in the pool. Falls back to any available unit if the rolled tier has no stock.
         /// </summary>
+        private void ResetPool()
+        {
+            var sizes = _params.PoolSizes;
+            var rarities = _params.UnitTypeRarities;
+            foreach (var ut in ShoppableTypes)
+            {
+                var rarity = rarities.TryGetValue(ut, out var r) ? r : UnitRarity.COMMON;
+                _pool[ut] = sizes.TryGetValue(rarity, out int sz) ? sz : 0;
+            }
+        }
+
         private Unit DrawUnit(int playerLevel, Team team)
         {
+            // A long all-bot match can drain the finite pool (owned units and
+            // star-up merges never return). Shop generation must never crash
+            // the match: replenish when completely empty (M1 headless fix).
+            if (TotalRemaining() == 0) ResetPool();
+
             var rarities = _params.UnitTypeRarities;
 
             List<UnitType> available = null!;
@@ -98,6 +114,11 @@ namespace MicroAutoChess.Core
                 if (available.Count > 0) break;
             }
 
+            if (available == null || available.Count == 0)
+            {
+                // Documented fallback: draw from any type that still has stock.
+                available = ShoppableTypes.Where(ut => GetRemaining(ut) > 0).ToList();
+            }
             if (available.Count == 0)
             {
                 throw new InvalidOperationException("Unit bag is empty! Cannot draw more units.");
@@ -159,11 +180,29 @@ namespace MicroAutoChess.Core
             }
         }
 
+        /// <summary>Snapshot of remaining counts per shoppable type (for observations).</summary>
+        public IReadOnlyDictionary<UnitType, int> GetRemainingByType()
+        {
+            var copy = new Dictionary<UnitType, int>();
+            foreach (var ut in ShoppableTypes) copy[ut] = GetRemaining(ut);
+            return copy;
+        }
+
+        /// <summary>Deep clone: independent pool counts and RNG state (M2 forward model).</summary>
+        public SharedUnitBag Clone()
+        {
+            var b = new SharedUnitBag(_params, _seed);
+            b._pool.Clear();
+            foreach (var kv in _pool) b._pool[kv.Key] = kv.Value;
+            b._rng = _rng.Clone();
+            return b;
+        }
+
         /// <summary>Reset RNG with a new seed.</summary>
         public void SetSeed(int seed)
         {
             _seed = seed;
-            _rng = new Random(seed);
+            _rng = new DeterministicRandom(seed);
         }
 
         public int? GetSeed() => _seed;

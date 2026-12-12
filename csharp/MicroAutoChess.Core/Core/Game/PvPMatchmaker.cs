@@ -26,7 +26,7 @@ namespace MicroAutoChess.Core
     /// </summary>
     public class PvPMatchmaker
     {
-        private readonly Random _rng;
+        private readonly DeterministicRandom _rng;
 
         // playerId → list of recent opponent ids (most recent last)
         private readonly Dictionary<int, List<int>> _recentOpponents = new();
@@ -34,9 +34,18 @@ namespace MicroAutoChess.Core
         // How many rounds back to consider for anti-repeat
         public int HistoryDepth { get; set; } = 3;
 
-        public PvPMatchmaker(Random rng)
+        public PvPMatchmaker(DeterministicRandom rng)
         {
             _rng = rng;
+        }
+
+        /// <summary>Deep clone: independent RNG state and opponent history (M2).</summary>
+        public PvPMatchmaker Clone()
+        {
+            var m = new PvPMatchmaker(_rng.Clone()) { HistoryDepth = HistoryDepth };
+            foreach (var kv in _recentOpponents)
+                m._recentOpponents[kv.Key] = new List<int>(kv.Value);
+            return m;
         }
 
         /// <summary>

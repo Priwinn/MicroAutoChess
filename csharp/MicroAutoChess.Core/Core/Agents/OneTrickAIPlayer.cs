@@ -54,6 +54,7 @@ namespace MicroAutoChess.Core.Agents
 
         private PlayerAction? TryBuyOrReroll(int playerId, Player player, GameParams gameParams)
         {
+            if (player.Bench.Values.Count(u => u != null) >= gameParams.BenchSize) return null;
             // Look for a shop slot with our chosen type that we can afford
             for (int i = 0; i < player.ShopUnits.Count; i++)
             {
@@ -72,6 +73,7 @@ namespace MicroAutoChess.Core.Agents
 
         private PlayerAction? TryPlaceOne(int playerId, Player player, Board board, GameParams gameParams)
         {
+            if (player.UnitsOnBoard.Values.Count(u => u != null) >= player.MaxUnitsOnBoard) return null;
             if (_shuffledPositions == null)
             {
                 _shuffledPositions = board.GetInitialPositions(player.team).ToList();

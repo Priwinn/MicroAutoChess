@@ -55,9 +55,14 @@ namespace MicroAutoChess.Core
             CurrentMana = BaseStats.InitialMana;
         }
 
+        // Single source of truth for unit stats/traits is GameParams (M4).
+        // Units created without explicit params fall back to code defaults.
+        private static readonly GameParams FallbackParams = new();
+
         private UnitStats GetDefaultStats(UnitType ut)
         {
-            if (Params != null && Params.UnitBaseStats.TryGetValue(ut, out var cfg))
+            var gp = Params ?? FallbackParams;
+            if (gp.UnitBaseStats.TryGetValue(ut, out var cfg))
             {
                 return new UnitStats(cfg.Health, cfg.Attack, cfg.SpellPower, cfg.Defense, cfg.Resistance, cfg.Range)
                 {
@@ -66,22 +71,10 @@ namespace MicroAutoChess.Core
                     MaxMana = cfg.MaxMana,
                     AttackSpeed = cfg.AttackSpeed,
                     InitialMana = cfg.InitialMana,
-                    Spell = Spells.SpellsFactory.GetSpellInstanceByName(cfg.SpellName, Params),
+                    Spell = Spells.SpellsFactory.GetSpellInstanceByName(cfg.SpellName, gp),
                 };
             }
-            return ut switch
-            {
-                UnitType.WARRIOR => WarriorDef.CreateStats(),
-                UnitType.ARCHER => ArcherDef.CreateStats(),
-                UnitType.MAGE => MageDef.CreateStats(),
-                UnitType.TANK => TankDef.CreateStats(),
-                UnitType.ASSASSIN => AssassinDef.CreateStats(),
-                UnitType.LIGHTNING_MAGE => LightningMageDef.CreateStats(),
-                UnitType.ICE_TANK => IceTankDef.CreateStats(),
-                UnitType.EARTH_TANK => EarthTankDef.CreateStats(),
-                UnitType.FOREST_ARCHER => ForestArcherDef.CreateStats(),
-                _ => new UnitStats(health:100, attack:10, spellPower:1, defense:5, resistance:5, range:1)
-            };
+            return new UnitStats(health:100, attack:10, spellPower:1, defense:5, resistance:5, range:1);
         }
 
         public double GetMaxHealth()
@@ -300,19 +293,7 @@ namespace MicroAutoChess.Core
         {
             if (gameParams != null && gameParams.UnitTraits.TryGetValue(ut, out var traits))
                 return traits;
-            return ut switch
-            {
-                UnitType.WARRIOR => WarriorDef.Traits,
-                UnitType.ARCHER => ArcherDef.Traits,
-                UnitType.MAGE => MageDef.Traits,
-                UnitType.TANK => TankDef.Traits,
-                UnitType.ASSASSIN => AssassinDef.Traits,
-                UnitType.LIGHTNING_MAGE => LightningMageDef.Traits,
-                UnitType.ICE_TANK => IceTankDef.Traits,
-                UnitType.EARTH_TANK => EarthTankDef.Traits,
-                UnitType.FOREST_ARCHER => ForestArcherDef.Traits,
-                _ => Array.Empty<TraitType>(),
-            };
+            return FallbackParams.UnitTraits.TryGetValue(ut, out var fallback) ? fallback : Array.Empty<TraitType>();
         }
 
         public void RoundReset()
@@ -327,23 +308,79 @@ namespace MicroAutoChess.Core
             Position = InitialPosition;
         }
 
-        public Unit Clone()
+        /// <summary>
+        /// Deep clone (M2): fresh stats/spell (incl. private spell state),
+        /// deep-cloned items and status effects. References inside the clone
+        /// set (CurrentTarget, spell Target, effect SourceUnit) are remapped
+        /// to the clones; references to units outside the set become null.
+        /// The clone gets a new Id (global counter — see FORWARD-MODEL.md).
+        /// </summary>
+        public Unit Clone() => CloneSet(new[] { this })[0];
+
+        public static List<Unit> CloneSet(IEnumerable<Unit> units,
+            Dictionary<Unit, Unit>? unitMap = null, Dictionary<Item, Item>? itemMap = null)
         {
-            var u = new Unit(this.UnitType, this.Rarity, this.Team, this.Params);
-            u.Level = this.Level;
-            u.BaseStats = this.BaseStats;
-            u.CurrentHealth = this.CurrentHealth;
-            u.CurrentMana = this.CurrentMana;
-            u.BasicAttackMana = this.BasicAttackMana;
-            u.BasicAttackOverflow = this.BasicAttackOverflow;
-            u.SpellCrit = this.SpellCrit;
-            u.Position = this.Position;
-            u.InitialPosition = this.InitialPosition;
-            u.PlannedPosition = this.PlannedPosition;
-            u.Buffs = new Dictionary<string, double>(this.Buffs);
-            u.ActiveStatusEffects = this.ActiveStatusEffects.Select(e => e.Clone()).ToList();
-            u.EquippedItems = new List<Item>(this.EquippedItems);
-            return u;
+            var originals = units.Where(u => u != null).ToList();
+            unitMap ??= new Dictionary<Unit, Unit>();
+            itemMap ??= new Dictionary<Item, Item>();
+
+            Item CloneItem(Item item)
+            {
+                if (!itemMap!.TryGetValue(item, out var c)) { c = item.Clone(); itemMap[item] = c; }
+                return c;
+            }
+
+            var clones = new List<Unit>();
+            foreach (var o in originals)
+            {
+                if (unitMap.TryGetValue(o!, out var existing)) { clones.Add(existing!); continue; }
+                var u = new Unit(o!.UnitType, o.Rarity, o.Team, o.Params)
+                {
+                    Level = o.Level,
+                    Cost = o.Cost,
+                    BaseStats = CloneStats(o.BaseStats),
+                    CurrentHealth = o.CurrentHealth,
+                    CurrentMana = o.CurrentMana,
+                    BasicAttackMana = o.BasicAttackMana,
+                    BasicAttackOverflow = o.BasicAttackOverflow,
+                    SpellCrit = o.SpellCrit,
+                    Position = o.Position,
+                    InitialPosition = o.InitialPosition,
+                    PlannedPosition = o.PlannedPosition,
+                    Buffs = new Dictionary<string, double>(o.Buffs),
+                    ActiveStatusEffects = o.ActiveStatusEffects.Select(e => e.Clone()).ToList(),
+                    EquippedItems = o.EquippedItems.Select(CloneItem).ToList(),
+                    CombatLog = o.CombatLog,
+                };
+                unitMap[o] = u;
+                clones.Add(u);
+            }
+
+            foreach (var o in originals)
+            {
+                var u = unitMap[o!];
+                u.CurrentTarget = o!.CurrentTarget != null && unitMap.TryGetValue(o.CurrentTarget, out var ct) ? ct : null;
+                if (u.BaseStats.Spell != null)
+                    u.BaseStats.Spell.Target = o.BaseStats.Spell?.Target != null && unitMap.TryGetValue(o.BaseStats.Spell.Target, out var st) ? st : null;
+                foreach (var e in u.ActiveStatusEffects)
+                    e.SourceUnit = e.SourceUnit != null && unitMap.TryGetValue(e.SourceUnit, out var su) ? su : null;
+            }
+            return clones;
+        }
+
+        private static UnitStats CloneStats(UnitStats s)
+        {
+            return new UnitStats(s.Health, s.Attack, s.SpellPower, s.Defense, s.Resistance, s.Range)
+            {
+                CritRate = s.CritRate,
+                CritDmg = s.CritDmg,
+                Mana = s.Mana,
+                MaxMana = s.MaxMana,
+                MoveSpeed = s.MoveSpeed,
+                AttackSpeed = s.AttackSpeed,
+                InitialMana = s.InitialMana,
+                Spell = s.Spell?.ShallowCopy(),
+            };
         }
 
         // ── Status effect helpers ──
@@ -366,7 +403,7 @@ namespace MicroAutoChess.Core
             catch { }
         }
 
-        public void TickStatusEffects(int frameNumber, Random rng)
+        public void TickStatusEffects(int frameNumber, DeterministicRandom rng)
         {
             // Tick all active effects (DoTs deal damage, durations decrement)
             for (int i = ActiveStatusEffects.Count - 1; i >= 0; i--)

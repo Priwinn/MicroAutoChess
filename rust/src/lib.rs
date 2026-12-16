@@ -4,34 +4,36 @@
 //! schema and RL-host protocol), not bit-exact seeded traces. See
 //! `docs/agents/CONTEXT.md` in the repo root for the C# architecture this
 //! mirrors. Rendering-only APIs (PrintBoard/CoordToPixel) are omitted.
+//!
+//! # Layout
+//!
+//! Modules are grouped into domain directories:
+//! - [`foundation`]: primitive enums, IDs, and deterministic RNG.
+//! - [`config`]: game/config schema, YAML parser, and role definitions.
+//! - [`engine`]: units, board/pathfinding, items, spells, statuses, combat.
+//! - [`game`]: match manager, players, agents, DTOs, PvE, headless, replay.
+//! - [`ui`]: shared UI controller and icon painters.
+//!
+//! Flat top-level module paths (`microautochess::params`, `microautochess::combat`,
+//! `microautochess::headless`, ...) remain available as compatibility
+//! re-exports so existing callers need not change.
 #![allow(non_camel_case_types, dead_code)]
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-pub mod agent_api;
-pub mod agents;
-pub mod bag;
-pub mod board;
-pub mod combat;
-pub mod dto;
-pub mod headless;
-pub mod icons;
-pub mod items;
-pub mod manager;
-pub mod params;
-pub mod player;
-pub mod pve;
-pub mod pve_game;
-pub mod replay;
-pub mod rng;
-pub mod roles;
-pub mod spells;
-pub mod status;
-pub mod traits;
-pub mod types;
-pub mod unit;
-pub mod yaml;
+pub mod config;
+pub mod engine;
+pub mod foundation;
+pub mod game;
+pub mod ui;
+
+// Compatibility facade: keep the original flat module names public.
+pub use config::{params, roles, yaml};
+pub use engine::{board, combat, items, spells, status, traits, unit};
+pub use foundation::{rng, types};
+pub use game::{agent_api, agents, bag, dto, headless, manager, player, pve, replay};
+pub use ui::{icons, pve_game};
 
 pub type UnitRef = Rc<RefCell<unit::Unit>>;
 pub type PlayerRef = Rc<RefCell<player::Player>>;

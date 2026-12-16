@@ -14,11 +14,11 @@ path = "src/bin/bench.rs"
 
 [[bin]]
 name = "microautochess-pve-ui"
-path = "src/bin/pve_ui.rs"
+path = "src/bin/pve_ui/main.rs"
 
 [[bin]]
 name = "microautochess-pvp-ui"
-path = "src/bin/pvp_ui.rs"
+path = "src/bin/pvp_ui/main.rs"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

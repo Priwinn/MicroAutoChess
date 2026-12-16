@@ -10,20 +10,30 @@ protocol as the C# implementation; seeded traces are **not** bit-identical
 
 ## Layout
 
+Modules are organized into domain directories under `src/` (with compatibility
+re-exports at the crate root so existing `microautochess::params`,
+`microautochess::combat`, etc. paths keep working):
+
 | Path | Contents |
 |------|----------|
-| `src/params.rs`, `src/yaml.rs` | `GameParams` (serde, camelCase config schema; defaults composed from the split Hydra `configs/conf/game/**` YAML fragments via the built-in YAML parser), load JSON/YAML/validate/clone/hash |
-| `src/types.rs`, `src/rng.rs` | Enums; xorshift64* `DeterministicRandom` (same algorithm as C# M2) |
-| `src/unit.rs`, `src/status.rs`, `src/spells.rs`, `src/traits.rs`, `src/roles.rs`, `src/items.rs` | Units/stats, damage/heal, status effects, all 10 spells, traits, configurable combat roles, items + recipes |
-| `src/board.rs`, `src/player.rs` | Hex/Square/DiagonalSquare boards, A* pathfinding, bench/star-up/moves; player economy/XP |
-| `src/combat.rs` | Frame-stepped combat engine (+ fork) |
-| `src/bag.rs`, `src/manager.rs`, `src/agent_api.rs` | Shared shop bag, matchmaker, PvP match flow/handlers, observation/DTO/legal-action API, manager fork |
-| `src/agents.rs`, `src/headless.rs` | 4 baseline bots (Random/Focused/OneTrick/TwoTrick) with strategy-aware carousel picks and automatic inventory item equipping/combining + DTO agent adapter; UI-free `HeadlessMatch` driver + round history |
-| `src/pve.rs` | PvE levels + round manager |
-| `src/replay.rs` | JSONL replay write/load/verify + frame-stepped playback (same format as C#) |
-| `src/bin/rl_host.rs` | RL bridge host: stdin/stdout JSON lines (`reset`/`step`/`close`), protocol-compatible with `rl/microautochess_env.py` |
+| `src/foundation/` | `types.rs`: enums and config-backed `UnitType`/`ItemType`; `rng.rs`: xorshift64* `DeterministicRandom` (same algorithm as C# M2) |
+| `src/config/` | `params.rs`: `GameParams` (serde, camelCase config schema; defaults composed from split Hydra `configs/conf/game/**` YAML fragments via built-in YAML parser), load JSON/YAML/validate/clone/hash; `yaml.rs`: minimal Hydra YAML parser; `roles.rs`: configurable role definitions |
+| `src/engine/` | `unit.rs`, `status.rs`, `spells.rs`, `traits.rs`, `items.rs`: units/stats, damage/heal, statuses, spells, traits, items + recipes; `board.rs`: Hex/Square/DiagonalSquare boards + A* pathfinding; `combat.rs`: frame-stepped combat engine (+ fork) |
+| `src/game/` | `player.rs`, `bag.rs`: player economy/XP, shared shop bag + matchmaker; `manager.rs`: PvP match flow/handlers; `dto.rs`, `agent_api.rs`: observation/DTO/legal-action API; `agents.rs`: baseline bots; `headless.rs`: UI-free `HeadlessMatch` + round history; `pve.rs`: PvE levels/round manager; `replay.rs`: JSONL replay write/load/verify + playback |
+| `src/ui/` | `pve_game.rs`: playable PvE controller; `icons.rs`: painter-drawn trait/item glyphs |
+| `src/bin/` | `rl_host.rs` (RL JSON-lines bridge); `bench.rs` (simulation-speed benchmark); `pve_ui/main.rs` + `pve_ui/tests.rs` and `pvp_ui/main.rs` + `pvp_ui/tests.rs` (egui binaries) |
 | `examples/sweep.rs` | Standard-field bot sweep (parity spot-checks vs `csharp/MicroAutoChess.Sweep`) |
 | `tests/` | Domain-split integration tests: `config`, `units`, `board`, `combat`, `items`, `cause_effects`, `roles`, `roster`, `pve`, `match_flow`, `replay` (shared helpers in `tests/common/`) |
+
+### Test organization
+
+Unit tests that need private implementation access live in sibling `tests.rs`
+modules (`#[cfg(test)] mod tests;`), e.g. `engine/board.rs` + `engine/board/tests.rs`
+and `bin/pvp_ui/main.rs` + `bin/pvp_ui/tests.rs`. Integration tests stay split
+by domain in `tests/*.rs`: Cargo compiles each file as its own test crate, so
+domain files can compile/run independently, keep failures scoped, and avoid
+sharing process-global test state such as static unit/item IDs. Shared helpers
+live in `tests/common/mod.rs`.
 
 ## Build & test
 
@@ -38,8 +48,8 @@ cargo run  --manifest-path rust\Cargo.toml --example sweep -- 5 1000 8
 cargo run --manifest-path rust\Cargo.toml --bin microautochess-pve-ui
 ```
 
-State/logic lives in `src/pve_game.rs` (`PvEGame`, unit-tested); the binary
-(`src/bin/pve_ui.rs`) only renders and forwards input. Flow mirrors the C#
+State/logic lives in `src/ui/pve_game.rs` (`PvEGame`, unit-tested); the binary
+(`src/bin/pve_ui/main.rs` + `tests.rs`) only renders and forwards input. Flow mirrors the C#
 Avalonia PvE app: budget from level increments, 5 spawn buttons (Warrior /
 Archer / Mage / Tank / Assassin with costs), click or drag-and-drop a bench
 or board unit onto a destination cell (own half) / bench slot to place or

@@ -154,10 +154,11 @@ pub struct FocusedAIPlayer {
 
 impl FocusedAIPlayer {
     pub fn new(player_id: i32, target_types: Vec<UnitType>, seed: Option<i32>) -> Self {
-        let mut set: HashSet<UnitType> = target_types.into_iter().filter(|t| *t != UnitType::NONE).collect();
-        if set.is_empty() {
-            set = UnitType::all_shoppable().into_iter().collect();
-        }
+        // An empty set means "all shop-eligible units from the active config".
+        let set: HashSet<UnitType> = target_types
+            .into_iter()
+            .filter(|t| !t.as_str().is_empty())
+            .collect();
         Self {
             player_id,
             rng: DeterministicRandom::new(seed.unwrap_or(0)),
@@ -201,7 +202,9 @@ impl AIPlayerTrait for FocusedAIPlayer {
                 };
                 for (i, slot) in shop.iter().enumerate() {
                     if let Some((ut, cost)) = slot {
-                        if self.target_types.contains(ut) && gold >= *cost {
+                        if (self.target_types.is_empty() || self.target_types.contains(ut))
+                            && gold >= *cost
+                        {
                             let mut a = PlayerAction::new(self.player_id, PlayerActionType::BUY_UNIT);
                             a.shop_index = Some(i as i32);
                             return Some(a);
@@ -277,7 +280,10 @@ impl OneTrickAIPlayer {
 }
 
 pub fn pick_random_unit_type(rng: &mut DeterministicRandom) -> UnitType {
-    let types = UnitType::all_shoppable();
+    let types = crate::params::default_params().shoppable_unit_types();
+    if types.is_empty() {
+        return UnitType::default();
+    }
     types[rng.next_int(types.len() as i32) as usize]
 }
 
@@ -353,13 +359,17 @@ impl TwoTrickAIPlayer {
         let (t1, t2) = match (forced1, forced2) {
             (Some(a), Some(b)) => (a, b),
             _ => {
-                let types = UnitType::all_shoppable();
-                let first = types[rng.next_int(types.len() as i32) as usize];
-                let mut second = types[rng.next_int(types.len() as i32) as usize];
-                while second == first {
-                    second = types[rng.next_int(types.len() as i32) as usize];
+                let types = crate::params::default_params().shoppable_unit_types();
+                if types.is_empty() {
+                    (UnitType::default(), UnitType::default())
+                } else {
+                    let first = types[rng.next_int(types.len() as i32) as usize];
+                    let mut second = types[rng.next_int(types.len() as i32) as usize];
+                    while second == first && types.len() > 1 {
+                        second = types[rng.next_int(types.len() as i32) as usize];
+                    }
+                    (first, second)
                 }
-                (first, second)
             }
         };
         Self {
@@ -466,5 +476,5 @@ impl AIPlayerTrait for DtoAgentPlayer {
 }
 
 pub fn all_shoppable_types() -> Vec<UnitType> {
-    UnitType::all_shoppable().to_vec()
+    crate::params::default_params().shoppable_unit_types()
 }

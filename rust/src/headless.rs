@@ -14,7 +14,7 @@ use crate::dto::{
 use crate::manager::PvPGameManager;
 use crate::params::GameParams;
 use crate::rng::DeterministicRandom;
-use crate::types::{PvPGamePhase, UnitType};
+use crate::types::PvPGamePhase;
 use crate::UnitRef;
 
 #[derive(Clone, Debug)]
@@ -39,7 +39,7 @@ pub fn normalize_kind(kind: &str) -> String {
 pub fn create_bot(player_id: i32, kind: &str, seed: Option<i32>) -> Box<dyn AIPlayerTrait> {
     match normalize_kind(kind).as_str() {
         "Random" => Box::new(RandomAIPlayer::new(player_id, seed)),
-        "Focused" => Box::new(FocusedAIPlayer::new(player_id, UnitType::all_shoppable().to_vec(), seed)),
+        "Focused" => Box::new(FocusedAIPlayer::new(player_id, Vec::new(), seed)),
         "OneTrick" => Box::new(OneTrickAIPlayer::new(player_id, None, seed)),
         "TwoTrick" => Box::new(TwoTrickAIPlayer::new(player_id, None, None, seed)),
         other => panic!("Unknown bot kind '{other}' (expected Random/Focused/OneTrick/TwoTrick)"),
@@ -453,6 +453,82 @@ impl HeadlessMatch {
 
     pub fn resolve_combat_phase(&mut self) -> Result<RoundResolveResult, String> {
         self.begin_combat_phase_only()?;
+        if self.manager.borrow().phase == PvPGamePhase::CAROUSEL {
+            // Carousel round: no combat — auto-draft every seat in pick
+            // order (best entry), then finish the round (income/XP only).
+            loop {
+                let (entries, order, next, _picks) = self.manager.borrow().carousel_snapshot();
+                if next >= order.len() {
+                    break;
+                }
+                let picker = order[next];
+                let already_picked = self.manager.borrow().carousel_picked_this_turn();
+                if !already_picked {
+                    let idx = crate::manager::best_carousel_entry(&entries);
+                    self.manager
+                        .borrow_mut()
+                        .claim_carousel_entry(picker, idx)
+                        .map_err(|e| format!("carousel claim by {picker}: {e}"))?;
+                }
+                // Advance the turn slot (no-op when unlimited: the claim
+                // already advanced). Finite mode: ticking a full slot moves
+                // to the next picker even though this one already claimed.
+                let dur = self.manager.borrow().carousel_turn_duration();
+                self.manager.borrow_mut().tick_carousel(dur);
+            }
+            let round = self.round_in_progress;
+            self.manager.borrow_mut().finish_carousel_round();
+            // Mirror complete_combat_and_end_round bookkeeping so live and
+            // replay tick numbering + bot prep state stay in sync.
+            let bot_ids: Vec<i32> = self.bots.keys().copied().collect();
+            for pid in &bot_ids {
+                self.bots.get_mut(pid).unwrap().on_round_end();
+            }
+            if self.manager.borrow().phase == PvPGamePhase::GAME_OVER && !self.game_over_notified {
+                self.game_over_notified = true;
+                let winner = self.manager.borrow().get_winner_id();
+                for pid in &bot_ids {
+                    self.bots.get_mut(pid).unwrap().on_game_over(winner);
+                }
+            } else if self.manager.borrow().phase == PvPGamePhase::PREPARATION {
+                self.notify_preparation_start();
+            }
+            self.current_tick = 0;
+            let hist = RoundHistory {
+                round,
+                actions: self.current_actions.clone(),
+                pairings: Vec::new(),
+                results: Vec::new(),
+                combats: Vec::new(),
+            };
+            self.history.push(hist.clone());
+            self.current_actions.clear();
+            let game_over = self.manager.borrow().phase == PvPGamePhase::GAME_OVER;
+            let standings = self.manager.borrow().get_final_standings();
+            let mut outcomes: HashMap<i32, SeatRoundOutcome> = HashMap::new();
+            for pid in self.manager.borrow().all_player_ids() {
+                let hp_before = self.hp_before_round.get(&pid).copied().unwrap_or(0);
+                let hp_after = self.manager.borrow().get_player(pid).borrow().health;
+                outcomes.insert(
+                    pid,
+                    SeatRoundOutcome {
+                        player_id: pid,
+                        outcome: None,
+                        damage_dealt: 0,
+                        damage_taken: 0,
+                        health_before: hp_before,
+                        health_after: hp_after,
+                        eliminated_this_round: false,
+                        placement: if game_over {
+                            standings.iter().position(|x| *x == pid).map(|i| i as i32 + 1)
+                        } else {
+                            None
+                        },
+                    },
+                );
+            }
+            return Ok(RoundResolveResult { round, outcomes, history: hist });
+        }
         self.manager.borrow_mut().run_all_combats();
         self.complete_combat_and_end_round()
     }

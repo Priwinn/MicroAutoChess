@@ -152,6 +152,8 @@ pub struct UnitSnapshot {
     pub spell_name: Option<String>,
     pub current_health: f64,
     pub max_health: f64,
+    /// Trait enum names (e.g. "Bulwark").
+    pub traits: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -177,6 +179,46 @@ pub struct OpponentSnapshot {
     pub board_count: i32,
     pub total_board_level: i32,
     pub board_units: Vec<UnitSnapshot>,
+    /// Bench slots (same shape as the observing player's own bench).
+    pub bench: Vec<Option<UnitSnapshot>>,
+    /// Unequipped items held by this opponent (enum-name strings).
+    pub item_inventory: Vec<String>,
+}
+
+/// One remaining carousel draft entry (champion + held item).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CarouselEntrySnapshot {
+    pub unit_type: String,
+    pub rarity: String,
+    pub cost: i32,
+    pub item: Option<String>,
+}
+
+/// A completed carousel pick, in pick order.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CarouselPickSnapshot {
+    pub player_id: i32,
+    pub entry: CarouselEntrySnapshot,
+}
+
+/// Carousel draft state; present in `Observation` only during the
+/// CAROUSEL phase.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CarouselSnapshot {
+    pub entries: Vec<CarouselEntrySnapshot>,
+    /// Pick order (player ids, lowest HP first).
+    pub order: Vec<i32>,
+    pub next_index: usize,
+    pub current_picker: Option<i32>,
+    pub picks: Vec<CarouselPickSnapshot>,
+    /// Seconds elapsed in the current turn (0 when the timer is unlimited).
+    pub turn_elapsed: f64,
+    /// Seconds per turn (0 = unlimited).
+    pub turn_duration: f64,
+    pub picked_this_turn: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -202,6 +244,9 @@ pub struct Observation {
     pub item_inventory: Vec<String>,
     pub bag_remaining: BTreeMap<String, i32>,
     pub opponents: Vec<OpponentSnapshot>,
+    /// Carousel draft state; only present during the CAROUSEL phase.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carousel: Option<CarouselSnapshot>,
 }
 
 /// Live view handed to in-engine AI players (C# PlayerGameState equivalent).

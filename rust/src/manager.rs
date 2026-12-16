@@ -7,13 +7,14 @@ use crate::bag::{MatchPairing, PvPMatchmaker, SharedUnitBag};
 use crate::board::Board;
 use crate::combat::CombatEngine;
 use crate::dto::{CombatResult, PlayerAction, PlayerActionResult, PlayerActionType, PlayerGameState};
-use crate::items::{basic_item_types, get_recipe, Item};
+use crate::items::{basic_item_types, Item, ItemType};
 use crate::params::GameParams;
 use crate::player::Player;
 use crate::rng::DeterministicRandom;
 use crate::traits;
-use crate::types::{PvPGamePhase, Team};
-use crate::{BoardRef, ItemRef, PlayerRef, UnitRef};
+use crate::types::{PvPGamePhase, Team, UnitRarity, UnitType};
+use crate::unit::Unit;
+use crate::{BoardRef, ItemRef, PlayerRef, Pos, UnitRef};
 
 pub fn action_display(action: &PlayerAction) -> String {
     match action.action_type {
@@ -39,6 +40,41 @@ pub fn action_display(action: &PlayerAction) -> String {
     }
 }
 
+/// One carousel draft entry: a champion holding an item (auto-battler x-4 round).
+#[derive(Clone, Debug)]
+pub struct CarouselEntry {
+    pub unit_type: UnitType,
+    pub rarity: UnitRarity,
+    pub item: Option<ItemType>,
+}
+
+impl CarouselEntry {
+    pub fn cost(&self) -> i32 {
+        self.rarity as i32
+    }
+    /// Draft value score for bot picks: champion cost dominates, full items
+    /// beat components.
+    pub fn score(&self) -> i32 {
+        let item_score = match self.item {
+            // Non-component items are combined (full) items: worth more.
+            Some(it) if !basic_item_types().contains(&it) => 3,
+            Some(_) => 1,
+            None => 0,
+        };
+        self.cost() * 10 + item_score
+    }
+}
+
+/// Best carousel entry index for a bot pick (highest score, lowest index on ties).
+pub fn best_carousel_entry(entries: &[CarouselEntry]) -> usize {
+    entries
+        .iter()
+        .enumerate()
+        .max_by(|(ia, a), (ib, b)| a.score().cmp(&b.score()).then_with(|| ib.cmp(ia)))
+        .map(|(i, _)| i)
+        .unwrap_or(0)
+}
+
 pub struct PvPGameManager {
     pub params: Rc<GameParams>,
     pub master_seed: Option<i32>,
@@ -58,7 +94,58 @@ pub struct PvPGameManager {
     last_round_results: Vec<CombatResult>,
     current_pairings: Vec<MatchPairing>,
     combat_engines: HashMap<i32, CombatEngine>,
+    carousel_entries: Vec<CarouselEntry>,
+    carousel_order: Vec<i32>,
+    carousel_next: usize,
+    carousel_picks: Vec<(i32, CarouselEntry)>,
+    carousel_turn_elapsed: f64,
+    carousel_picked: bool,
     action_log: Vec<String>,
+}
+
+/// Bench-full star-up purchase calculation: if buying `need` copies of a
+/// level-1 shop unit would complete a 3-copy merge with the copies already
+/// owned (board+bench), returns how many copies to auto-buy (clicking one
+/// slot buys all needed). `None` when no merge can complete — buying cannot
+/// free bench space. Merges disabled in params always return `None`.
+pub fn starup_buy_count(params: &GameParams, owned_l1: i32, shop_copies: i32) -> Option<i32> {
+    if !params.unit_level_up || owned_l1 >= 3 || owned_l1 < 0 {
+        return None;
+    }
+    let need = 3 - owned_l1;
+    if shop_copies >= need {
+        Some(need)
+    } else {
+        None
+    }
+}
+
+/// Monster formation for a PvE round from `player_team`'s perspective:
+/// (unit type, level, position) placed on the opposite home half in
+/// `get_initial_positions` order. Empty on PvP rounds. Shared by combat
+/// setup and the UI prep preview so the fight matches the preview.
+pub fn pve_monster_formation(
+    params: &GameParams,
+    board: &Board,
+    player_team: Team,
+    round: i32,
+) -> Vec<(UnitType, i32, Pos)> {
+    if !params.is_pve_round(round) {
+        return Vec::new();
+    }
+    let tier = &params.pve_rounds[params.pve_tier_for_round(round)];
+    let positions = board.get_initial_positions(player_team.opposite());
+    let mut iter = positions.iter();
+    let mut out = Vec::new();
+    for spawn in &tier.monsters {
+        for _ in 0..spawn.count {
+            match iter.next() {
+                Some(pos) => out.push((spawn.unit_type, spawn.level, *pos)),
+                None => break,
+            }
+        }
+    }
+    out
 }
 
 impl PvPGameManager {
@@ -116,6 +203,12 @@ impl PvPGameManager {
             last_round_results: Vec::new(),
             current_pairings: Vec::new(),
             combat_engines: HashMap::new(),
+            carousel_entries: Vec::new(),
+            carousel_order: Vec::new(),
+            carousel_next: 0,
+            carousel_picks: Vec::new(),
+            carousel_turn_elapsed: 0.0,
+            carousel_picked: false,
             action_log: Vec::new(),
         }
     }
@@ -249,14 +342,43 @@ impl PvPGameManager {
             v.sort();
             v
         };
+        // Overflow units from carousel claims: promote into freed space or
+        // auto-sell anything still past the level cap before combat setup.
+        self.resolve_overflow_before_combat();
+        let round_seed = self.rng.next_seed();
+        let mut seed_rng = DeterministicRandom::new(round_seed);
+        if self.params.is_carousel_round(self.current_round) {
+            self.setup_carousel(&alive);
+            return;
+        }
+        if self.params.is_pve_round(self.current_round) {
+            // PvE round (stage 1, or x-7 of a stage): every alive player fights
+            // the monster tier solo on their own board (pairing player2 = 0).
+            let tier = self.params.pve_tier_for_round(self.current_round);
+            let tier_name = self.params.pve_rounds[tier].name.clone();
+            self.current_pairings = alive
+                .iter()
+                .map(|pid| MatchPairing { player1_id: *pid, player2_id: 0, is_ghost_match: false })
+                .collect();
+            self.action_log.push(format!(
+                "[Round {}] PvE round ({}) — {} monster fights",
+                self.current_round,
+                tier_name,
+                self.current_pairings.len()
+            ));
+            let pairings = self.current_pairings.clone();
+            for pairing in &pairings {
+                let seed = seed_rng.next_seed();
+                self.setup_pve_combat(pairing.player1_id, seed);
+            }
+            return;
+        }
         self.current_pairings = self.matchmaker.generate_pairings(&alive);
         self.action_log.push(format!(
             "[Round {}] COMBAT phase — {} matches",
             self.current_round,
             self.current_pairings.len()
         ));
-        let round_seed = self.rng.next_seed();
-        let mut seed_rng = DeterministicRandom::new(round_seed);
         let pairings = self.current_pairings.clone();
         for pairing in &pairings {
             let seed = seed_rng.next_seed();
@@ -322,7 +444,11 @@ impl PvPGameManager {
         let pairings = self.current_pairings.clone();
         for pairing in &pairings {
             let Some(frame) = self.combat_engines.get(&pairing.player1_id).map(|e| e.frame_number) else { continue };
-            let max_frames = self.combat_engines.get(&pairing.player1_id).map(|e| e.max_frames).unwrap_or(2000);
+            let max_frames = self
+                .combat_engines
+                .get(&pairing.player1_id)
+                .map(|e| e.max_frames)
+                .unwrap_or_else(|| self.params.seconds_to_frames(self.params.max_combat_seconds).max(1));
             let t1 = self.team_alive(pairing.player1_id, Team::TEAM_1);
             let t2 = self.team_alive(pairing.player1_id, Team::TEAM_2);
             let already = self
@@ -451,6 +577,52 @@ impl PvPGameManager {
                 }
             }
         }
+        // Update win/loss streaks from this round's results (ghost source
+        // player2 gets no outcome; draws reset both streaks) and remember
+        // winners for the win bonus below.
+        let mut round_winners: std::collections::HashSet<i32> = std::collections::HashSet::new();
+        for result in &results {
+            if result.player2_id == 0 {
+                continue; // PvE round: no streak/win-bonus outcome
+            }
+            let (winner_id, loser_id) = match result.winner {
+                1 => (result.player1_id, result.player2_id),
+                2 => (result.player2_id, result.player1_id),
+                _ => (-1, -1),
+            };
+            let apply = |pid: i32, won: bool, manager: &Self| {
+                if manager.players.contains_key(&pid) {
+                    let player = manager.get_player(pid);
+                    let mut pb = player.borrow_mut();
+                    if won {
+                        pb.win_streak += 1;
+                        pb.loss_streak = 0;
+                    } else {
+                        pb.loss_streak += 1;
+                        pb.win_streak = 0;
+                    }
+                }
+            };
+            if result.winner == 0 {
+                for pid in [result.player1_id, result.player2_id] {
+                    if result.is_ghost_match && pid == result.player2_id {
+                        continue;
+                    }
+                    if self.players.contains_key(&pid) {
+                        let player = self.get_player(pid);
+                        let mut pb = player.borrow_mut();
+                        pb.win_streak = 0;
+                        pb.loss_streak = 0;
+                    }
+                }
+            } else {
+                apply(winner_id, true, self);
+                if !result.is_ghost_match {
+                    apply(loser_id, false, self);
+                }
+                round_winners.insert(winner_id);
+            }
+        }
         let alive_sorted: Vec<i32> = {
             let mut v: Vec<i32> = self.alive_players.iter().copied().collect();
             v.sort();
@@ -460,42 +632,59 @@ impl PvPGameManager {
             let player = self.get_player(*pid);
             let mut pb = player.borrow_mut();
             let interest = (pb.gold / self.params.interest_per_gold.max(1)).min(self.params.interest_cap);
-            let income = self.params.base_gold_income + interest;
+            let win_bonus = if round_winners.contains(pid) { self.params.win_bonus_gold } else { 0 };
+            let streak = pb.win_streak.max(pb.loss_streak);
+            let streak_bonus = self.params.streak_bonus_for(streak);
+            let income = self.params.base_gold_income + interest + win_bonus + streak_bonus;
             pb.gold += income;
             pb.gain_experience(self.params.xp_per_round);
             let level = pb.level;
             self.action_log.push(format!(
-                "[Round {}] Player {}: +{} gold (interest: {}), +{} XP → Level {}",
-                self.current_round, pid, income, interest, self.params.xp_per_round, level
+                "[Round {}] Player {}: +{} gold (interest: {}, win: {}, streak: {} x{}), +{} XP → Level {}",
+                self.current_round, pid, income, interest, win_bonus, streak_bonus, streak, self.params.xp_per_round, level
             ));
         }
-        // Item drops for winners.
-        for result in &results {
-            let winner_id = match result.winner {
-                1 => result.player1_id,
-                2 => result.player2_id,
-                _ => -1,
-            };
-            if winner_id < 0 || !self.players.contains_key(&winner_id) {
-                continue;
-            }
-            let winner = self.get_player(winner_id);
-            if winner.borrow().item_inventory.len() >= self.params.max_item_inventory as usize {
-                continue;
-            }
-            if self.rng.next_double() < self.params.item_drop_chance {
-                let basics = basic_item_types();
-                let it = basics[self.rng.next_int(basics.len() as i32) as usize];
-                let item = Rc::new(RefCell::new(Item::new(it)));
-                let name = item.borrow().get_definition(Some(&self.params)).name;
-                winner.borrow_mut().item_inventory.push(item);
+        // PvE loot (auto-granted, no orbs): winning a monster fight grants
+        // the tier's gold + component items (overflow converts to gold).
+        // This replaces the old winner item-drop chance logic entirely.
+        if self.params.is_pve_round(self.current_round) {
+            let tier = self.params.pve_tier_for_round(self.current_round);
+            let cfg = self.params.pve_rounds[tier].clone();
+            for result in &results {
+                if result.player2_id != 0 || result.winner != 1 {
+                    continue;
+                }
+                let pid = result.player1_id;
+                if !self.players.contains_key(&pid) {
+                    continue;
+                }
+                let player = self.get_player(pid);
+                let mut pb = player.borrow_mut();
+                let mut total_gold = cfg.gold;
+                let mut granted = 0;
+                for _ in 0..cfg.components {
+                    if (pb.item_inventory.len() as i32) < self.params.max_item_inventory {
+                        let basics = self.params.basic_item_types();
+                        let it = basics[self.rng.next_int(basics.len() as i32) as usize];
+                        pb.item_inventory.push(Rc::new(RefCell::new(Item::new(it))));
+                        granted += 1;
+                    } else {
+                        total_gold += self.params.pve_overflow_gold_per_component;
+                    }
+                }
+                pb.gold += total_gold;
+                drop(pb);
                 self.action_log.push(format!(
-                    "[Round {}] Player {} received {}!",
-                    self.current_round, winner_id, name
+                    "[Round {}] Player {} PvE loot ({}): +{} gold, {} components",
+                    self.current_round, pid, cfg.name, total_gold, granted
                 ));
             }
         }
-        for pid in &alive_sorted {
+        self.advance_after_round(&alive_sorted);
+    }
+
+    fn advance_after_round(&mut self, alive_sorted: &[i32]) {
+        for pid in alive_sorted {
             self.reset_player_board_for_next_round(*pid);
         }
         if self.alive_players.len() <= 1 {
@@ -511,7 +700,7 @@ impl PvPGameManager {
         }
         self.phase = PvPGamePhase::PREPARATION;
         self.phase_start_time = Instant::now();
-        for pid in &alive_sorted {
+        for pid in alive_sorted {
             if self.locked_shops.contains(pid) {
                 self.locked_shops.remove(pid);
             } else {
@@ -569,6 +758,9 @@ impl PvPGameManager {
             };
             let result = self.execute_action(action);
             self.last_action_results.insert(pid, Some(result));
+            // Level-ups/sells/merges may have freed board space for overflow units.
+            let p = self.get_player(pid);
+            self.promote_overflow(&p);
         }
     }
 
@@ -617,12 +809,40 @@ impl PvPGameManager {
             return PlayerActionResult::fail("ShopIndex required");
         };
         let player = self.get_player(action.player_id);
-        let (unit_opt, gold, bench_used) = {
+        let (unit_opt, gold, bench_used, owned_l1, shop_slots_same) = {
             let p = player.borrow();
+            let clicked = p.shop_units.get(idx as usize).cloned().flatten();
+            let ct = clicked.as_ref().map(|u| u.borrow().unit_type);
+            let owned_l1 = ct
+                .map(|t| {
+                    p.bench
+                        .values()
+                        .flatten()
+                        .chain(p.units_on_board.values().flatten())
+                        .filter(|u| { let b = u.borrow(); b.unit_type == t && b.level == 1 })
+                        .count() as i32
+                })
+                .unwrap_or(0);
+            let shop_slots_same: Vec<usize> = ct
+                .map(|t| {
+                    p.shop_units
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, su)| {
+                            su.as_ref().and_then(|u| {
+                                let b = u.borrow();
+                                if b.unit_type == t && b.level == 1 { Some(i) } else { None }
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             (
-                p.shop_units.get(idx as usize).cloned().flatten(),
+                clicked,
                 p.gold,
                 p.bench.values().filter(|u| u.is_some()).count() as i32,
+                owned_l1,
+                shop_slots_same,
             )
         };
         if idx < 0 || idx as usize >= player.borrow().shop_units.len() {
@@ -635,13 +855,53 @@ impl PvPGameManager {
         if gold < cost {
             return PlayerActionResult::fail("Not enough gold");
         }
-        if bench_used >= self.params.bench_size {
-            return PlayerActionResult::fail("Bench is full");
-        }
         let team = player.borrow().team;
+        let board = self.get_board(action.player_id);
+        if bench_used >= self.params.bench_size {
+            // Bench full: buying is allowed only when it completes a star-up
+            // merge (freeing space). Clicking one slot auto-buys every copy
+            // needed from the shop (e.g. both copies when one owned copy on
+            // the board needs two more to star up).
+            let Some(need) = starup_buy_count(&self.params, owned_l1, shop_slots_same.len() as i32) else {
+                return PlayerActionResult::fail("Bench is full");
+            };
+            if gold < cost * need {
+                return PlayerActionResult::fail("Not enough gold to star up");
+            }
+            let mut slots: Vec<usize> = vec![idx as usize];
+            slots.extend(shop_slots_same.iter().copied().filter(|s| *s != idx as usize));
+            slots.truncate(need as usize);
+            let mut temp_keys: Vec<i32> = Vec::new();
+            for slot in slots {
+                let Some(su) = player.borrow_mut().shop_units[slot].take() else { continue };
+                let c = su.borrow().get_cost();
+                su.borrow_mut().team = team;
+                player.borrow_mut().gold -= c;
+                // Momentary overflow bench slot (consumed by the merge below).
+                let temp_idx = 1000 + slot as i32;
+                su.borrow_mut().position = Some((-(team as i32), temp_idx));
+                player.borrow_mut().bench.insert(temp_idx, Some(su.clone()));
+                temp_keys.push(temp_idx);
+                board.borrow_mut().check_unit_level_up(&su);
+            }
+            // Safety: any temp copies the merge didn't consume move to the
+            // real bench now that space has been freed.
+            for tk in temp_keys {
+                let leftover = player.borrow().bench.get(&tk).cloned().flatten();
+                if let Some(u) = leftover {
+                    player.borrow_mut().bench.remove(&tk);
+                    board.borrow_mut().add_bench_unit(team, &u, -1);
+                }
+            }
+            self.action_log.push(format!("[Round {}] {}", self.current_round, action_display(action)));
+            let (ut, rar) = {
+                let b = unit.borrow();
+                (b.unit_type, b.rarity)
+            };
+            return PlayerActionResult::ok(&format!("Bought {need}x {ut:?} ({rar:?}) — star-up!"));
+        }
         player.borrow_mut().gold -= cost;
         unit.borrow_mut().team = team;
-        let board = self.get_board(action.player_id);
         board.borrow_mut().add_bench_unit(team, &unit, -1);
         player.borrow_mut().shop_units[idx as usize] = None;
         self.action_log.push(format!("[Round {}] {}", self.current_round, action_display(action)));
@@ -820,7 +1080,7 @@ impl PvPGameManager {
                 if ex_def.is_combined {
                     continue;
                 }
-                if let Some(recipe) = get_recipe(existing.borrow().item_type, item.borrow().item_type) {
+                if let Some(recipe) = self.params.get_recipe(existing.borrow().item_type, item.borrow().item_type) {
                     let combined = Rc::new(RefCell::new(Item::new(recipe)));
                     let combined_name = combined.borrow().get_definition(Some(&self.params)).name;
                     unit.borrow_mut().equipped_items[i] = combined;
@@ -905,6 +1165,20 @@ impl PvPGameManager {
     fn setup_combat_for_pairing(&mut self, pairing: &MatchPairing, combat_seed: i32) {
         let host_player = self.get_player(pairing.player1_id);
         let opponent_player = self.get_player(pairing.player2_id);
+        self.setup_combat_for_sources(pairing, &host_player, &opponent_player, combat_seed)
+    }
+
+    /// Shared combat setup on the host's board: clone both sides' board units
+    /// (and benches) with team remapping, then create the engine keyed by the
+    /// host (pairing.player1_id). Used for PvP pairings and PvE monster fights
+    /// (opponent = temporary monster player with id 0).
+    fn setup_combat_for_sources(
+        &mut self,
+        pairing: &MatchPairing,
+        host_player: &PlayerRef,
+        opponent_player: &PlayerRef,
+        combat_seed: i32,
+    ) {
         let board = self.get_board(pairing.player1_id);
         board.borrow_mut().reset_board();
 
@@ -979,6 +1253,348 @@ impl PvPGameManager {
         self.combat_engines.insert(pairing.player1_id, engine);
     }
 
+    /// PvE monster fight for one player: build a temporary monster player
+    /// (id 0) from the round's tier formation on the opposite home half, then
+    /// run the shared combat setup on this player's board.
+    fn setup_pve_combat(&mut self, player_id: i32, combat_seed: i32) {
+        let player = self.get_player(player_id);
+        let team = player.borrow().team;
+        let monster_team = team.opposite();
+        let monsters = Player::new(0, monster_team, self.params.clone());
+        let formation = pve_monster_formation(
+            &self.params,
+            &self.get_board(player_id).borrow(),
+            team,
+            self.current_round,
+        );
+        {
+            let mut mb = monsters.borrow_mut();
+            for (ut, lvl, pos) in formation {
+                let rarity = self
+                    .params
+                    .units
+                    .get(&ut)
+                    .and_then(|u| u.rarity)
+                    .unwrap_or(UnitRarity::COMMON);
+                let u = Unit::new(ut, rarity, monster_team, self.params.clone());
+                {
+                    let mut ub = u.borrow_mut();
+                    ub.level = lvl;
+                    ub.position = Some(pos);
+                }
+                mb.units_on_board.insert(pos, Some(u));
+            }
+        }
+        let pairing = MatchPairing { player1_id: player_id, player2_id: 0, is_ghost_match: false };
+        self.setup_combat_for_sources(&pairing, &player, &monsters, combat_seed);
+    }
+
+    /// Carousel draft setup (x-4 round): generate one entry per alive player
+    /// (stage-scaled cost, random component or full item) and the pick order
+    /// (lowest health first, ties by player id — auto-battler comeback rule).
+    fn setup_carousel(&mut self, alive: &[i32]) {
+        self.phase = PvPGamePhase::CAROUSEL;
+        self.current_pairings.clear();
+        let stage = self.params.stage_for_round(self.current_round);
+        let [lo, hi] = self.params.carousel_cost_range(stage);
+        let mut with_hp: Vec<(i32, i32)> = alive
+            .iter()
+            .map(|pid| (*pid, self.get_player(*pid).borrow().health))
+            .collect();
+        with_hp.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+        self.carousel_order = with_hp.iter().map(|(pid, _)| *pid).collect();
+        let combined: Vec<ItemType> = self.params.combined_item_types();
+        let basics = self.params.basic_item_types();
+        self.carousel_entries = alive
+            .iter()
+            .map(|_| {
+                let cost = lo + self.rng.next_int((hi - lo + 1).max(1));
+                let rarity = UnitRarity::from_index((cost - 1).max(0) as usize);
+                let candidates: Vec<UnitType> = self
+                    .params
+                    .shoppable_unit_types()
+                    .into_iter()
+                    .filter(|ut| {
+                        self.params.units.get(ut).and_then(|entry| entry.rarity) == Some(rarity)
+                    })
+                    .collect();
+                let unit_type = if candidates.is_empty() {
+                    self.params
+                        .shoppable_unit_types()
+                        .into_iter()
+                        .next()
+                        .or_else(|| self.params.unit_types().into_iter().next())
+                        .unwrap_or_default()
+                } else {
+                    candidates[self.rng.next_int(candidates.len() as i32) as usize]
+                };
+                let item = if stage >= 5 && !combined.is_empty() && self.rng.next_double() < self.params.carousel_full_item_chance {
+                    Some(combined[self.rng.next_int(combined.len() as i32) as usize])
+                } else {
+                    Some(basics[self.rng.next_int(basics.len() as i32) as usize])
+                };
+                CarouselEntry { unit_type, rarity, item }
+            })
+            .collect();
+        self.carousel_next = 0;
+        self.carousel_turn_elapsed = 0.0;
+        self.carousel_picked = false;
+        self.carousel_picks.clear();
+        self.action_log.push(format!(
+            "[Round {}] Carousel — {} entries, pick order {:?}",
+            self.current_round,
+            self.carousel_entries.len(),
+            self.carousel_order
+        ));
+    }
+
+    /// Current draft snapshot: (remaining entries, pick order, next index,
+    /// picks made so far in order).
+    pub fn carousel_snapshot(&self) -> (Vec<CarouselEntry>, Vec<i32>, usize, Vec<(i32, CarouselEntry)>) {
+        (
+            self.carousel_entries.clone(),
+            self.carousel_order.clone(),
+            self.carousel_next,
+            self.carousel_picks.clone(),
+        )
+    }
+
+    pub fn carousel_picker(&self) -> Option<i32> {
+        self.carousel_order.get(self.carousel_next).copied()
+    }
+
+    pub fn carousel_complete(&self) -> bool {
+        self.phase != PvPGamePhase::CAROUSEL || self.carousel_next >= self.carousel_order.len()
+    }
+
+    /// Promote overflow board units to normal while board space exists
+    /// (level-ups, sells, merges freeing slots). Deterministic roster order.
+    pub fn promote_overflow(&self, player: &PlayerRef) {
+        let (mut normal_count, cap, overflow_units) = {
+            let p = player.borrow();
+            let mut normal = 0usize;
+            let mut overflow = Vec::new();
+            for u in p.units_on_board.values().flatten() {
+                if u.borrow().overflow_pending {
+                    overflow.push(u.clone());
+                } else {
+                    normal += 1;
+                }
+            }
+            (normal, p.max_units_on_board.max(0) as usize, overflow)
+        };
+        for u in overflow_units {
+            if normal_count >= cap {
+                break;
+            }
+            u.borrow_mut().overflow_pending = false;
+            normal_count += 1;
+        }
+    }
+
+    /// Before combat setup: promote overflow units into freed space; any
+    /// still past the level cap are auto-sold (refund + returned to the bag).
+    fn resolve_overflow_before_combat(&mut self) {
+        let alive: Vec<i32> = {
+            let mut v: Vec<i32> = self.alive_players.iter().copied().collect();
+            v.sort();
+            v
+        };
+        for pid in alive {
+            let player = self.get_player(pid);
+            self.promote_overflow(&player);
+            let overflow: Vec<(Pos, UnitRef, i32)> = {
+                let p = player.borrow();
+                p.units_on_board
+                    .iter()
+                    .filter_map(|(pos, u)| {
+                        u.as_ref().and_then(|u| {
+                            if u.borrow().overflow_pending {
+                                Some((*pos, u.clone(), u.borrow().get_sell_value()))
+                            } else {
+                                None
+                            }
+                        })
+                    })
+                    .collect()
+            };
+            for (pos, unit, sell_value) in overflow {
+                self.get_board(pid).borrow_mut().remove_unit_from_cell(pos);
+                player.borrow_mut().units_on_board.remove(&pos);
+                player.borrow_mut().gold += sell_value;
+                self.unit_bag.return_unit(&unit);
+                self.action_log.push(format!(
+                    "[Round {}] Player {} overflow {:?} auto-sold for {}g (no space freed)",
+                    self.current_round, pid, unit.borrow().unit_type, sell_value
+                ));
+            }
+        }
+    }
+
+    /// Seconds per picking turn (total carousel timer / players), 0 = unlimited.
+    pub fn carousel_turn_duration(&self) -> f64 {
+        if self.params.carousel_timer_seconds <= 0.0 || self.carousel_order.is_empty() {
+            0.0
+        } else {
+            self.params.carousel_timer_seconds / self.carousel_order.len() as f64
+        }
+    }
+
+    /// (elapsed in current turn, turn duration) for UI progress display.
+    pub fn carousel_turn_progress(&self) -> (f64, f64) {
+        (self.carousel_turn_elapsed, self.carousel_turn_duration())
+    }
+
+    pub fn carousel_picked_this_turn(&self) -> bool {
+        self.carousel_picked
+    }
+
+    /// Record that the current picker has claimed. Unlimited timer: advance
+    /// immediately. Finite timer: the turn only advances when its slot
+    /// expires in `tick_carousel` (turns last the full slot even after picking).
+    fn after_carousel_claim(&mut self) {
+        self.carousel_picked = true;
+        if self.params.carousel_timer_seconds <= 0.0 {
+            self.carousel_next += 1;
+            self.carousel_picked = false;
+            self.carousel_turn_elapsed = 0.0;
+        }
+    }
+
+    /// Advance carousel turn timers by `dt_secs`. No-op when unlimited.
+    /// On slot expiry: auto-pick the best remaining entry for a picker who
+    /// hasn't claimed, then move to the next turn (leftover time carries).
+    pub fn tick_carousel(&mut self, dt_secs: f64) {
+        if self.phase != PvPGamePhase::CAROUSEL || self.params.carousel_timer_seconds <= 0.0 {
+            return;
+        }
+        let dur = self.carousel_turn_duration();
+        if dur <= 0.0 {
+            return;
+        }
+        self.carousel_turn_elapsed += dt_secs;
+        while self.carousel_turn_elapsed >= dur && self.carousel_next < self.carousel_order.len() {
+            if !self.carousel_picked {
+                let picker = self.carousel_order[self.carousel_next];
+                let idx = best_carousel_entry(&self.carousel_entries);
+                let _ = self.claim_carousel_entry(picker, idx);
+            }
+            self.carousel_turn_elapsed -= dur;
+            self.carousel_next += 1;
+            self.carousel_picked = false;
+        }
+    }
+
+    /// Claim one carousel entry for the player whose turn it is. The champion
+    /// goes to their bench with its item equipped; if bench and board are
+    /// full it is placed on the board past the level cap as overflow
+    /// (highlighted until space is made, else auto-sold before combat).
+    pub fn claim_carousel_entry(&mut self, player_id: i32, entry_index: usize) -> Result<String, String> {
+        if self.phase != PvPGamePhase::CAROUSEL {
+            return Err("not in carousel phase".into());
+        }
+        let picker = self
+            .carousel_picker()
+            .ok_or_else(|| "carousel already complete".to_string())?;
+        if picker != player_id {
+            return Err(format!("waiting for player {picker} to pick"));
+        }
+        if self.carousel_picked {
+            return Err("already picked this turn".into());
+        }
+        if entry_index >= self.carousel_entries.len() {
+            return Err("invalid carousel entry".into());
+        }
+        let entry = self.carousel_entries.remove(entry_index);
+        self.carousel_picks.push((player_id, entry.clone()));
+        let player = self.get_player(player_id);
+        let team = player.borrow().team;
+        let unit = Unit::new(entry.unit_type, entry.rarity, team, self.params.clone());
+        if let Some(it) = entry.item {
+            unit.borrow_mut().equipped_items.push(Rc::new(RefCell::new(Item::new(it))));
+        }
+        let cost = unit.borrow().get_cost();
+        let board = self.get_board(player_id);
+        let placed = board.borrow_mut().add_bench_unit(team, &unit, -1);
+        if placed {
+            self.after_carousel_claim();
+            self.action_log.push(format!(
+                "[Round {}] Player {} claimed {:?} from carousel",
+                self.current_round, player_id, entry.unit_type
+            ));
+            Ok(format!("Claimed {entry:?}"))
+        } else {
+            // Bench full: place past the level cap on a free own-half cell
+            // as overflow (red-highlighted in prep until space is made,
+            // auto-sold if still over cap at next combat start).
+            let free = {
+                let b = board.borrow();
+                b.get_initial_positions(team).into_iter().find(|p| b.is_empty_cell(*p))
+            };
+            match free {
+                Some(pos) => {
+                    {
+                        let mut ub = unit.borrow_mut();
+                        ub.overflow_pending = true;
+                        ub.position = Some(pos);
+                    }
+                    player.borrow_mut().units_on_board.insert(pos, Some(unit.clone()));
+                    board.borrow_mut().cells.get_mut(&pos).map(|c| c.place_unit(&unit));
+                    self.action_log.push(format!(
+                        "[Round {}] Player {} claimed {:?} from carousel into overflow (bench+board full)",
+                        self.current_round, player_id, entry.unit_type
+                    ));
+                    self.after_carousel_claim();
+                    Ok(format!(
+                        "Overflow: {entry:?} placed on board (bench+board full) — free a slot before combat or it auto-sells"
+                    ))
+                }
+                None => {
+                    self.after_carousel_claim();
+                    player.borrow_mut().gold += cost;
+                    self.action_log.push(format!(
+                        "[Round {}] Player {} claimed {:?} from carousel (bench full: +{} gold)",
+                        self.current_round, player_id, entry.unit_type, cost
+                    ));
+                    Ok(format!("Bench full: +{cost} gold instead of {entry:?}"))
+                }
+            }
+        }
+    }
+
+    /// Finish the carousel round: base+interest income and XP only (no
+    /// damage, streaks or win bonus), then advance like a normal round.
+    pub fn finish_carousel_round(&mut self) {
+        if self.phase != PvPGamePhase::CAROUSEL || !self.carousel_complete() {
+            return;
+        }
+        self.phase = PvPGamePhase::ROUND_END;
+        let alive_sorted: Vec<i32> = {
+            let mut v: Vec<i32> = self.alive_players.iter().copied().collect();
+            v.sort();
+            v
+        };
+        for pid in &alive_sorted {
+            let player = self.get_player(*pid);
+            let mut pb = player.borrow_mut();
+            let interest = (pb.gold / self.params.interest_per_gold.max(1)).min(self.params.interest_cap);
+            let income = self.params.base_gold_income + interest;
+            pb.gold += income;
+            pb.gain_experience(self.params.xp_per_round);
+            let level = pb.level;
+            self.action_log.push(format!(
+                "[Round {}] Player {}: +{} gold (interest: {}), +{} XP → Level {}",
+                self.current_round, pid, income, interest, self.params.xp_per_round, level
+            ));
+        }
+        self.advance_after_round(&alive_sorted);
+        self.carousel_entries.clear();
+        self.carousel_order.clear();
+        self.carousel_next = 0;
+        self.carousel_turn_elapsed = 0.0;
+        self.carousel_picked = false;
+    }
+
     fn record_combat_result(&mut self, pairing: &MatchPairing, result: i32) {
         let host_team = self.get_player(pairing.player1_id).borrow().team;
         let mapped_winner = match result {
@@ -1003,24 +1619,37 @@ impl PvPGameManager {
                 .count() as i32,
             _ => 0,
         };
-        let damage = self.params.base_combat_damage + surviving;
-        let cr = CombatResult {
-            player1_id: pairing.player1_id,
-            player2_id: pairing.player2_id,
-            winner: mapped_winner,
-            damage_to_loser: damage,
-            surviving_units: surviving,
-            is_ghost_match: pairing.is_ghost_match,
-        };
-        self.last_round_results.push(cr.clone());
+        let stage = self.params.stage_for_round(self.current_round);
+        let damage = self.params.player_damage_base_for_stage(stage)
+            + self.params.survivor_damage_per_unit * surviving;
         let loser_id = match mapped_winner {
             1 => pairing.player2_id,
             2 => pairing.player1_id,
             _ => -1,
         };
-        if loser_id > 0 && self.players.contains_key(&loser_id) && self.alive_players.contains(&loser_id) {
+        // Ghost matches: the copied player (player2) is unaffected by the
+        // result — when the ghost copy loses, nobody takes the damage. The
+        // fighter (player1) still takes damage when it loses to the ghost.
+        // PvE rounds (player2 == 0): losses deal no player damage (auto-battler rule).
+        let applied_damage = if pairing.player2_id == 0
+            || (pairing.is_ghost_match && loser_id == pairing.player2_id)
+        {
+            0
+        } else {
+            damage
+        };
+        let cr = CombatResult {
+            player1_id: pairing.player1_id,
+            player2_id: pairing.player2_id,
+            winner: mapped_winner,
+            damage_to_loser: applied_damage,
+            surviving_units: surviving,
+            is_ghost_match: pairing.is_ghost_match,
+        };
+        self.last_round_results.push(cr.clone());
+        if loser_id > 0 && applied_damage > 0 && self.players.contains_key(&loser_id) && self.alive_players.contains(&loser_id) {
             let loser = self.get_player(loser_id);
-            loser.borrow_mut().take_damage(damage);
+            loser.borrow_mut().take_damage(applied_damage);
             let hp = loser.borrow().health;
             self.action_log.push(format!(
                 "[Round {}] Player {} takes {} damage (HP: {})",
@@ -1049,14 +1678,44 @@ impl PvPGameManager {
                 .collect()
         };
         player.borrow_mut().units_on_board.clear();
-        for u in units {
+        // Place normal units first, overflow units last: place_board_unit
+        // enforces the level cap, so an overflow unit placed early would
+        // steal a slot and a legit unit would be silently dropped.
+        let mut ordered: Vec<UnitRef> = units.iter().filter(|u| !u.borrow().overflow_pending).cloned().collect();
+        ordered.extend(units.iter().filter(|u| u.borrow().overflow_pending).cloned());
+        for u in ordered {
             let upos = u.borrow().position;
             u.borrow_mut().initial_position = upos;
             u.borrow_mut().round_reset();
             u.borrow_mut().team = team;
             let place_pos = u.borrow().position;
+            let is_overflow = u.borrow().overflow_pending;
             if let Some(pos) = place_pos {
-                board.borrow_mut().place_board_unit(&u, pos);
+                if is_overflow {
+                    // Bypass the cap check: roster + cell directly, past cap.
+                    let target = {
+                        let b = board.borrow();
+                        if b.is_empty_cell(pos) {
+                            Some(pos)
+                        } else {
+                            b.get_initial_positions(team).into_iter().find(|p| b.is_empty_cell(*p))
+                        }
+                    };
+                    match target {
+                        Some(tp) => {
+                            u.borrow_mut().position = Some(tp);
+                            player.borrow_mut().units_on_board.insert(tp, Some(u.clone()));
+                            board.borrow_mut().cells.get_mut(&tp).map(|c| c.place_unit(&u));
+                        }
+                        None => {
+                            // No free cell anywhere: bench it and clear overflow.
+                            u.borrow_mut().overflow_pending = false;
+                            board.borrow_mut().add_bench_unit(team, &u, -1);
+                        }
+                    }
+                } else {
+                    board.borrow_mut().place_board_unit(&u, pos);
+                }
             }
         }
     }
@@ -1148,6 +1807,12 @@ impl PvPGameManager {
             last_round_results: self.last_round_results.clone(),
             current_pairings: self.current_pairings.clone(),
             combat_engines: HashMap::new(),
+            carousel_entries: Vec::new(),
+            carousel_order: Vec::new(),
+            carousel_next: 0,
+            carousel_picks: Vec::new(),
+            carousel_turn_elapsed: 0.0,
+            carousel_picked: false,
             action_log: self.action_log.clone(),
         }
     }

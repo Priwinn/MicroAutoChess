@@ -1,11 +1,12 @@
 use std::rc::Rc;
 
 use crate::dto::{
-    DtoActionType, Observation, OpponentSnapshot, PlayerAction, PlayerActionDto, PlayerActionResult,
-    PlayerActionType, ShopSlotSnapshot, UnitSnapshot,
+    CarouselEntrySnapshot, CarouselPickSnapshot, CarouselSnapshot, DtoActionType, Observation,
+    OpponentSnapshot, PlayerAction, PlayerActionDto, PlayerActionResult, PlayerActionType,
+    ShopSlotSnapshot, UnitSnapshot,
 };
-use crate::manager::PvPGameManager;
-use crate::types::PvPGamePhase;
+use crate::manager::{CarouselEntry, PvPGameManager};
+use crate::types::{PvPGamePhase, UnitType};
 use crate::{ItemRef, UnitRef};
 
 fn unit_snapshot(u: &UnitRef, on_bench: bool, bench_index: Option<i32>) -> UnitSnapshot {
@@ -28,6 +29,19 @@ fn unit_snapshot(u: &UnitRef, on_bench: bool, bench_index: Option<i32>) -> UnitS
         spell_name: b.base_stats.spell.as_ref().map(|s| s.borrow().name.clone()),
         current_health: b.current_health,
         max_health: b.get_max_health(),
+        traits: crate::unit::Unit::get_traits(b.unit_type, Some(&b.params))
+            .iter()
+            .map(|t| format!("{t:?}"))
+            .collect(),
+    }
+}
+
+fn carousel_entry_snapshot(e: &CarouselEntry) -> CarouselEntrySnapshot {
+    CarouselEntrySnapshot {
+        unit_type: format!("{:?}", e.unit_type),
+        rarity: format!("{:?}", e.rarity),
+        cost: e.cost(),
+        item: e.item.map(|it| format!("{it:?}")),
     }
 }
 
@@ -93,11 +107,22 @@ impl PvPGameManager {
                 continue;
             }
             let op = self.get_player(pid);
-            let (o_health, o_level, mut units) = {
+            let (o_health, o_level, mut units, bench, item_inventory) = {
                 let p = op.borrow();
                 let mut us: Vec<UnitRef> = p.units_on_board.values().flatten().cloned().collect();
                 us.sort_by_key(|u| u.borrow().position);
-                (p.health, p.level, us)
+                let bench: Vec<Option<UnitSnapshot>> = (0..self.params.bench_size)
+                    .map(|i| match p.bench.get(&i).cloned().flatten() {
+                        Some(u) => Some(unit_snapshot(&u, true, Some(i))),
+                        None => None,
+                    })
+                    .collect();
+                let item_inventory: Vec<String> = p
+                    .item_inventory
+                    .iter()
+                    .map(|i| format!("{:?}", i.borrow().item_type))
+                    .collect();
+                (p.health, p.level, us, bench, item_inventory)
             };
             let board_units: Vec<UnitSnapshot> =
                 units.iter().map(|u| unit_snapshot(u, false, None)).collect();
@@ -111,6 +136,8 @@ impl PvPGameManager {
                 board_count: board_units.len() as i32,
                 total_board_level: total_level,
                 board_units,
+                bench,
+                item_inventory,
             });
         }
 
@@ -120,6 +147,28 @@ impl PvPGameManager {
             .iter()
             .map(|i| format!("{:?}", i.borrow().item_type))
             .collect();
+        let carousel = if self.phase == PvPGamePhase::CAROUSEL {
+            let (entries, order, next, picks) = self.carousel_snapshot();
+            let (turn_elapsed, turn_duration) = self.carousel_turn_progress();
+            Some(CarouselSnapshot {
+                entries: entries.iter().map(carousel_entry_snapshot).collect(),
+                order,
+                next_index: next,
+                current_picker: self.carousel_picker(),
+                picks: picks
+                    .iter()
+                    .map(|(pid, e)| CarouselPickSnapshot {
+                        player_id: *pid,
+                        entry: carousel_entry_snapshot(e),
+                    })
+                    .collect(),
+                turn_elapsed,
+                turn_duration,
+                picked_this_turn: self.carousel_picked_this_turn(),
+            })
+        } else {
+            None
+        };
         Observation {
             player_id,
             round: self.current_round,
@@ -146,6 +195,7 @@ impl PvPGameManager {
                 .map(|(k, v)| (format!("{k:?}"), v))
                 .collect(),
             opponents,
+            carousel,
         }
     }
 
@@ -332,12 +382,35 @@ impl PvPGameManager {
             )
         };
 
-        if bench_used < self.params.bench_size {
+        {
             let p = player.borrow();
+            // Owned level-1 copies per type (for bench-full star-up buys).
+            let owned_l1 = |t: UnitType| -> i32 {
+                owned
+                    .iter()
+                    .filter(|u| { let b = u.borrow(); b.unit_type == t && b.level == 1 })
+                    .count() as i32
+            };
             for (i, su) in p.shop_units.iter().enumerate() {
                 if let Some(u) = su {
-                    if gold >= u.borrow().get_cost() {
-                        result.push(PlayerActionDto::buy(player_id, i as i32));
+                    let (ut, cost) = { let b = u.borrow(); (b.unit_type, b.get_cost()) };
+                    if bench_used < self.params.bench_size {
+                        if gold >= cost {
+                            result.push(PlayerActionDto::buy(player_id, i as i32));
+                        }
+                    } else {
+                        // Bench full: buy is legal only when it (auto-)buys
+                        // enough copies to complete a star-up merge.
+                        let shop_copies = p
+                            .shop_units
+                            .iter()
+                            .filter(|s| s.as_ref().map(|x| x.borrow().unit_type == ut && x.borrow().level == 1).unwrap_or(false))
+                            .count() as i32;
+                        if let Some(need) = crate::manager::starup_buy_count(&self.params, owned_l1(ut), shop_copies) {
+                            if gold >= cost * need {
+                                result.push(PlayerActionDto::buy(player_id, i as i32));
+                            }
+                        }
                     }
                 }
             }

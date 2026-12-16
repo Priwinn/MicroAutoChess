@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::items::{CauseKind, EffectKind, EffectSpec, EffectTarget, ItemDefinition, ItemSpecialEffect};
+use crate::items::{CauseKind, EffectKind, EffectSpec, EffectTarget, ItemSpecialEffect};
 use crate::params::{
     duration_seconds_to_frames_at_fps, seconds_to_frames_at_fps, GameParams, DEFAULT_ENGINE_FPS,
 };
@@ -1118,18 +1118,6 @@ impl CombatEngine {
 
     // ---- Item special effects (configurable cause/effect dispatch) ----
 
-    fn equipped_item_defs(&self, holder: &UnitRef) -> Vec<(i32, String, ItemDefinition)> {
-        holder
-            .borrow()
-            .equipped_items
-            .iter()
-            .map(|i| {
-                let ir = i.borrow();
-                (ir.id, format!("{:?}", ir.item_type), ir.get_definition(self.params.as_deref()))
-            })
-            .collect()
-    }
-
     /// Fire every configured cause/effect whose cause matches: equipped item
     /// special effects plus status-effect-granted listeners from traits and
     /// spells, respecting count/below/cooldown/once gates.
@@ -1139,9 +1127,29 @@ impl CombatEngine {
     }
 
     fn fire_equipped_item_effects(&mut self, holder: &UnitRef, cause: CauseKind, ctx: &ItemEffectCtx) {
+        let item_count = holder.borrow().equipped_items.len();
+        if item_count == 0 {
+            return;
+        }
         let holder_id = holder.borrow().id;
-        for (item_id, item_debug, def) in self.equipped_item_defs(holder) {
-            let source_label = format!("Item:{item_debug}");
+        // Keep the params Rc local so borrowed item definitions do not hold a
+        // borrow on `self` across `&mut self` effect application.
+        let params = self.params.clone();
+        for item_idx in 0..item_count {
+            let item_ref = match holder.borrow().equipped_items.get(item_idx) {
+                Some(it) => it.clone(),
+                None => break,
+            };
+            let (item_id, item_type) = {
+                let ir = item_ref.borrow();
+                (ir.id, ir.item_type)
+            };
+            let Some(def) = ({
+                let ir = item_ref.borrow();
+                ir.definition_ref(params.as_deref())
+            }) else {
+                continue;
+            };
             for (fx_idx, fx) in def.special_effects.iter().enumerate() {
                 if fx.cause.kind != cause {
                     continue;
@@ -1176,15 +1184,16 @@ impl CombatEngine {
                 if fx.once_per_combat {
                     self.item_once_used.insert(key);
                 }
+                let source_label = format!("Item:{:?}", item_type);
                 for (spec_idx, spec) in fx.effects.iter().enumerate() {
-                    let resolved = fx.resolve_effect(spec);
                     self.apply_effect(
                         holder,
                         &source_label,
                         StatusTag::Item,
                         fx_idx,
                         spec_idx,
-                        &resolved,
+                        spec,
+                        fx.duration_secs,
                         ctx,
                         cause,
                     );
@@ -1197,6 +1206,14 @@ impl CombatEngine {
     /// a `StatusEffectType::CAUSE_EFFECTS` buff; its runtime counters and
     /// cooldown/interval state live on the status effect itself.
     fn fire_granted_cause_effects(&mut self, holder: &UnitRef, cause: CauseKind, ctx: &ItemEffectCtx) {
+        let has_listeners = holder.borrow().active_status_effects.iter().any(|s| {
+            s.effect_type == crate::types::StatusEffectType::CAUSE_EFFECTS
+                && !s.is_expired()
+                && !s.cause_effects.is_empty()
+        });
+        if !has_listeners {
+            return;
+        }
         let frame = self.frame_number;
         let (cur_hp, max_hp) = {
             let b = holder.borrow();
@@ -1220,76 +1237,83 @@ impl CombatEngine {
                     status.cause_counts.resize(n, 0);
                     status.cause_once_used.resize(n, false);
                 }
+                let cause_effects = &status.cause_effects;
+                let cause_next_frames = &mut status.cause_next_frames;
+                let cause_counts = &mut status.cause_counts;
+                let cause_once_used = &mut status.cause_once_used;
+                let cause_source = &status.cause_source;
+                let cause_source_tag = status.cause_source_tag;
+                let cause_fx_base = status.cause_fx_index.max(0) as usize;
                 for si in 0..n {
-                    let fx = status.cause_effects[si].clone();
+                    let fx = &cause_effects[si];
                     if fx.cause.kind != cause {
                         continue;
                     }
-                    if fx.once_per_combat && status.cause_once_used[si] {
+                    if fx.once_per_combat && cause_once_used[si] {
                         continue;
                     }
                     if cause == CauseKind::EVERY_N_SECONDS {
                         let interval = self.seconds_to_frames(fx.cause.interval_secs.max(0.1));
-                        let next = status.cause_next_frames[si];
+                        let next = cause_next_frames[si];
                         if next == 0 {
-                            status.cause_next_frames[si] = frame + interval;
+                            cause_next_frames[si] = frame + interval;
                             continue;
                         }
                         if frame < next {
                             continue;
                         }
-                        if !cause_below_matches(cur_hp, max_hp, &fx) {
+                        if !cause_below_matches(cur_hp, max_hp, fx) {
                             continue;
                         }
                         if fx.once_per_combat {
-                            status.cause_once_used[si] = true;
+                            cause_once_used[si] = true;
                         }
                         let gap = if fx.cooldown_secs > 0.0 {
                             interval.max(self.seconds_to_frames(fx.cooldown_secs))
                         } else {
                             interval
                         };
-                        status.cause_next_frames[si] = frame + gap;
+                        cause_next_frames[si] = frame + gap;
                     } else {
                         if fx.cause.count > 1 {
-                            status.cause_counts[si] += 1;
-                            if status.cause_counts[si] % fx.cause.count != 0 {
+                            cause_counts[si] += 1;
+                            if cause_counts[si] % fx.cause.count != 0 {
                                 continue;
                             }
                         }
-                        if !cause_below_matches(cur_hp, max_hp, &fx) {
+                        if !cause_below_matches(cur_hp, max_hp, fx) {
                             continue;
                         }
                         if fx.cooldown_secs > 0.0 {
-                            if frame < status.cause_next_frames[si] {
+                            if frame < cause_next_frames[si] {
                                 continue;
                             }
-                            status.cause_next_frames[si] =
+                            cause_next_frames[si] =
                                 frame + self.seconds_to_frames(fx.cooldown_secs);
                         }
                         if fx.once_per_combat {
-                            status.cause_once_used[si] = true;
+                            cause_once_used[si] = true;
                         }
                     }
                     pending.push((
-                        status.cause_source.clone(),
-                        status.cause_source_tag,
-                        (status.cause_fx_index.max(0) as usize) + si,
-                        fx,
+                        cause_source.clone(),
+                        cause_source_tag,
+                        cause_fx_base + si,
+                        fx.clone(),
                     ));
                 }
             }
         }
         for (source_label, source_tag, fx_idx, fx) in pending {
             for (spec_idx, spec) in fx.effects.iter().enumerate() {
-                let resolved = fx.resolve_effect(spec);
                 self.apply_effect(
                     holder,
                     &source_label,
                     source_tag,
                     fx_idx,
                     spec_idx,
-                    &resolved,
+                    spec,
+                    fx.duration_secs,
                     ctx,
                     cause,
                 );
@@ -1354,8 +1378,26 @@ impl CombatEngine {
             // listener status effect).
             self.fire_granted_cause_effects(holder, CauseKind::EVERY_N_SECONDS, &frame_ctx);
             let holder_id = holder.borrow().id;
-            for (item_id, item_debug, def) in self.equipped_item_defs(holder) {
-                let source_label = format!("Item:{item_debug}");
+            let item_count = holder.borrow().equipped_items.len();
+            if item_count == 0 {
+                continue;
+            }
+            let params = self.params.clone();
+            for item_idx in 0..item_count {
+                let item_ref = match holder.borrow().equipped_items.get(item_idx) {
+                    Some(it) => it.clone(),
+                    None => break,
+                };
+                let (item_id, item_type) = {
+                    let ir = item_ref.borrow();
+                    (ir.id, ir.item_type)
+                };
+                let Some(def) = ({
+                    let ir = item_ref.borrow();
+                    ir.definition_ref(params.as_deref())
+                }) else {
+                    continue;
+                };
                 for (fx_idx, fx) in def.special_effects.iter().enumerate() {
                     if fx.cause.kind != CauseKind::EVERY_N_SECONDS {
                         continue;
@@ -1383,17 +1425,17 @@ impl CombatEngine {
                                 interval
                             };
                             self.item_periodic_next.insert(key, self.frame_number + gap);
-                            let ctx = ItemEffectCtx { target: None, damage: 0.0, mana_spent: 0.0 };
+                            let source_label = format!("Item:{:?}", item_type);
                             for (spec_idx, spec) in fx.effects.iter().enumerate() {
-                                let resolved = fx.resolve_effect(spec);
                                 self.apply_effect(
                                     holder,
                                     &source_label,
                                     StatusTag::Item,
                                     fx_idx,
                                     spec_idx,
-                                    &resolved,
-                                    &ctx,
+                                    spec,
+                                    fx.duration_secs,
+                                    &frame_ctx,
                                     CauseKind::EVERY_N_SECONDS,
                                 );
                             }
@@ -1675,10 +1717,18 @@ impl CombatEngine {
         fx_idx: usize,
         spec_idx: usize,
         spec: &EffectSpec,
+        default_duration_secs: f64,
         ctx: &ItemEffectCtx,
         cause_kind: CauseKind,
     ) {
         let is_aura = cause_kind == CauseKind::AURA;
+        // Resolve the enclosing special's default duration in place instead
+        // of cloning the whole EffectSpec for every application.
+        let duration_secs = if spec.duration_secs <= 0.0 && default_duration_secs > 0.0 {
+            default_duration_secs
+        } else {
+            spec.duration_secs
+        };
         let (holder_id, holder_team) = {
             let b = holder.borrow();
             (b.id, b.team)
@@ -1688,7 +1738,7 @@ impl CombatEngine {
             Some(k) => format!("{source_label}:sk:{k}"),
             None => format!("{source_label}:{fx_idx}:{spec_idx}"),
         };
-        let dur_frames = self.duration_seconds_to_frames(spec.duration_secs);
+        let dur_frames = self.duration_seconds_to_frames(duration_secs);
 
         if spec.kind == EffectKind::EQUIP_RANDOM_ITEMS {
             if !Self::effect_roles_match(holder, spec) {
@@ -1743,7 +1793,7 @@ impl CombatEngine {
                             spec.value,
                             true,
                             spec.max_stacks.max(1),
-                            spec.duration_secs,
+                            duration_secs,
                             &tags,
                         );
                         continue;
@@ -1767,10 +1817,10 @@ impl CombatEngine {
                         value += spec.value_pct * target.borrow().get_max_health();
                     }
                     let tags = source_tags(spec, &[], is_aura, source_tag);
-                    let reached = self.gain_stat_buff(&target, holder_id, holder_team, &stack_name, stat, value, spec.is_multiplicative, spec.max_stacks, spec.duration_secs, &tags);
+                    let reached = self.gain_stat_buff(&target, holder_id, holder_team, &stack_name, stat, value, spec.is_multiplicative, spec.max_stacks, duration_secs, &tags);
                     if reached && !spec.full_stack_effects.is_empty() {
-                        for sub in spec.full_stack_effects.clone() {
-                            self.apply_effect(holder, source_label, source_tag, fx_idx, spec_idx, &sub, ctx, cause_kind);
+                        for sub in &spec.full_stack_effects {
+                            self.apply_effect(holder, source_label, source_tag, fx_idx, spec_idx, sub, duration_secs, ctx, cause_kind);
                         }
                     }
                 }
@@ -1788,7 +1838,7 @@ impl CombatEngine {
                             .count() as f64
                     };
                     let tags = source_tags(spec, &[], is_aura, source_tag);
-                    self.gain_stat_buff(&target, holder_id, holder_team, &stack_name, stat, spec.value * enemies, spec.is_multiplicative, spec.max_stacks, spec.duration_secs, &tags);
+                    self.gain_stat_buff(&target, holder_id, holder_team, &stack_name, stat, spec.value * enemies, spec.is_multiplicative, spec.max_stacks, duration_secs, &tags);
                 }
                 EffectKind::GAIN_STAT_PER_TARGETING_ENEMY => {
                     // Dynamic stat: count alive enemies whose current target
@@ -1874,7 +1924,7 @@ impl CombatEngine {
                         _ => (StatType::CRIT_RATE, spec.value / 100.0, false),
                     };
                     let tags = source_tags(spec, &[], is_aura, source_tag);
-                    self.gain_stat_buff(&target, holder_id, holder_team, &stack_name, stat, value, mult, spec.max_stacks, spec.duration_secs, &tags);
+                    self.gain_stat_buff(&target, holder_id, holder_team, &stack_name, stat, value, mult, spec.max_stacks, duration_secs, &tags);
                 }
                 EffectKind::HEAL_SELF => {
                     let amount = {
@@ -1937,7 +1987,7 @@ impl CombatEngine {
                         Some("burn") => {
                             // Burn: value_pct of the target's max Health as
                             // TRUE damage every second for duration_secs.
-                            let secs = if spec.duration_secs > 0.0 { spec.duration_secs } else { 5.0 };
+                            let secs = if duration_secs > 0.0 { duration_secs } else { 5.0 };
                             let per_sec = spec.value_pct * target.borrow().get_max_health();
                             let total_frames = self.seconds_to_frames(secs);
                             let tags = source_tags(spec, &[StatusTag::Debuff, StatusTag::Dot, StatusTag::Burn], is_aura, source_tag);
@@ -1967,7 +2017,7 @@ impl CombatEngine {
                             }
                         }
                         Some("stun") => {
-                            let secs = if spec.duration_secs > 0.0 { spec.duration_secs } else { 1.5 };
+                            let secs = if duration_secs > 0.0 { duration_secs } else { 1.5 };
                             let tags = source_tags(spec, &[StatusTag::Debuff, StatusTag::Stun, StatusTag::CrowdControl], is_aura, source_tag);
                             let mut eff = StatusEffect::create_stun(&stack_name, holder_id, holder_team, self.seconds_to_frames(secs))
                                 .with_tags(&tags);

@@ -203,6 +203,39 @@ fn item_special_effects_are_config_driven() {
 }
 
 #[test]
+fn item_special_effect_default_duration_applies_to_zero_duration_effect() {
+    use microautochess::items::{
+        CauseKind, CauseSpec, EffectKind, EffectSpec, ItemSpecialEffect, ItemType as ItemT,
+    };
+    use microautochess::types::StatusTag;
+    let mut g = GameParams::default();
+    g.item_definitions
+        .get_mut(&ItemT::new("WARRIORS_BLADE"))
+        .unwrap()
+        .special_effects = vec![ItemSpecialEffect {
+        cause: CauseSpec { kind: CauseKind::PASSIVE, ..Default::default() },
+        effects: vec![EffectSpec {
+            kind: EffectKind::CC_IMMUNE,
+            duration_secs: 0.0,
+            ..Default::default()
+        }],
+        duration_secs: 2.0,
+        ..Default::default()
+    }];
+    let gp = Rc::new(g);
+    let (warrior, _dummy, _engine) =
+        item_warrior_vs_dummy(gp.clone(), ItemT::new("WARRIORS_BLADE"), false, false);
+    let w = warrior.borrow();
+    let cc = w
+        .active_status_effects
+        .iter()
+        .find(|e| e.has_tag(StatusTag::Unstoppable))
+        .expect("passive CC_IMMUNE applied at combat setup");
+    assert_eq!(cc.remaining_duration, 20, "2s at 10 FPS");
+    assert_eq!(cc.total_duration, 20);
+}
+
+#[test]
 fn item_thornplate_reflects_damage_taken() {
     let gp = params();
     // Defender (P2 dummy, attack 0) holds Thornplate; the P1 attacker's

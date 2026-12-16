@@ -92,6 +92,33 @@ fn headless_bot_match_reproduces() {
 }
 
 #[test]
+fn run_to_completion_history_matches_stepwise_run_round() {
+    let gp = params();
+    let mut completion = HeadlessMatch::create_all_bots(4, gp.clone(), Some(1000), "Random");
+    let standings_completion = completion.run_to_completion(gp.max_rounds).unwrap();
+
+    let mut stepwise = HeadlessMatch::create_all_bots(4, gp.clone(), Some(1000), "Random");
+    stepwise.start();
+    let mut returned = Vec::new();
+    while stepwise.manager().borrow().phase != microautochess::types::PvPGamePhase::GAME_OVER {
+        let res = stepwise.run_round().unwrap();
+        returned.push(res.history);
+    }
+    let standings_stepwise = stepwise.manager().borrow().get_final_standings();
+    assert_eq!(standings_completion, standings_stepwise);
+    assert!(
+        completion.history.iter().any(|h| !h.carousel_picks.is_empty()),
+        "full match must cover a carousel round"
+    );
+
+    let completion_json = serde_json::to_value(&completion.history).unwrap();
+    let stored_json = serde_json::to_value(&stepwise.history).unwrap();
+    let returned_json = serde_json::to_value(&returned).unwrap();
+    assert_eq!(completion_json, stored_json, "run_to_completion stored history must match stepwise stored history");
+    assert_eq!(completion_json, returned_json, "stepwise returned history must match stored history");
+}
+
+#[test]
 fn dto_agent_plays_full_match() {
     let mut m = PvPGameManager::new(2, Some(params()), Some(7));
     m.start_game();

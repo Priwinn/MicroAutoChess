@@ -524,7 +524,7 @@ impl HeadlessMatch {
         Ok(())
     }
 
-    pub fn resolve_combat_phase(&mut self) -> Result<RoundResolveResult, String> {
+    fn resolve_combat_phase_core(&mut self) -> Result<RoundResolveResult, String> {
         self.begin_combat_phase_only()?;
         if self.manager.borrow().phase == PvPGamePhase::CAROUSEL {
             // Carousel round: no combat — draft every seat in pick order
@@ -591,14 +591,12 @@ impl HeadlessMatch {
             self.replay_carousel_picks.clear();
             let hist = RoundHistory {
                 round,
-                actions: self.current_actions.clone(),
+                actions: std::mem::take(&mut self.current_actions),
                 carousel_picks: recorded_round_picks,
                 pairings: Vec::new(),
                 results: Vec::new(),
                 combats: Vec::new(),
             };
-            self.history.push(hist.clone());
-            self.current_actions.clear();
             let game_over = self.manager.borrow().phase == PvPGamePhase::GAME_OVER;
             let standings = self.manager.borrow().get_final_standings();
             let mut outcomes: HashMap<i32, SeatRoundOutcome> = HashMap::new();
@@ -626,10 +624,16 @@ impl HeadlessMatch {
             return Ok(RoundResolveResult { round, outcomes, history: hist });
         }
         self.manager.borrow_mut().run_all_combats();
-        self.complete_combat_and_end_round()
+        self.complete_combat_and_end_round_core()
     }
 
-    pub fn complete_combat_and_end_round(&mut self) -> Result<RoundResolveResult, String> {
+    pub fn resolve_combat_phase(&mut self) -> Result<RoundResolveResult, String> {
+        let result = self.resolve_combat_phase_core()?;
+        self.history.push(result.history.clone());
+        Ok(result)
+    }
+
+    fn complete_combat_and_end_round_core(&mut self) -> Result<RoundResolveResult, String> {
         if self.manager.borrow().phase != PvPGamePhase::COMBAT {
             return Err(format!(
                 "CompleteCombatAndEndRound requires COMBAT, got {:?}",
@@ -673,18 +677,16 @@ impl HeadlessMatch {
 
         self.manager.borrow_mut().end_round();
 
-        let results_copy = self.manager.borrow().last_round_results().to_vec();
+        let results = self.manager.borrow().last_round_results().to_vec();
         let pairings_copy = self.manager.borrow().current_pairings().to_vec();
         let hist = RoundHistory {
             round,
-            actions: self.current_actions.clone(),
+            actions: std::mem::take(&mut self.current_actions),
             carousel_picks: Vec::new(),
             pairings: pairings_copy,
-            results: results_copy.clone(),
+            results,
             combats,
         };
-        self.history.push(hist.clone());
-        self.current_actions.clear();
 
         let eliminated_now: Vec<i32> = self
             .manager
@@ -699,7 +701,7 @@ impl HeadlessMatch {
         let alive_count = self.manager.borrow().alive_player_count() as i32;
         let mut outcomes: HashMap<i32, SeatRoundOutcome> = HashMap::new();
         for pid in self.manager.borrow().all_player_ids() {
-            let res = results_copy.iter().find(|r| r.player1_id == pid || r.player2_id == pid);
+            let res = hist.results.iter().find(|r| r.player1_id == pid || r.player2_id == pid);
             let (outcome, dealt, taken) = match res {
                 Some(r) => {
                     let winner_pid = match r.winner {
@@ -763,9 +765,22 @@ impl HeadlessMatch {
         Ok(RoundResolveResult { round, outcomes, history: hist })
     }
 
+    pub fn complete_combat_and_end_round(&mut self) -> Result<RoundResolveResult, String> {
+        let result = self.complete_combat_and_end_round_core()?;
+        self.history.push(result.history.clone());
+        Ok(result)
+    }
+
     pub fn run_round(&mut self) -> Result<RoundResolveResult, String> {
         self.run_preparation_to_end(None, 10000)?;
         self.resolve_combat_phase()
+    }
+
+    fn run_round_into_history(&mut self) -> Result<(), String> {
+        self.run_preparation_to_end(None, 10000)?;
+        let RoundResolveResult { history, .. } = self.resolve_combat_phase_core()?;
+        self.history.push(history);
+        Ok(())
     }
 
     pub fn run_to_completion(&mut self, max_rounds: i32) -> Result<Vec<i32>, String> {
@@ -777,7 +792,7 @@ impl HeadlessMatch {
         }
         let mut guard = 0;
         while self.manager.borrow().phase != PvPGamePhase::GAME_OVER {
-            self.run_round()?;
+            self.run_round_into_history()?;
             guard += 1;
             if guard > max_rounds {
                 return Err("Match did not terminate".into());

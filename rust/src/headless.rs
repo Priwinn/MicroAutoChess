@@ -100,6 +100,8 @@ pub struct CombatHistory {
 pub struct RoundHistory {
     pub round: i32,
     pub actions: Vec<RecordedAction>,
+    #[serde(default)]
+    pub carousel_picks: Vec<(i32, crate::manager::CarouselEntry)>,
     pub pairings: Vec<crate::bag::MatchPairing>,
     pub results: Vec<CombatResult>,
     pub combats: Vec<CombatHistory>,
@@ -142,6 +144,8 @@ pub struct HeadlessMatch {
     round_in_progress: i32,
     hp_before_round: HashMap<i32, i32>,
     elim_before_round: usize,
+    /// Carousel picks supplied by replay before resolving a CAROUSEL phase.
+    replay_carousel_picks: Vec<(i32, crate::manager::CarouselEntry)>,
 }
 
 impl HeadlessMatch {
@@ -217,7 +221,17 @@ impl HeadlessMatch {
             round_in_progress: 0,
             hp_before_round: HashMap::new(),
             elim_before_round: 0,
+            replay_carousel_picks: Vec::new(),
         }
+    }
+
+    /// Supply recorded carousel picks for replay verification. They are
+    /// consumed by the next CAROUSEL round in pick order.
+    pub fn set_replay_carousel_picks(
+        &mut self,
+        picks: Vec<(i32, crate::manager::CarouselEntry)>,
+    ) {
+        self.replay_carousel_picks = picks;
     }
 
     pub fn manager(&self) -> Rc<RefCell<PvPGameManager>> {
@@ -454,8 +468,10 @@ impl HeadlessMatch {
     pub fn resolve_combat_phase(&mut self) -> Result<RoundResolveResult, String> {
         self.begin_combat_phase_only()?;
         if self.manager.borrow().phase == PvPGamePhase::CAROUSEL {
-            // Carousel round: no combat — auto-draft every seat in pick
-            // order (best entry), then finish the round (income/XP only).
+            // Carousel round: no combat — draft every seat in pick order
+            // using recorded replay picks when present, otherwise the bot's
+            // own carousel strategy, then finish the round (income/XP only).
+            let mut recorded_round_picks: Vec<(i32, crate::manager::CarouselEntry)> = Vec::new();
             loop {
                 let (entries, order, next, _picks) = self.manager.borrow().carousel_snapshot();
                 if next >= order.len() {
@@ -464,7 +480,26 @@ impl HeadlessMatch {
                 let picker = order[next];
                 let already_picked = self.manager.borrow().carousel_picked_this_turn();
                 if !already_picked {
-                    let idx = crate::manager::best_carousel_entry(&entries);
+                    let recorded_idx = self
+                        .replay_carousel_picks
+                        .iter()
+                        .position(|(pid, _)| *pid == picker)
+                        .map(|pos| self.replay_carousel_picks.remove(pos).1)
+                        .and_then(|want| {
+                            entries.iter().position(|e| {
+                                e.unit_type == want.unit_type
+                                    && e.rarity == want.rarity
+                                    && e.item == want.item
+                            })
+                        });
+                    let idx = recorded_idx
+                        .or_else(|| {
+                            self.bots
+                                .get_mut(&picker)
+                                .and_then(|bot| bot.pick_carousel_entry(&entries))
+                        })
+                        .unwrap_or_else(|| crate::manager::best_carousel_entry(&entries));
+                    recorded_round_picks.push((picker, entries[idx].clone()));
                     self.manager
                         .borrow_mut()
                         .claim_carousel_entry(picker, idx)
@@ -494,9 +529,11 @@ impl HeadlessMatch {
                 self.notify_preparation_start();
             }
             self.current_tick = 0;
+            self.replay_carousel_picks.clear();
             let hist = RoundHistory {
                 round,
                 actions: self.current_actions.clone(),
+                carousel_picks: recorded_round_picks,
                 pairings: Vec::new(),
                 results: Vec::new(),
                 combats: Vec::new(),
@@ -582,6 +619,7 @@ impl HeadlessMatch {
         let hist = RoundHistory {
             round,
             actions: self.current_actions.clone(),
+            carousel_picks: Vec::new(),
             pairings: pairings_copy,
             results: results_copy.clone(),
             combats,

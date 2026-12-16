@@ -282,3 +282,176 @@ fn seat_specs_cover_all_players() {
     let m = HeadlessMatch::new(4, params(), Some(1), Some(seats), None);
     assert_eq!(m.seat_specs.len(), 4);
 }
+
+#[test]
+fn standard_field_eight_ai_players_cycle_baselines_and_complete() {
+    let gp = params();
+    let mut m = HeadlessMatch::create_standard_field(8, gp.clone(), Some(1234));
+    let kinds: Vec<&str> = m.seat_specs.iter().map(|s| s.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            "Random", "Focused", "OneTrick", "TwoTrick",
+            "Random", "Focused", "OneTrick", "TwoTrick",
+        ]
+    );
+    let standings = m.run_to_completion(gp.max_rounds).expect("8-player baseline match completes");
+    assert_eq!(standings.len(), 8, "all eight players ranked");
+}
+
+#[test]
+fn baseline_bot_carousel_picks_follow_their_strategies() {
+    use microautochess::agents::{
+        AIPlayerTrait, FocusedAIPlayer, OneTrickAIPlayer, RandomAIPlayer, TwoTrickAIPlayer,
+    };
+    use microautochess::items::ItemType;
+    use microautochess::manager::CarouselEntry;
+
+    let entry = |unit: &str, rarity: UnitRarity, item: &str| CarouselEntry {
+        unit_type: UnitType::new(unit),
+        rarity,
+        item: Some(ItemType::new(item)),
+    };
+    let entries = vec![
+        entry("WARRIOR", UnitRarity::COMMON, "WARRIORS_BLADE"),       // score 11
+        entry("MAGE", UnitRarity::UNCOMMON, "HUNTSMAN_BOW"),      // score 21
+        entry("TANK", UnitRarity::RARE, "LINKED_MAIL"),           // score 31
+        entry("ASSASSIN", UnitRarity::COMMON, "LIMITLESS_EDGE"),  // score 13 (combined)
+    ];
+
+    let mut focused = FocusedAIPlayer::new(
+        1,
+        vec![UnitType::new("WARRIOR"), UnitType::new("MAGE")],
+        Some(1),
+    );
+    assert_eq!(
+        focused.pick_carousel_entry(&entries),
+        Some(1),
+        "Focused prefers the highest-scoring target-type entry"
+    );
+    let mut focused_all = FocusedAIPlayer::new(1, Vec::new(), Some(1));
+    assert_eq!(
+        focused_all.pick_carousel_entry(&entries),
+        Some(2),
+        "Focused with empty target set takes the best overall entry"
+    );
+    let mut focused_fallback =
+        FocusedAIPlayer::new(1, vec![UnitType::new("ARCHER")], Some(1));
+    assert_eq!(
+        focused_fallback.pick_carousel_entry(&entries),
+        Some(2),
+        "Focused falls back to best overall when no target type is present"
+    );
+
+    let mut one = OneTrickAIPlayer::new(1, Some(UnitType::new("MAGE")), Some(1));
+    assert_eq!(one.pick_carousel_entry(&entries), Some(1));
+    let mut one_fallback = OneTrickAIPlayer::new(1, Some(UnitType::new("ARCHER")), Some(1));
+    assert_eq!(one_fallback.pick_carousel_entry(&entries), Some(2));
+
+    let mut two = TwoTrickAIPlayer::new(
+        1,
+        Some(UnitType::new("MAGE")),
+        Some(UnitType::new("ASSASSIN")),
+        Some(1),
+    );
+    assert_eq!(
+        two.pick_carousel_entry(&entries),
+        Some(1),
+        "TwoTrick picks the best-scoring matching type"
+    );
+    let mut two_fallback = TwoTrickAIPlayer::new(
+        1,
+        Some(UnitType::new("ARCHER")),
+        Some(UnitType::new("DRAKE")),
+        Some(1),
+    );
+    assert_eq!(two_fallback.pick_carousel_entry(&entries), Some(2));
+
+    let mut random_a = RandomAIPlayer::new(1, Some(42));
+    let mut random_b = RandomAIPlayer::new(1, Some(42));
+    let pick_a = random_a.pick_carousel_entry(&entries).expect("random pick");
+    let pick_b = random_b.pick_carousel_entry(&entries).expect("random pick");
+    assert!(pick_a < entries.len());
+    assert_eq!(pick_a, pick_b, "Random carousel pick is deterministic per seed");
+    assert_eq!(random_a.pick_carousel_entry(&[]), None);
+}
+
+#[test]
+fn baseline_bots_equip_inventory_items_and_combine() {
+    use microautochess::items::{Item, ItemType};
+    use microautochess::unit::Unit;
+    use microautochess::types::Team;
+
+    for kind in ["Random", "Focused", "OneTrick", "TwoTrick"] {
+        let gp = params();
+        let seats = vec![
+            SeatSpec { player_id: 1, kind: kind.into(), seed: Some(17) },
+            SeatSpec { player_id: 2, kind: "Random".into(), seed: Some(18) },
+        ];
+        let mut m = HeadlessMatch::new(2, gp.clone(), Some(7), Some(seats), None);
+        m.start();
+        let mgr = m.manager();
+        let p1 = mgr.borrow().get_player(1);
+        let unit = Unit::new(
+            UnitType::new("WARRIOR"),
+            UnitRarity::COMMON,
+            Team::TEAM_1,
+            gp.clone(),
+        );
+        unit.borrow_mut().position = Some((-1, 0));
+        p1.borrow_mut().bench.insert(0, Some(unit.clone()));
+        p1.borrow_mut().item_inventory.push(Rc::new(std::cell::RefCell::new(
+            Item::new(ItemType::new("WARRIORS_BLADE")),
+        )));
+        m.prep_tick(None);
+        assert_eq!(
+            unit.borrow().equipped_items.len(),
+            1,
+            "{kind} should equip an inventory item onto its unit"
+        );
+        assert_eq!(
+            unit.borrow().equipped_items[0].borrow().item_type,
+            ItemType::new("WARRIORS_BLADE")
+        );
+        assert!(
+            p1.borrow().item_inventory.is_empty(),
+            "{kind} should consume the equipped inventory item"
+        );
+    }
+
+    // When a compatible basic item is already equipped, bots combine first.
+    let gp = params();
+    let seats = vec![
+        SeatSpec { player_id: 1, kind: "Random".into(), seed: Some(21) },
+        SeatSpec { player_id: 2, kind: "Random".into(), seed: Some(22) },
+    ];
+    let mut m = HeadlessMatch::new(2, gp.clone(), Some(7), Some(seats), None);
+    m.start();
+    let mgr = m.manager();
+    let p1 = mgr.borrow().get_player(1);
+    let unit = Unit::new(
+        UnitType::new("WARRIOR"),
+        UnitRarity::COMMON,
+        Team::TEAM_1,
+        gp.clone(),
+    );
+    unit.borrow_mut().position = Some((-1, 0));
+    unit.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(
+        Item::new(ItemType::new("WARRIORS_BLADE")),
+    )));
+    p1.borrow_mut().bench.insert(0, Some(unit.clone()));
+    p1.borrow_mut().item_inventory.push(Rc::new(std::cell::RefCell::new(
+        Item::new(ItemType::new("WARRIORS_BLADE")),
+    )));
+    m.prep_tick(None);
+    assert_eq!(
+        unit.borrow().equipped_items.len(),
+        1,
+        "combining two components keeps one combined item slot"
+    );
+    assert_eq!(
+        unit.borrow().equipped_items[0].borrow().item_type,
+        ItemType::new("KINGSBANE")
+    );
+    assert!(p1.borrow().item_inventory.is_empty());
+}

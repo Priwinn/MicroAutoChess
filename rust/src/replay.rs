@@ -69,6 +69,8 @@ struct ReplayRoundLine {
     typ: String,
     round: i32,
     actions: Vec<RecordedAction>,
+    #[serde(default)]
+    carousel_picks: Vec<(i32, crate::manager::CarouselEntry)>,
     pairings: Vec<crate::bag::MatchPairing>,
     results: Vec<CombatResult>,
     combats: Vec<crate::headless::CombatHistory>,
@@ -169,6 +171,7 @@ pub fn write_replay(match_: &mut HeadlessMatch, path: &str) -> Result<(), String
             typ: "round".into(),
             round: h.round,
             actions: h.actions.clone(),
+            carousel_picks: h.carousel_picks.clone(),
             pairings: h.pairings.clone(),
             results: h.results.clone(),
             combats: h.combats.clone(),
@@ -229,6 +232,7 @@ pub fn load_replay(path: &str) -> Result<ReplayData, String> {
                 data.rounds.push(RoundHistory {
                     round: rl.round,
                     actions: rl.actions,
+                    carousel_picks: rl.carousel_picks,
                     pairings: rl.pairings,
                     results: rl.results,
                     combats: rl.combats,
@@ -383,6 +387,7 @@ pub fn verify_replay(path: &str) -> ReplayVerification {
         }
     };
     for recorded in &data.rounds {
+        match_.set_replay_carousel_picks(recorded.carousel_picks.clone());
         if let Err(e) = match_.replay_preparation(&recorded.actions) {
             return ReplayVerification {
                 success: false,

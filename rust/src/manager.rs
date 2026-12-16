@@ -3,6 +3,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::time::Instant;
 
+use serde::{Deserialize, Serialize};
+
 use crate::bag::{MatchPairing, PvPMatchmaker, SharedUnitBag};
 use crate::board::Board;
 use crate::combat::CombatEngine;
@@ -41,7 +43,8 @@ pub fn action_display(action: &PlayerAction) -> String {
 }
 
 /// One carousel draft entry: a champion holding an item (auto-battler x-4 round).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CarouselEntry {
     pub unit_type: UnitType,
     pub rarity: UnitRarity,

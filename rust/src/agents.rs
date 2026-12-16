@@ -3,10 +3,10 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::dto::{PlayerAction, PlayerActionDto, PlayerActionType, PlayerGameState};
-use crate::manager::PvPGameManager;
+use crate::manager::{best_carousel_entry, CarouselEntry, PvPGameManager};
 use crate::rng::DeterministicRandom;
 use crate::types::UnitType;
-use crate::Pos;
+use crate::{ItemRef, Pos, UnitRef};
 
 /// In-engine AI player interface (C# AIPlayer equivalent).
 pub trait AIPlayerTrait {
@@ -16,7 +16,115 @@ pub trait AIPlayerTrait {
     fn on_combat_start(&mut self) {}
     fn on_round_end(&mut self) {}
     fn on_game_over(&mut self, _winner_id: Option<i32>) {}
+    /// Choose a remaining carousel entry index when it is this seat's pick.
+    /// Baseline bots override this with their own preference/random strategy.
+    fn pick_carousel_entry(&mut self, entries: &[CarouselEntry]) -> Option<usize> {
+        if entries.is_empty() {
+            None
+        } else {
+            Some(best_carousel_entry(entries))
+        }
+    }
     fn get_next_action(&mut self, state: &PlayerGameState) -> Option<PlayerAction>;
+}
+
+fn best_matching_carousel_entry(
+    entries: &[CarouselEntry],
+    mut preferred: impl FnMut(UnitType) -> bool,
+) -> Option<usize> {
+    entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| preferred(entry.unit_type))
+        .max_by(|(ia, a), (ib, b)| {
+            a.score().cmp(&b.score()).then_with(|| ib.cmp(ia))
+        })
+        .map(|(idx, _)| idx)
+}
+
+/// Prefer the highest-scoring entry matching a bot's preferred unit types;
+/// fall back to the highest-scoring remaining entry when none match.
+fn preferred_carousel_entry(
+    entries: &[CarouselEntry],
+    preferred: impl FnMut(UnitType) -> bool,
+) -> Option<usize> {
+    if entries.is_empty() {
+        return None;
+    }
+    best_matching_carousel_entry(entries, preferred)
+        .or_else(|| Some(best_carousel_entry(entries)))
+}
+
+fn make_equip_action(player_id: i32, item: ItemRef, unit: UnitRef) -> PlayerAction {
+    let mut action = PlayerAction::new(player_id, PlayerActionType::EQUIP_ITEM);
+    action.equip_item = Some(item);
+    action.equip_target_unit = Some(unit);
+    action
+}
+
+/// Next automatic equipment action for a baseline bot:
+/// 1. Prefer combining an inventory component with a compatible basic item
+///    already equipped on an owned unit (anywhere it yields a combined item).
+/// 2. Otherwise equip the first inventory item onto the first owned unit with
+///    a free item slot (board units in position order, then bench units).
+/// Returns `None` when the inventory is empty or no owned unit can take an item.
+fn equip_action_from_inventory(state: &PlayerGameState) -> Option<PlayerAction> {
+    let (items, units) = {
+        let p = state.player.borrow();
+        if p.item_inventory.is_empty() {
+            return None;
+        }
+        let mut units: Vec<UnitRef> = Vec::new();
+        for unit in p.units_on_board.values().flatten() {
+            units.push(unit.clone());
+        }
+        for unit in p.bench.values().flatten() {
+            units.push(unit.clone());
+        }
+        if units.is_empty() {
+            return None;
+        }
+        (p.item_inventory.clone(), units)
+    };
+    let mut fallback: Option<(ItemRef, UnitRef)> = None;
+    for item in items {
+        let item_type = item.borrow().item_type;
+        let item_is_basic = state
+            .params
+            .item_definitions
+            .get(&item_type)
+            .map(|d| !d.is_combined)
+            .unwrap_or(false);
+        for unit in &units {
+            let equipped_types: Vec<_> = unit
+                .borrow()
+                .equipped_items
+                .iter()
+                .map(|it| it.borrow().item_type)
+                .collect();
+            let can_combine = item_is_basic
+                && equipped_types.iter().any(|existing| {
+                    state
+                        .params
+                        .item_definitions
+                        .get(existing)
+                        .map(|d| !d.is_combined)
+                        .unwrap_or(false)
+                        && state.params.get_recipe(*existing, item_type).is_some()
+                });
+            if can_combine {
+                return Some(make_equip_action(
+                    state.player_id,
+                    item.clone(),
+                    unit.clone(),
+                ));
+            }
+            if fallback.is_none() && (equipped_types.len() as i32) < state.params.max_item_slots {
+                fallback = Some((item.clone(), unit.clone()));
+            }
+        }
+    }
+    fallback.map(|(item, unit)| make_equip_action(state.player_id, item, unit))
 }
 
 fn shuffled_positions(
@@ -102,7 +210,17 @@ impl AIPlayerTrait for RandomAIPlayer {
         self.shuffled = None;
         self.pos_idx = 0;
     }
+    fn pick_carousel_entry(&mut self, entries: &[CarouselEntry]) -> Option<usize> {
+        if entries.is_empty() {
+            None
+        } else {
+            Some(self.rng.next_int(entries.len() as i32) as usize)
+        }
+    }
     fn get_next_action(&mut self, state: &PlayerGameState) -> Option<PlayerAction> {
+        if let Some(action) = equip_action_from_inventory(state) {
+            return Some(action);
+        }
         if !self.done_buying {
             if bench_full(state) {
                 self.done_buying = true;
@@ -179,7 +297,20 @@ impl AIPlayerTrait for FocusedAIPlayer {
         self.shuffled = None;
         self.pos_idx = 0;
     }
+    fn pick_carousel_entry(&mut self, entries: &[CarouselEntry]) -> Option<usize> {
+        if entries.is_empty() {
+            return None;
+        }
+        if self.target_types.is_empty() {
+            return Some(best_carousel_entry(entries));
+        }
+        let target_types = &self.target_types;
+        preferred_carousel_entry(entries, |ut| target_types.contains(&ut))
+    }
     fn get_next_action(&mut self, state: &PlayerGameState) -> Option<PlayerAction> {
+        if let Some(action) = equip_action_from_inventory(state) {
+            return Some(action);
+        }
         if !self.done_buying {
             if bench_full(state) {
                 self.done_buying = true;
@@ -296,7 +427,14 @@ impl AIPlayerTrait for OneTrickAIPlayer {
         self.shuffled = None;
         self.pos_idx = 0;
     }
+    fn pick_carousel_entry(&mut self, entries: &[CarouselEntry]) -> Option<usize> {
+        let chosen = self.chosen_type;
+        preferred_carousel_entry(entries, |ut| ut == chosen)
+    }
     fn get_next_action(&mut self, state: &PlayerGameState) -> Option<PlayerAction> {
+        if let Some(action) = equip_action_from_inventory(state) {
+            return Some(action);
+        }
         if !self.done_buying {
             if bench_full(state) {
                 self.done_buying = true;
@@ -393,7 +531,14 @@ impl AIPlayerTrait for TwoTrickAIPlayer {
         self.shuffled = None;
         self.pos_idx = 0;
     }
+    fn pick_carousel_entry(&mut self, entries: &[CarouselEntry]) -> Option<usize> {
+        let (t1, t2) = (self.type1, self.type2);
+        preferred_carousel_entry(entries, |ut| ut == t1 || ut == t2)
+    }
     fn get_next_action(&mut self, state: &PlayerGameState) -> Option<PlayerAction> {
+        if let Some(action) = equip_action_from_inventory(state) {
+            return Some(action);
+        }
         if !self.done_buying {
             if bench_full(state) {
                 self.done_buying = true;

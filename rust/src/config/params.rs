@@ -415,6 +415,10 @@ pub struct GameParams {
     pub pve_rounds: Vec<PveRoundConfig>,
     /// Gold granted per PvE component that no longer fits the item inventory.
     pub pve_overflow_gold_per_component: i32,
+    /// Starting copies of every basic component in each player's component
+    /// bag. PvE component loot pulls from this bag; each completed carousel
+    /// round adds one more copy of every basic component.
+    pub initial_component_bag_count: i32,
     /// Carousel entry cost ranges [min,max] by stage-1 index (stage 1 unused;
     /// carousel rounds are stage ≥2 position 4). Clamped to the last entry.
     pub carousel_cost_ranges: Vec<[i32; 2]>,
@@ -1041,6 +1045,12 @@ impl GameParams {
             return Err(format!(
                 "pveOverflowGoldPerComponent: must be >= 0, got {}",
                 self.pve_overflow_gold_per_component
+            ));
+        }
+        if self.initial_component_bag_count < 0 {
+            return Err(format!(
+                "initialComponentBagCount: must be >= 0, got {}",
+                self.initial_component_bag_count
             ));
         }
         if self.item_definitions.is_empty() {

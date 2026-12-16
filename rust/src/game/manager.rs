@@ -669,7 +669,8 @@ impl PvPGameManager {
             ));
         }
         // PvE loot (auto-granted, no orbs): winning a monster fight grants
-        // the tier's gold + component items (overflow converts to gold).
+        // the tier's gold + component items pulled from that player's
+        // component bag (overflow converts to gold).
         // This replaces the old winner item-drop chance logic entirely.
         if self.params.is_pve_round(self.current_round) {
             let tier = self.params.pve_tier_for_round(self.current_round);
@@ -687,13 +688,18 @@ impl PvPGameManager {
                 let mut total_gold = cfg.gold;
                 let mut granted = 0;
                 for _ in 0..cfg.components {
-                    if (pb.item_inventory.len() as i32) < self.params.max_item_inventory {
-                        let basics = self.params.basic_item_types();
-                        let it = basics[self.rng.next_int(basics.len() as i32) as usize];
+                    if (pb.item_inventory.len() as i32) >= self.params.max_item_inventory {
+                        total_gold += self.params.pve_overflow_gold_per_component;
+                        continue;
+                    }
+                    let bag_total = pb.component_bag.total();
+                    if bag_total <= 0 {
+                        continue;
+                    }
+                    let roll = self.rng.next_int(bag_total);
+                    if let Some(it) = pb.component_bag.take_at_index(roll) {
                         pb.item_inventory.push(Rc::new(RefCell::new(Item::new(it))));
                         granted += 1;
-                    } else {
-                        total_gold += self.params.pve_overflow_gold_per_component;
                     }
                 }
                 pb.gold += total_gold;
@@ -1577,8 +1583,9 @@ impl PvPGameManager {
         }
     }
 
-    /// Finish the carousel round: base+interest income and XP only (no
-    /// damage, streaks or win bonus), then advance like a normal round.
+    /// Finish the carousel round: base+interest income, XP, and one new copy
+    /// of every component in each alive player's component bag (no damage,
+    /// streaks or win bonus), then advance like a normal round.
     pub fn finish_carousel_round(&mut self) {
         if self.phase != PvPGamePhase::CAROUSEL || !self.carousel_complete() {
             return;
@@ -1589,6 +1596,7 @@ impl PvPGameManager {
             v.sort();
             v
         };
+        let basics = self.params.basic_item_types();
         for pid in &alive_sorted {
             let player = self.get_player(*pid);
             let mut pb = player.borrow_mut();
@@ -1596,12 +1604,19 @@ impl PvPGameManager {
             let income = self.params.base_gold_income + interest;
             pb.gold += income;
             pb.gain_experience(self.params.xp_per_round);
+            pb.component_bag.add_one_of_each(&basics);
             let level = pb.level;
             self.action_log.push(format!(
                 "[Round {}] Player {}: +{} gold (interest: {}), +{} XP → Level {}",
                 self.current_round, pid, income, interest, self.params.xp_per_round, level
             ));
         }
+        self.action_log.push(format!(
+            "[Round {}] Component bag refill: +1 of each of {} components for {} players",
+            self.current_round,
+            basics.len(),
+            alive_sorted.len()
+        ));
         self.advance_after_round(&alive_sorted);
         self.carousel_entries.clear();
         self.carousel_order.clear();

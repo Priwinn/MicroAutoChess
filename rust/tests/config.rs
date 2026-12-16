@@ -206,3 +206,32 @@ fn hydra_yaml_config_loads_and_overrides() {
     assert_eq!(full.interest_cap, 8);
     assert_eq!(full.pool_sizes[&UnitRarity::COMMON], 45);
 }
+
+#[test]
+fn component_bag_initial_count_configures_every_component() {
+    let gp = GameParams::default();
+    assert_eq!(gp.initial_component_bag_count, 2);
+    let basics = gp.basic_item_types();
+    assert!(!basics.is_empty());
+    let p = microautochess::player::Player::new(1, Team::TEAM_1, Rc::new(gp.clone()));
+    {
+        let pb = p.borrow();
+        assert_eq!(pb.component_bag.total(), 2 * basics.len() as i32);
+        for it in &basics {
+            assert_eq!(pb.component_bag.count(*it), 2, "{it:?}");
+        }
+    }
+
+    let custom = GameParams::load_from_yaml_str("initialComponentBagCount: 5\n").unwrap();
+    assert_eq!(custom.initial_component_bag_count, 5);
+    let p5 = microautochess::player::Player::new(1, Team::TEAM_1, Rc::new(custom));
+    let pb5 = p5.borrow();
+    for it in &basics {
+        assert_eq!(pb5.component_bag.count(*it), 5, "{it:?}");
+    }
+
+    let mut bad = gp.clone_params();
+    bad.initial_component_bag_count = -1;
+    let err = bad.validate().unwrap_err();
+    assert!(err.contains("initialComponentBagCount"), "unexpected error: {err}");
+}

@@ -55,6 +55,100 @@ fn pve_round_structure_and_loot() {
     }
 }
 
+fn weak_pve_params(components: i32) -> GameParams {
+    let mut gp = GameParams::default();
+    gp.initial_player_gold = 50;
+    gp.pve_rounds[0].monsters = vec![microautochess::params::PveMonsterSpawn {
+        unit_type: UnitType::new("ARCHER"),
+        count: 1,
+        level: 1,
+    }];
+    gp.pve_rounds[0].gold = 7;
+    gp.pve_rounds[0].components = components;
+    gp
+}
+
+#[test]
+fn pve_component_loot_pulls_from_player_bag() {
+    let gp = weak_pve_params(2);
+    let basics = gp.basic_item_types();
+    let initial_total = gp.initial_component_bag_count * basics.len() as i32;
+    let mut m = HeadlessMatch::create_all_bots(4, Rc::new(gp), Some(1000), "Random");
+    {
+        let mgr = m.manager();
+        let mgr = mgr.borrow();
+        for pid in mgr.all_player_ids() {
+            let p = mgr.get_player(pid);
+            assert_eq!(p.borrow().component_bag.total(), initial_total);
+        }
+    }
+    m.run_round().unwrap();
+    let mgr = m.manager();
+    let mgr = mgr.borrow();
+    let winners: Vec<i32> = mgr
+        .last_round_results()
+        .iter()
+        .filter(|r| r.winner == 1)
+        .map(|r| r.player1_id)
+        .collect();
+    assert!(!winners.is_empty(), "rich bots should beat one Archer");
+    for pid in winners {
+        let p = mgr.get_player(pid);
+        let pb = p.borrow();
+        assert_eq!(pb.item_inventory.len(), 2, "winner {pid} gets both configured components");
+        assert_eq!(
+            pb.component_bag.total(),
+            initial_total - 2,
+            "PvE loot must decrement winner {pid}'s bag by the granted component count"
+        );
+        for it in &basics {
+            let count = pb.component_bag.count(*it);
+            assert!((0..=2).contains(&count), "component {it:?} count {count} out of range");
+        }
+        for item in &pb.item_inventory {
+            assert!(
+                basics.contains(&item.borrow().item_type),
+                "PvE loot item {:?} must be a basic component",
+                item.borrow().item_type
+            );
+        }
+    }
+}
+
+#[test]
+fn pve_component_loot_skips_empty_bag() {
+    let gp = weak_pve_params(2);
+    let basics = gp.basic_item_types();
+    let mut m = HeadlessMatch::create_all_bots(4, Rc::new(gp), Some(1000), "Random");
+    {
+        let mgr = m.manager();
+        let mgr = mgr.borrow();
+        for pid in mgr.all_player_ids() {
+            let p = mgr.get_player(pid);
+            let mut pb = p.borrow_mut();
+            for it in &basics {
+                pb.component_bag.set_count(*it, 0);
+            }
+        }
+    }
+    m.run_round().unwrap();
+    let mgr = m.manager();
+    let mgr = mgr.borrow();
+    let winners: Vec<i32> = mgr
+        .last_round_results()
+        .iter()
+        .filter(|r| r.winner == 1)
+        .map(|r| r.player1_id)
+        .collect();
+    assert!(!winners.is_empty(), "rich bots should beat one Archer");
+    for pid in winners {
+        let p = mgr.get_player(pid);
+        let pb = p.borrow();
+        assert!(pb.item_inventory.is_empty(), "empty bag must grant no components");
+        assert_eq!(pb.component_bag.total(), 0);
+    }
+}
+
 #[test]
 fn pve_monsters_are_standalone_and_weak() {
     let gp = GameParams::default();

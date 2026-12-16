@@ -2,9 +2,73 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
+use crate::items::ItemType;
 use crate::params::GameParams;
 use crate::types::Team;
 use crate::{ItemRef, Pos, PlayerRef, UnitRef};
+
+/// Per-player pool of basic component copies. PvE component loot pulls from
+/// this bag; carousel rounds refill it with one copy of every component.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ComponentBag {
+    counts: BTreeMap<ItemType, i32>,
+}
+
+impl ComponentBag {
+    pub fn new(component_types: &[ItemType], initial_count: i32) -> Self {
+        let count = initial_count.max(0);
+        let counts = component_types.iter().map(|it| (*it, count)).collect();
+        Self { counts }
+    }
+
+    pub fn count(&self, item: ItemType) -> i32 {
+        self.counts.get(&item).copied().unwrap_or(0)
+    }
+
+    pub fn total(&self) -> i32 {
+        self.counts.values().copied().sum()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.total() <= 0
+    }
+
+    pub fn counts(&self) -> &BTreeMap<ItemType, i32> {
+        &self.counts
+    }
+
+    /// Add one copy of every component in `component_types`.
+    pub fn add_one_of_each(&mut self, component_types: &[ItemType]) {
+        for it in component_types {
+            *self.counts.entry(*it).or_insert(0) += 1;
+        }
+    }
+
+    pub fn set_count(&mut self, item: ItemType, count: i32) {
+        self.counts.insert(item, count.max(0));
+    }
+
+    /// Remove and return the component copy at `index` in deterministic bag
+    /// order. Each remaining copy occupies one slot, so callers sampling in
+    /// `0..total()` draw uniformly among copies (higher counts are likelier).
+    pub fn take_at_index(&mut self, index: i32) -> Option<ItemType> {
+        if index < 0 {
+            return None;
+        }
+        let mut remaining = index;
+        for (item, count) in self.counts.iter_mut() {
+            if *count <= 0 {
+                continue;
+            }
+            if remaining < *count {
+                *count -= 1;
+                return Some(*item);
+            }
+            remaining -= *count;
+        }
+        None
+    }
+}
 
 /// Player state. The C# legacy helpers that bypass SharedUnitBag
 /// (GenerateShop/RerollShop with a static unseeded Random) are intentionally
@@ -26,6 +90,7 @@ pub struct Player {
     pub bench: BTreeMap<i32, Option<UnitRef>>,
     pub units_on_board: BTreeMap<Pos, Option<UnitRef>>,
     pub item_inventory: Vec<ItemRef>,
+    pub component_bag: ComponentBag,
 }
 
 pub fn ptr_key_unit(u: &UnitRef) -> usize {
@@ -41,6 +106,8 @@ impl Player {
         for i in 0..params.bench_size {
             bench.insert(i, None);
         }
+        let component_bag =
+            ComponentBag::new(&params.basic_item_types(), params.initial_component_bag_count);
         let p = Player {
             player_id,
             team,
@@ -56,6 +123,7 @@ impl Player {
             bench,
             units_on_board: BTreeMap::new(),
             item_inventory: Vec::new(),
+            component_bag,
             params: params.clone(),
         };
         let max_units = p.max_units_on_board;
@@ -227,12 +295,26 @@ impl Player {
                     p.win_streak,
                     p.loss_streak,
                     p.rerolls_this_turn,
+                    p.component_bag.clone(),
                     p.params.clone(),
                 ),
             )
         };
         crate::unit::Unit::clone_set(&owned, unit_map, item_map);
-        let (pid, team, health, gold, level, xp, max_units, win_streak, loss_streak, rerolls, params) = scalars;
+        let (
+            pid,
+            team,
+            health,
+            gold,
+            level,
+            xp,
+            max_units,
+            win_streak,
+            loss_streak,
+            rerolls,
+            component_bag,
+            params,
+        ) = scalars;
         let bench_size = params.bench_size;
         let mut bench = BTreeMap::new();
         for i in 0..bench_size {
@@ -254,6 +336,7 @@ impl Player {
             bench,
             units_on_board: BTreeMap::new(),
             item_inventory: Vec::new(),
+            component_bag,
         }));
         {
             let p = player.borrow();

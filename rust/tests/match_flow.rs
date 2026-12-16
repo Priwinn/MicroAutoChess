@@ -136,9 +136,11 @@ fn manager_fork_isolation() {
     let mut m = PvPGameManager::new(2, Some(params()), Some(23));
     m.start_game();
     let gold_before = m.get_player(1).borrow().gold;
+    let bag_before = m.get_player(1).borrow().component_bag.clone();
     let fork = m.fork();
     let fork_gold_before = fork.get_player(1).borrow().gold;
     assert_eq!(fork_gold_before, gold_before);
+    assert_eq!(fork.get_player(1).borrow().component_bag, bag_before);
     // Buying on the fork (via its own queue) must not affect the original.
     let mut fork = fork;
     let shop_idx = fork
@@ -154,6 +156,67 @@ fn manager_fork_isolation() {
     });
     fork.process_pending_actions();
     assert_eq!(m.get_player(1).borrow().gold, gold_before);
+    let first_component = m.params.basic_item_types()[0];
+    fork.get_player(1)
+        .borrow_mut()
+        .component_bag
+        .set_count(first_component, 99);
+    assert_eq!(m.get_player(1).borrow().component_bag, bag_before);
+}
+
+#[test]
+fn carousel_round_refills_each_component_without_consuming_bag() {
+    use microautochess::types::PvPGamePhase;
+    let gp = params();
+    let basics = gp.basic_item_types();
+    let mut mgr = PvPGameManager::new(3, Some(gp), Some(7));
+    mgr.start_game();
+    let bag_snapshot = |mgr: &PvPGameManager| -> Vec<(i32, Vec<i32>)> {
+        mgr.all_player_ids()
+            .into_iter()
+            .map(|pid| {
+                let p = mgr.get_player(pid);
+                let pb = p.borrow();
+                (
+                    pid,
+                    basics.iter().map(|it| pb.component_bag.count(*it)).collect(),
+                )
+            })
+            .collect()
+    };
+    let before = bag_snapshot(&mgr);
+    mgr.current_round = 8; // stage 2, position 4 = carousel
+    mgr.begin_combat_phase();
+    assert_eq!(mgr.phase, PvPGamePhase::CAROUSEL);
+    assert_eq!(bag_snapshot(&mgr), before, "carousel setup must not alter component bags");
+
+    loop {
+        let (_entries, order, next, _picks) = mgr.carousel_snapshot();
+        if next >= order.len() {
+            break;
+        }
+        let picker = order[next];
+        mgr.claim_carousel_entry(picker, 0).unwrap();
+    }
+    assert_eq!(
+        bag_snapshot(&mgr),
+        before,
+        "carousel claims must not consume the component bag"
+    );
+    assert!(mgr.carousel_complete());
+    mgr.finish_carousel_round();
+    assert_eq!(mgr.phase, PvPGamePhase::PREPARATION);
+    for (pid, counts_before) in &before {
+        let p = mgr.get_player(*pid);
+        let pb = p.borrow();
+        for (idx, it) in basics.iter().enumerate() {
+            assert_eq!(
+                pb.component_bag.count(*it),
+                counts_before[idx] + 1,
+                "player {pid} component {it:?} should gain exactly one copy from carousel"
+            );
+        }
+    }
 }
 
 #[test]

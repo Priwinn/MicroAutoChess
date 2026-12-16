@@ -44,6 +44,7 @@
   "combatTimerSeconds": 60,
   "defaultBasicAttackMana": 10,
   "engineFps": 10.0,
+  "initialComponentBagCount": 2,
   "initialPlayerGold": 5,
   "initialPlayerHealth": 100,
   "initialPlayerLevel": 3,

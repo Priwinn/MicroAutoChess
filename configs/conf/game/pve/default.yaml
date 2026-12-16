@@ -58,3 +58,4 @@ pveRounds:
     gold: 10
     components: 2
 pveOverflowGoldPerComponent: 4
+initialComponentBagCount: 2

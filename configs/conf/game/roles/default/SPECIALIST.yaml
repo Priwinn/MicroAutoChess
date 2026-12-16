@@ -1,5 +1,5 @@
 name: Specialist
-description: Versatile unit that uses resources in a unique way; configure mana generation per role or per unit, with no generic mana generation by default.
+description: Configurable role; no generic mana generation unless configured per role or unit.
 manaPerAttack: 0
 manaRegenPerSecond: 0
 manaFromDamageTaken: false

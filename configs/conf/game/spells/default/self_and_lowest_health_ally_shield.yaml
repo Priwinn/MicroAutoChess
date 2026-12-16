@@ -1,5 +1,5 @@
 name: self_and_lowest_health_ally_shield
-description: Grant a shield to the caster and the lowest-Health nearby ally for 4 seconds.
+description: Grants a shield for 4 seconds to the caster and the lowest-Health damaged ally within 2 hexes, based on SP.
 spellDelaySecs: 0.1
 range: 2
 ranged: false

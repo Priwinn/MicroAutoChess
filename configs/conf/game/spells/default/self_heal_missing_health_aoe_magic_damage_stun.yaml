@@ -1,5 +1,5 @@
 name: self_heal_missing_health_aoe_magic_damage_stun
-description: self_heal the caster (up to 100% more at missing Health), then damage and knock up enemies within 3 hexes of the target.
+description: Heals the caster, increased by up to 100% based on missing Health. Deals magical damage to enemies within 3 hexes of the target and stuns them for 1.5 seconds.
 spellDelaySecs: 0.2
 range: 2
 ranged: false

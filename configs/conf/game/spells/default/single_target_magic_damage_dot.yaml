@@ -1,5 +1,5 @@
 name: Wither
-description: Applies a poison dealing {dot_damage} magical damage every {tick_interval} seconds for {dot_duration} seconds. Prioritizes unaffected targets.
+description: Deals {dot_damage} magical damage every {tick_interval} seconds for {dot_duration} seconds. Prioritizes enemies without this DoT.
 spellDelaySecs: 0.2
 range: 4
 ranged: false

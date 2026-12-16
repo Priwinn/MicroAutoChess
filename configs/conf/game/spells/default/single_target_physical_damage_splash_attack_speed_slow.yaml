@@ -1,5 +1,5 @@
 name: single_target_physical_damage_splash_attack_speed_slow
-description: Deal physical damage to the target and half to adjacent enemies, slowing all enemies hit by 20% for 4 seconds.
+description: Deals physical damage to the target based on AD and SP, and half that amount to adjacent enemies. Reduces the Attack Speed of enemies within 1 hex of the target by 20% for 4 seconds.
 spellDelaySecs: 0.2
 range: 4
 ranged: true

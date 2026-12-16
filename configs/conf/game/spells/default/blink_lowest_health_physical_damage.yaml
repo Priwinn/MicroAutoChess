@@ -1,5 +1,5 @@
 name: Shadow Step
-description: Blinks to the weakest enemy within {target_range} cells and deals {damage} physical damage. Range increases by {range_increase_per_cast} each cast.
+description: Blinks to the lowest-Health enemy within {target_range} cells, deals {damage} physical damage, and sets it as the caster's target. Target range increases by {range_increase_per_cast} each cast.
 spellDelaySecs: 0.3
 range: 1
 ranged: true

@@ -1,5 +1,5 @@
 name: Carry
-description: Attack/hybrid basic-attack damage dealer (labelled Marksman in the auto-battler wiki role table); 10 mana per attack.
+description: Basic-attack damage dealer; 10 mana per attack.
 manaPerAttack: 10
 manaRegenPerSecond: 0
 manaFromDamageTaken: false

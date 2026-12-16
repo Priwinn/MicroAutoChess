@@ -1,5 +1,5 @@
 name: self_max_health_buff_adjacent_physical_damage
-description: Grow larger to gain max Health for the rest of combat, then spin to damage adjacent enemies based on max Health and Attack Damage.
+description: Grants the caster bonus max Health for the rest of combat based on SP. Deals physical damage to adjacent enemies based on max Health and AD.
 spellDelaySecs: 0.2
 range: 1
 ranged: false

@@ -1,5 +1,5 @@
 name: Tremor
-description: Deals {damage} magical damage and stuns all enemies within {radius} hex for {stun_duration} seconds.
+description: Deals {damage} magical damage to enemies within {radius} hexes and stuns them for {stun_duration} seconds.
 spellDelaySecs: 2.0
 range: 1
 ranged: false

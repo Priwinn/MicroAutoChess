@@ -244,21 +244,21 @@ fn staged_roster_configurable_traits_and_spells_load() {
         && e.stat == Some(StatType::CRIT_RATE)
         && (e.value - 0.15).abs() < 1e-9));
 
-    let braum = &gp.spell_params["self_shield_max_health_sp_aoe_magic_damage_stun"];
-    assert_eq!(braum.effects[0].target, SpellEffectTarget::CASTER);
-    assert!((braum.effects[0].max_health_ratio.at_level(1) - 0.10).abs() < 1e-9);
-    assert!((braum.effects[0].spell_power_base.at_level(2) - 325.0).abs() < 1e-9);
-    assert!((braum.effects[1].spell_power_base.at_level(3) - 300.0).abs() < 1e-9);
+    let umbra = &gp.spell_params["self_shield_max_health_sp_aoe_magic_damage_stun"];
+    assert_eq!(umbra.effects[0].target, SpellEffectTarget::CASTER);
+    assert!((umbra.effects[0].max_health_ratio.at_level(1) - 0.10).abs() < 1e-9);
+    assert!((umbra.effects[0].spell_power_base.at_level(2) - 325.0).abs() < 1e-9);
+    assert!((umbra.effects[1].spell_power_base.at_level(3) - 300.0).abs() < 1e-9);
 
-    let varus = &gp.spell_params["single_target_physical_damage_splash_attack_speed_slow"];
-    assert_eq!(varus.effects[1].target, SpellEffectTarget::ENEMIES_IN_RANGE_OF_TARGET);
-    assert!((varus.effects[1].amount + 0.20).abs() < 1e-9);
-    assert!((varus.effects[0].attack_damage_base.at_level(4) - 1000.0).abs() < 1e-9);
-    assert!((varus.effects[0].spell_power_base.at_level(1) - 30.0).abs() < 1e-9);
+    let rock_archer = &gp.spell_params["single_target_physical_damage_splash_attack_speed_slow"];
+    assert_eq!(rock_archer.effects[1].target, SpellEffectTarget::ENEMIES_IN_RANGE_OF_TARGET);
+    assert!((rock_archer.effects[1].amount + 0.20).abs() < 1e-9);
+    assert!((rock_archer.effects[0].attack_damage_base.at_level(4) - 1000.0).abs() < 1e-9);
+    assert!((rock_archer.effects[0].spell_power_base.at_level(1) - 30.0).abs() < 1e-9);
 
-    let taric = &gp.spell_params["self_and_lowest_health_ally_shield"];
-    assert_eq!(taric.effects[1].target, SpellEffectTarget::LOWEST_HEALTH_ALLY_IN_RANGE);
-    assert!((taric.effects[1].spell_power_base.at_level(4) - 650.0).abs() < 1e-9);
+    let gem_guardian = &gp.spell_params["self_and_lowest_health_ally_shield"];
+    assert_eq!(gem_guardian.effects[1].target, SpellEffectTarget::LOWEST_HEALTH_ALLY_IN_RANGE);
+    assert!((gem_guardian.effects[1].spell_power_base.at_level(4) - 650.0).abs() < 1e-9);
 }
 
 #[test]
@@ -377,17 +377,24 @@ fn set_19_staged_unit_roster_is_config_complete_and_isolated() {
         .collect();
     assert_eq!(
         stems,
-        vec!["FRONTIER_LARIAT", "UMBRA", "FAWN_GUARD", "BEACH_CROC", "GEM_GUARDIAN", "STAR_IDOL_ARCHER"]
+        vec![
+            "BEACH_CROC",
+            "FRONTIER_LARIAT",
+            "FAWN_GUARD",
+            "GEM_GUARDIAN",
+            "STAR_IDOL_ARCHER",
+            "UMBRA"
+        ]
     );
 
     let gp = GameParams::default();
     let expected = [
-        ("FRONTIER_LARIAT", "Frontier Lariat", "self_heal_missing_health_aoe_magic_damage_stun", UnitRarity::EPIC),
-        ("UMBRA", "Umbra", "self_shield_max_health_sp_aoe_magic_damage_stun", UnitRarity::RARE),
-        ("FAWN_GUARD", "Fawn Guard", "self_heal_aoe_magic_damage_amp_debuff", UnitRarity::COMMON),
         ("BEACH_CROC", "Beach Croc", "self_max_health_buff_adjacent_physical_damage", UnitRarity::UNCOMMON),
+        ("FRONTIER_LARIAT", "Frontier Lariat", "self_heal_missing_health_aoe_magic_damage_stun", UnitRarity::EPIC),
+        ("FAWN_GUARD", "Fawn Guard", "self_heal_aoe_magic_damage_amp_debuff", UnitRarity::COMMON),
         ("GEM_GUARDIAN", "Gem Guardian", "self_and_lowest_health_ally_shield", UnitRarity::COMMON),
         ("STAR_IDOL_ARCHER", "Star Idol Archer", "single_target_physical_damage_splash_attack_speed_slow", UnitRarity::COMMON),
+        ("UMBRA", "Umbra", "self_shield_max_health_sp_aoe_magic_damage_stun", UnitRarity::RARE),
     ];
     for (stem, (key, name, spell, rarity)) in stems.iter().zip(expected) {
         let text = std::fs::read_to_string(dir.join(format!("{key}.yaml"))).unwrap();

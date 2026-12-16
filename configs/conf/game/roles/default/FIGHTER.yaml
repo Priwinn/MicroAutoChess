@@ -1,5 +1,5 @@
 name: Fighter
-description: Balanced frontline role between Carry/Caster and Tank; 10 mana per attack and 10% built-in omnivamp.
+description: Melee hybrid role; 10 mana per attack and 10% omnivamp.
 manaPerAttack: 10
 manaRegenPerSecond: 0
 manaFromDamageTaken: false

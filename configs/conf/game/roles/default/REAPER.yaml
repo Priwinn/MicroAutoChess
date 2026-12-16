@@ -1,5 +1,5 @@
 name: Reaper
-description: Mobile/explosive damage dealer (labelled Assassin in the auto-battler wiki role table); 10 mana per attack and loses equal-distance targeting ties.
+description: Mobile damage dealer; 10 mana per attack and loses equal-distance targeting ties.
 manaPerAttack: 10
 manaRegenPerSecond: 0
 manaFromDamageTaken: false

@@ -1,7 +1,7 @@
 itemType: IRONHEART_AMULET
 name: Ironheart Amulet
 symbol: IA
-description: "+250 Health, +20 Defense, +20% Crit Chance, 5% Durability (15% while above 50% Health)"
+description: "+250 Health, +20 Defense, +20% Crit Chance, 5% Damage Reduction (15% above 50% Health)"
 bonuses:
   - stat: HEALTH
     value: 250

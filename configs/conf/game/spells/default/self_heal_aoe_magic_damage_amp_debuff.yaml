@@ -1,5 +1,5 @@
 name: self_heal_aoe_magic_damage_amp_debuff
-description: self_heal the caster, then damage and weaken enemies within 1 hex of the target.
+description: Heals the caster. Deals magical damage to enemies within 1 hex of the target and reduces their Damage Amp by 10% for 5 seconds.
 spellDelaySecs: 0.2
 range: 2
 ranged: false

@@ -1,7 +1,7 @@
 itemType: THORNPLATE
 name: Thornplate
 symbol: TP
-description: "+50 Defense, takes 5% reduced damage from attacks"
+description: "+50 Defense, 5% Attack Damage Reduction"
 bonuses:
   - stat: DEFENSE
     value: 50

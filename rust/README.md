@@ -2,7 +2,9 @@
 
 Behavioral-parity port of the C# engine (`csharp/MicroAutoChess.Core`) plus
 the RL bridge host and headless/replay infrastructure. Same mechanics,
-numbers, config schema (`configs/default.json`), and host JSON-lines
+numbers, Hydra YAML config schema (`configs/conf/config.yaml` + split
+`configs/conf/game/**` groups, with `configs/default.json` kept as a
+compatibility export), and host JSON-lines
 protocol as the C# implementation; seeded traces are **not** bit-identical
 (agents use the owned `DeterministicRandom` here vs `System.Random` in C#).
 
@@ -10,9 +12,9 @@ protocol as the C# implementation; seeded traces are **not** bit-identical
 
 | Path | Contents |
 |------|----------|
-| `src/params.rs` | `GameParams` (serde, camelCase JSON identical to C# configs; defaults parsed from the embedded repo `configs/default.json`), load/validate/clone/hash |
+| `src/params.rs`, `src/yaml.rs` | `GameParams` (serde, camelCase config schema; defaults composed from the split Hydra `configs/conf/game/**` YAML fragments via the built-in YAML parser), load JSON/YAML/validate/clone/hash |
 | `src/types.rs`, `src/rng.rs` | Enums; xorshift64* `DeterministicRandom` (same algorithm as C# M2) |
-| `src/unit.rs`, `src/status.rs`, `src/spells.rs`, `src/traits.rs`, `src/items.rs` | Units/stats, damage/heal, status effects, all 10 spells, traits, items + recipes |
+| `src/unit.rs`, `src/status.rs`, `src/spells.rs`, `src/traits.rs`, `src/roles.rs`, `src/items.rs` | Units/stats, damage/heal, status effects, all 10 spells, traits, configurable combat roles, items + recipes |
 | `src/board.rs`, `src/player.rs` | Hex/Square/DiagonalSquare boards, A* pathfinding, bench/star-up/moves; player economy/XP |
 | `src/combat.rs` | Frame-stepped combat engine (+ fork) |
 | `src/bag.rs`, `src/manager.rs`, `src/agent_api.rs` | Shared shop bag, matchmaker, PvP match flow/handlers, observation/DTO/legal-action API, manager fork |
@@ -21,7 +23,7 @@ protocol as the C# implementation; seeded traces are **not** bit-identical
 | `src/replay.rs` | JSONL replay write/load/verify + frame-stepped playback (same format as C#) |
 | `src/bin/rl_host.rs` | RL bridge host: stdin/stdout JSON lines (`reset`/`step`/`close`), protocol-compatible with `rl/microautochess_env.py` |
 | `examples/sweep.rs` | Standard-field bot sweep (parity spot-checks vs `csharp/MicroAutoChess.Sweep`) |
-| `tests/parity.rs` | Behavioral tests: config, geometry, seeded bag/combat determinism, headless match reproduction, DTO submit, forks, replay round-trip/tamper/partial, PvE setup |
+| `tests/` | Domain-split integration tests: `config`, `units`, `board`, `combat`, `items`, `cause_effects`, `roles`, `roster`, `pve`, `match_flow`, `replay` (shared helpers in `tests/common/`) |
 
 ## Build & test
 
@@ -101,7 +103,7 @@ that button (C# consumes the whole click).
 cargo build --manifest-path rust\Cargo.toml
 $env:MAC_RL_HOST_BIN = "$PWD\rust\target\debug\microautochess-rl-host.exe"
 python rl\test_env.py
-python rl\train.py --timesteps 30000 --players 4 --opponents random --envs 4 --out rl\runs\rust-smoke
+python rl\train.py train.timesteps=30000 env.player_count=4 env.opponents=random train.envs=4 train.out=rl/runs/rust-smoke
 ```
 
 Without `MAC_RL_HOST_BIN`, the Python env uses the C# host DLL as before.

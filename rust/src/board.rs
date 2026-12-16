@@ -542,23 +542,71 @@ impl Board {
         }
     }
 
-    pub fn adjacent_positions(&self, pos: Pos) -> Vec<Pos> {
+    /// Fill `out` with valid adjacent positions in deterministic order and
+    /// return how many entries were written (allocation-free neighbor scan).
+    fn adjacent_positions_into(&self, pos: Pos, out: &mut [Pos; 8]) -> usize {
         let (x, y) = pos;
-        let cand: Vec<Pos> = match self.kind {
+        let mut cand = [(0, 0); 8];
+        let cand_len = match self.kind {
             BoardKind::Hex => {
                 if y % 2 == 1 {
-                    vec![(x, y - 1), (x + 1, y - 1), (x + 1, y), (x + 1, y + 1), (x, y + 1), (x - 1, y)]
+                    let list = [
+                        (x, y - 1),
+                        (x + 1, y - 1),
+                        (x + 1, y),
+                        (x + 1, y + 1),
+                        (x, y + 1),
+                        (x - 1, y),
+                    ];
+                    cand[..list.len()].copy_from_slice(&list);
+                    list.len()
                 } else {
-                    vec![(x - 1, y - 1), (x, y - 1), (x + 1, y), (x, y + 1), (x - 1, y + 1), (x - 1, y)]
+                    let list = [
+                        (x - 1, y - 1),
+                        (x, y - 1),
+                        (x + 1, y),
+                        (x, y + 1),
+                        (x - 1, y + 1),
+                        (x - 1, y),
+                    ];
+                    cand[..list.len()].copy_from_slice(&list);
+                    list.len()
                 }
             }
-            BoardKind::DiagonalSquare => vec![
-                (x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1),
-                (x + 1, y + 1), (x + 1, y - 1), (x - 1, y + 1), (x - 1, y - 1),
-            ],
-            _ => vec![(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)],
+            BoardKind::DiagonalSquare => {
+                let list = [
+                    (x + 1, y),
+                    (x - 1, y),
+                    (x, y + 1),
+                    (x, y - 1),
+                    (x + 1, y + 1),
+                    (x + 1, y - 1),
+                    (x - 1, y + 1),
+                    (x - 1, y - 1),
+                ];
+                cand[..list.len()].copy_from_slice(&list);
+                list.len()
+            }
+            _ => {
+                let list = [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)];
+                cand[..list.len()].copy_from_slice(&list);
+                list.len()
+            }
         };
-        cand.into_iter().filter(|p| self.is_valid_position(*p)).collect()
+        let mut len = 0usize;
+        for &p in &cand[..cand_len] {
+            if self.is_valid_position(p) {
+                out[len] = p;
+                len += 1;
+            }
+        }
+        len
+    }
+
+    pub fn adjacent_positions(&self, pos: Pos) -> Vec<Pos> {
+        let mut buf = [(0, 0); 8];
+        let len = self.adjacent_positions_into(pos, &mut buf);
+        buf[..len].to_vec()
     }
 
     pub fn adjacent_units(&self, pos: Pos) -> Vec<UnitRef> {
@@ -691,6 +739,50 @@ impl Board {
 
     // ── Pathfinding (A*, ported) ──
 
+    fn cell_index(&self, pos: Pos) -> Option<usize> {
+        if self.is_valid_position(pos) {
+            Some((pos.1 as usize) * (self.width as usize) + (pos.0 as usize))
+        } else {
+            None
+        }
+    }
+
+    /// BFS step distances from `start` through empty cells. The start cell is
+    /// always treated as passable (a unit occupies it); unreachable cells
+    /// remain `u32::MAX`. Distances equal unguided A* path lengths on boards
+    /// whose heuristic is admissible (Hex/Square/Base).
+    fn bfs_empty_distances(&self, start: Pos) -> Vec<u32> {
+        let w = self.width as usize;
+        let h = self.height as usize;
+        let mut dist = vec![u32::MAX; w * h];
+        let Some(start_idx) = self.cell_index(start) else {
+            return dist;
+        };
+        let mut queue: Vec<usize> = Vec::with_capacity(w * h);
+        dist[start_idx] = 0;
+        queue.push(start_idx);
+        let mut head = 0usize;
+        let mut neighbors = [(0, 0); 8];
+        while head < queue.len() {
+            let cur = queue[head];
+            head += 1;
+            let cur_pos = ((cur % w) as i32, (cur / w) as i32);
+            let next_dist = dist[cur] + 1;
+            let count = self.adjacent_positions_into(cur_pos, &mut neighbors);
+            for &np in &neighbors[..count] {
+                if !self.is_empty_cell(np) {
+                    continue;
+                }
+                let nidx = (np.1 as usize) * w + (np.0 as usize);
+                if dist[nidx] == u32::MAX {
+                    dist[nidx] = next_dist;
+                    queue.push(nidx);
+                }
+            }
+        }
+        dist
+    }
+
     fn astar(&self, start: Pos, target: Pos, guided: bool) -> Vec<Pos> {
         #[derive(PartialEq)]
         struct Entry(f64, Pos);
@@ -705,25 +797,40 @@ impl Board {
                 Some(self.cmp(other))
             }
         }
-        let mut open = BinaryHeap::new();
-        let mut came_from: HashMap<Pos, Option<Pos>> = HashMap::new();
-        let mut g_score: HashMap<Pos, f64> = HashMap::new();
+        let w = self.width as usize;
+        let Some(start_idx) = self.cell_index(start) else { return Vec::new() };
+        if self.cell_index(target).is_none() {
+            return Vec::new();
+        }
+        let n = w * self.height as usize;
+        let mut open: BinaryHeap<Entry> = BinaryHeap::new();
+        let mut came_from: Vec<i32> = vec![-1; n];
+        let mut g_score: Vec<f64> = vec![f64::INFINITY; n];
+        let mut neighbors = [(0, 0); 8];
         open.push(Entry(0.0, start));
-        came_from.insert(start, None);
-        g_score.insert(start, 0.0);
+        g_score[start_idx] = 0.0;
         while let Some(Entry(_, current)) = open.pop() {
             if current == target {
                 let mut total = vec![current];
                 let mut cur = current;
-                while let Some(Some(prev)) = came_from.get(&cur) {
-                    total.push(*prev);
-                    cur = *prev;
+                loop {
+                    let cur_idx = (cur.1 as usize) * w + (cur.0 as usize);
+                    let prev = came_from[cur_idx];
+                    if prev < 0 {
+                        break;
+                    }
+                    let prev_idx = prev as usize;
+                    let prev_pos = ((prev_idx % w) as i32, (prev_idx / w) as i32);
+                    total.push(prev_pos);
+                    cur = prev_pos;
                 }
                 total.reverse();
                 return total;
             }
-            let cur_g = *g_score.get(&current).unwrap_or(&f64::INFINITY);
-            for neighbor in self.adjacent_positions(current) {
+            let cur_idx = (current.1 as usize) * w + (current.0 as usize);
+            let cur_g = g_score[cur_idx];
+            let count = self.adjacent_positions_into(current, &mut neighbors);
+            for &neighbor in &neighbors[..count] {
                 if !self.is_empty_cell(neighbor) && neighbor != target {
                     continue;
                 }
@@ -735,13 +842,10 @@ impl Board {
                         tentative -= 0.02;
                     }
                 }
-                let better = match g_score.get(&neighbor) {
-                    None => true,
-                    Some(g) => tentative < *g,
-                };
-                if better {
-                    came_from.insert(neighbor, Some(current));
-                    g_score.insert(neighbor, tentative);
+                let n_idx = (neighbor.1 as usize) * w + (neighbor.0 as usize);
+                if tentative < g_score[n_idx] {
+                    came_from[n_idx] = cur_idx as i32;
+                    g_score[n_idx] = tentative;
                     let f = tentative + self.l1_distance(neighbor, target);
                     open.push(Entry(f, neighbor));
                 }
@@ -776,11 +880,33 @@ impl Board {
             .into_iter()
             .filter(|p| self.is_empty_cell(*p))
             .collect();
+        // DiagonalSquare's Manhattan heuristic is inadmissible with diagonal
+        // moves, so A* path lengths can differ from BFS; keep the reference
+        // per-target search there.
+        if self.kind == BoardKind::DiagonalSquare {
+            let mut min_dist = f64::INFINITY;
+            for p in targets {
+                let d = self.pathfind_distance(start, p);
+                if d < min_dist {
+                    min_dist = d;
+                }
+            }
+            return min_dist;
+        }
+        if targets.is_empty() {
+            return f64::INFINITY;
+        }
+        let w = self.width as usize;
+        let dist = self.bfs_empty_distances(start);
         let mut min_dist = f64::INFINITY;
         for p in targets {
-            let d = self.pathfind_distance(start, p);
-            if d < min_dist {
-                min_dist = d;
+            let Some(idx) = self.cell_index(p) else { continue };
+            let d = dist[idx];
+            if d != u32::MAX {
+                let d = d as f64;
+                if d < min_dist {
+                    min_dist = d;
+                }
             }
         }
         min_dist
@@ -795,7 +921,26 @@ impl Board {
         targets.sort_by_key(|p| (p.1 - start.1).abs());
         let mut shortest: Vec<Pos> = Vec::new();
         let mut min_len = usize::MAX;
+        if self.kind == BoardKind::DiagonalSquare {
+            for pos in targets {
+                let path = self.find_path_guided(start, pos);
+                if !path.is_empty() && path.len() < min_len {
+                    min_len = path.len();
+                    shortest = path;
+                }
+            }
+            return shortest;
+        }
+        let w = self.width as usize;
+        let bfs = self.bfs_empty_distances(start);
         for pos in targets {
+            let Some(idx) = self.cell_index(pos) else { continue };
+            let bd = bfs[idx];
+            // A path to `pos` has `bd + 1` vertices at minimum, so it can
+            // only strictly improve on `min_len` when `bd + 1 < min_len`.
+            if bd == u32::MAX || bd as usize + 1 >= min_len {
+                continue;
+            }
             let path = self.find_path_guided(start, pos);
             if !path.is_empty() && path.len() < min_len {
                 min_len = path.len();
@@ -879,4 +1024,181 @@ impl Board {
     // Silence unused warnings for sets kept for parity with C# helpers.
     #[allow(dead_code)]
     fn _unused(_: &HashSet<i32>) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::CellType;
+    use std::collections::{BinaryHeap, HashMap};
+
+    fn reference_astar(board: &Board, start: Pos, target: Pos, guided: bool) -> Vec<Pos> {
+        #[derive(PartialEq)]
+        struct Entry(f64, Pos);
+        impl Eq for Entry {}
+        impl Ord for Entry {
+            fn cmp(&self, other: &Self) -> Ordering {
+                other.0.partial_cmp(&self.0).unwrap_or(Ordering::Equal)
+            }
+        }
+        impl PartialOrd for Entry {
+            fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+                Some(self.cmp(other))
+            }
+        }
+        let mut open = BinaryHeap::new();
+        let mut came_from: HashMap<Pos, Option<Pos>> = HashMap::new();
+        let mut g_score: HashMap<Pos, f64> = HashMap::new();
+        open.push(Entry(0.0, start));
+        came_from.insert(start, None);
+        g_score.insert(start, 0.0);
+        while let Some(Entry(_, current)) = open.pop() {
+            if current == target {
+                let mut total = vec![current];
+                let mut cur = current;
+                while let Some(Some(prev)) = came_from.get(&cur) {
+                    total.push(*prev);
+                    cur = *prev;
+                }
+                total.reverse();
+                return total;
+            }
+            let cur_g = *g_score.get(&current).unwrap_or(&f64::INFINITY);
+            for neighbor in board.adjacent_positions(current) {
+                if !board.is_empty_cell(neighbor) && neighbor != target {
+                    continue;
+                }
+                let mut tentative = cur_g + 1.0;
+                if guided {
+                    let dl2 = (board.l2_distance(current, target)
+                        - board.l2_distance(neighbor, target))
+                    .max(0.0);
+                    tentative -= dl2 / 100.0;
+                    if (neighbor.0 - current.0).abs() > (neighbor.1 - current.1).abs() {
+                        tentative -= 0.02;
+                    }
+                }
+                let better = match g_score.get(&neighbor) {
+                    None => true,
+                    Some(g) => tentative < *g,
+                };
+                if better {
+                    came_from.insert(neighbor, Some(current));
+                    g_score.insert(neighbor, tentative);
+                    let f = tentative + board.l1_distance(neighbor, target);
+                    open.push(Entry(f, neighbor));
+                }
+            }
+        }
+        Vec::new()
+    }
+
+    fn obstacle_board(kind: BoardKind) -> Board {
+        let mut board = Board::new(kind, (7, 8));
+        for &p in &[(3, 3), (3, 4), (2, 4), (4, 2), (1, 5), (5, 5), (2, 1)] {
+            board.cells.get_mut(&p).unwrap().cell_type = CellType::UNIT;
+        }
+        board
+    }
+
+    #[test]
+    fn flat_array_astar_matches_hashmap_reference_paths() {
+        for kind in [BoardKind::Hex, BoardKind::Square, BoardKind::DiagonalSquare] {
+            let board = obstacle_board(kind);
+            let pairs = [
+                ((1, 1), (5, 6)),
+                ((0, 7), (6, 0)),
+                ((4, 1), (2, 5)),
+                ((3, 3), (6, 6)),
+                ((1, 1), (1, 1)),
+            ];
+            for (start, target) in pairs {
+                for guided in [false, true] {
+                    let got = if guided {
+                        board.find_path_guided(start, target)
+                    } else {
+                        board.find_path(start, target)
+                    };
+                    let want = reference_astar(&board, start, target, guided);
+                    assert_eq!(
+                        got, want,
+                        "kind={:?} start={:?} target={:?} guided={}",
+                        kind, start, target, guided
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn range_distance_matches_reference_astar_min() {
+        for kind in [BoardKind::Hex, BoardKind::Square, BoardKind::DiagonalSquare] {
+            let board = obstacle_board(kind);
+            let starts = [(1, 1), (0, 0), (5, 2), (3, 5), (3, 3)];
+            let targets = [(5, 6), (6, 7), (4, 3), (0, 6)];
+            for &start in &starts {
+                for &target in &targets {
+                    for &range in &[1.0_f64, 1.5, 2.5, 4.0] {
+                        let early =
+                            board.l2_distance(start, target) <= range + range * board.range_offset;
+                        let mut reference = f64::INFINITY;
+                        if early {
+                            reference = 0.0;
+                        } else {
+                            for p in board.positions_at_l2_distance(target, range) {
+                                if board.is_empty_cell(p) {
+                                    let d = board.pathfind_distance(start, p);
+                                    if d < reference {
+                                        reference = d;
+                                    }
+                                }
+                            }
+                        }
+                        let got = board.pathfind_distance_to_range(start, target, range);
+                        assert_eq!(
+                            got, reference,
+                            "kind={:?} start={:?} target={:?} range={}",
+                            kind, start, target, range
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn guided_range_path_pruning_matches_reference() {
+        for kind in [BoardKind::Hex, BoardKind::Square, BoardKind::DiagonalSquare] {
+            let board = obstacle_board(kind);
+            let starts = [(1, 1), (0, 0), (5, 2), (3, 5), (3, 3)];
+            let targets = [(5, 6), (6, 7), (4, 3), (0, 6)];
+            for &start in &starts {
+                for &target in &targets {
+                    for &range in &[1.0_f64, 1.5, 2.5, 4.0] {
+                        let mut candidates: Vec<Pos> = board
+                            .positions_in_l2_range(target, range)
+                            .into_iter()
+                            .filter(|p| board.is_empty_cell(*p) || *p == start)
+                            .collect();
+                        candidates.sort_by_key(|p| (p.1 - start.1).abs());
+                        let mut reference: Vec<Pos> = Vec::new();
+                        let mut min_len = usize::MAX;
+                        for pos in candidates {
+                            let path = board.find_path_guided(start, pos);
+                            if !path.is_empty() && path.len() < min_len {
+                                min_len = path.len();
+                                reference = path;
+                            }
+                        }
+                        let got = board.find_path_to_range_guided(start, target, range);
+                        assert_eq!(
+                            got, reference,
+                            "kind={:?} start={:?} target={:?} range={}",
+                            kind, start, target, range
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

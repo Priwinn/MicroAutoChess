@@ -7,7 +7,7 @@ use crate::params::{
     SpellTargetKind,
 };
 use crate::status::{Damage, StatusEffect};
-use crate::types::{DamageType, StatType, StatusEffectType, StatusTag};
+use crate::types::{DamageOrigin, DamageType, StatType, StatusEffectType, StatusTag};
 use crate::{BoardRef, Pos, SpellRef, UnitRef};
 
 /// Runtime spell instance. All behavior, scaling, targeting, description
@@ -537,6 +537,7 @@ impl Spell {
             dmg_type: Some(dmg_type),
             crit,
             spell_name: Some(spell_name.clone()),
+            origin: DamageOrigin::Spell,
             ..Damage::new(value, frame_number)
         };
         let selected = self.target_unit();
@@ -727,6 +728,7 @@ impl Spell {
                             frame_number,
                             heal: true,
                             spell_name: Some(spell_name.clone()),
+                            origin: DamageOrigin::Spell,
                             ..Damage::new(amount, frame_number)
                         };
                         crate::unit::Unit::heal(&t, dmg, Some(source), &spell_name);
@@ -862,6 +864,7 @@ impl Spell {
                             crit_rate,
                             crit_dmg,
                         )
+                        .with_damage_origin(DamageOrigin::Spell)
                         .with_tags(&tags);
                         crate::unit::Unit::apply_status_effect(&t, dot, frame_number);
                     }

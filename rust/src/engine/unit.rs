@@ -11,7 +11,7 @@ use crate::rng::DeterministicRandom;
 use crate::SpellRef;
 use crate::status::{Damage, StatusEffect};
 use crate::traits::TraitType;
-use crate::types::{CombatEventType, DamageType, StatType, StatusEffectType, StatusTag, Team, UnitRarity, UnitType};
+use crate::types::{CombatEventType, DamageOrigin, DamageType, StatType, StatusEffectType, StatusTag, Team, UnitRarity, UnitType};
 use crate::{LogRef, Pos, UnitRef};
 
 #[derive(Debug)]
@@ -724,6 +724,7 @@ impl Unit {
                 position,
                 description: desc,
                 match_id: None,
+                origin: DamageOrigin::Other,
             }
         };
         unit.borrow().push_log(ev);
@@ -825,6 +826,7 @@ impl Unit {
                 position: pos,
                 description: format!("{name} expired on {ut:?}"),
                 match_id: None,
+                origin: DamageOrigin::Other,
             };
             unit.borrow().push_log(ev);
         }
@@ -837,11 +839,18 @@ impl Unit {
         if target.borrow().is_invulnerable() {
             return 0.0;
         }
+        let origin = dmg.effective_origin(spell_name);
+        let crit = dmg.crit && origin != DamageOrigin::Item;
         // Snapshot source facts before borrowing target.
         let (src_id, src_type_name, src_alive, src_lifesteal, src_is_self, src_amp) = match source {
             Some(s) => {
                 let b = s.borrow();
-                (Some(b.id), format!("{:?}", b.unit_type), b.is_alive(), b.get_life_steal(), Rc::ptr_eq(s, target), b.get_damage_amp())
+                let life_steal = if origin.allows_omnivamp() {
+                    b.get_life_steal()
+                } else {
+                    0.0
+                };
+                (Some(b.id), format!("{:?}", b.unit_type), b.is_alive(), life_steal, Rc::ptr_eq(s, target), b.get_damage_amp())
             }
             None => (None, "Unknown".to_string(), false, 0.0, false, 0.0),
         };
@@ -890,7 +899,7 @@ impl Unit {
             damage: actual_damage,
             raw_damage: dmg.value,
             damage_mitigated: mitigated_amount,
-            crit_bool: dmg.crit,
+            crit_bool: crit,
             is_dot: dmg.dot,
             dmg_type: dmg.dmg_type,
             position: target_pos,
@@ -900,9 +909,10 @@ impl Unit {
                 actual_damage,
                 dmg.dmg_type.map(|d| format!("{d:?}")).unwrap_or_default(),
                 target_type_name,
-                if dmg.crit { " with a crit" } else { "" }
+                if crit { " with a crit" } else { "" }
             ),
             match_id: None,
+            origin,
         };
         target.borrow().push_log(ev);
 
@@ -937,6 +947,7 @@ impl Unit {
                 position: target_pos,
                 description: format!("{target_type_name} died."),
                 match_id: None,
+                origin,
             };
             target.borrow().push_log(ev);
         }
@@ -967,6 +978,7 @@ impl Unit {
             position: pos,
             description: format!("{ut_name} healed for {} health.", dmg.value),
             match_id: None,
+            origin: DamageOrigin::Other,
         };
         target.borrow().push_log(ev);
     }

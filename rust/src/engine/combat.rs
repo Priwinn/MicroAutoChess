@@ -11,7 +11,7 @@ use crate::rng::DeterministicRandom;
 use crate::SpellRef;
 use crate::status::{Damage, StatusEffect};
 use crate::traits::{self, TraitSummary};
-use crate::types::{CombatAction, CombatEventType, DamageType, StatType, StatusTag, Team};
+use crate::types::{CombatAction, CombatEventType, DamageOrigin, DamageType, StatType, StatusTag, Team};
 use crate::{BoardRef, LogRef, PlayerRef, Pos, UnitRef};
 
 #[derive(Clone, Debug)]
@@ -27,6 +27,7 @@ pub struct CombatEvent {
     pub crit_bool: bool,
     pub is_dot: bool,
     pub dmg_type: Option<DamageType>,
+    pub origin: DamageOrigin,
     pub position: Option<Pos>,
     pub description: String,
     pub match_id: Option<i32>,
@@ -46,6 +47,7 @@ impl CombatEvent {
             crit_bool: false,
             is_dot: false,
             dmg_type: None,
+            origin: DamageOrigin::Other,
             position: None,
             description: String::new(),
             match_id: None,
@@ -151,16 +153,6 @@ fn source_tags(
         tags.push(StatusTag::Aura);
     }
     tags
-}
-
-/// True for damage/healing caused by a cause/effect special effect (rather
-/// than a normal attack or cast). Such events do not retrigger TAKE_DAMAGE /
-/// DEAL_DAMAGE listeners, preventing reflect/burn chains from recursing.
-fn is_cause_effect_origin(spell_name: &str) -> bool {
-    spell_name.starts_with("Item:")
-        || spell_name.starts_with("Trait:")
-        || spell_name.starts_with("Unit:")
-        || spell_name.starts_with("Spell:")
 }
 
 fn cause_below_matches(cur_hp: f64, max_hp: f64, fx: &ItemSpecialEffect) -> bool {
@@ -985,6 +977,7 @@ impl CombatEngine {
                 spell_name: Some("BasicAttack".into()),
                 crit: crit_bool,
                 is_attack: true,
+                origin: DamageOrigin::BasicAttack,
                 ..Damage::new(premitigated, self.frame_number)
             };
             crate::unit::Unit::take_damage(&target, dmg.clone(), Some(&action.unit), "BasicAttack");
@@ -1493,12 +1486,13 @@ impl CombatEngine {
     }
 
     /// Fire TAKE_DAMAGE / DEATH cause effects from this frame's damage
-    /// events (covers basic attacks, spells and DoTs uniformly). Damage
-    /// dealt by cause/effect sources themselves (`Item:...`, `Trait:...`,
-    /// `Spell:...`) is skipped so reflect/burn chains cannot recurse.
+    /// events (covers basic attacks, spells and DoTs uniformly). Item-,
+    /// trait-, and unit-origin damage is skipped so cause/effect damage
+    /// cannot recurse; spell-origin damage (including spell DOTs/burns)
+    /// behaves like ordinary spell damage and triggers these listeners.
     fn process_item_damage_events(&mut self) {
         for _pass in 0..8 {
-            let fresh: Vec<(CombatEventType, Option<UnitRef>, Option<UnitRef>, f64, bool, bool)> = {
+            let fresh: Vec<(CombatEventType, Option<UnitRef>, Option<UnitRef>, f64, DamageOrigin)> = {
                 let log = self.combat_log.borrow();
                 if self.item_event_cursor >= log.len() {
                     return;
@@ -1511,11 +1505,7 @@ impl CombatEngine {
                             e.source.clone(),
                             e.target.clone(),
                             e.damage,
-                            e.spell_name
-                                .as_deref()
-                                .map(is_cause_effect_origin)
-                                .unwrap_or(false),
-                            e.spell_name.as_deref() == Some("BasicAttack"),
+                            e.origin,
                         )
                     })
                     .collect::<Vec<_>>();
@@ -1526,8 +1516,8 @@ impl CombatEngine {
                 self.item_event_cursor = log_len;
             }
             let mut died: Vec<UnitRef> = Vec::new();
-            for (kind, source, target, damage, item_origin, is_basic_attack) in &fresh {
-                if *item_origin {
+            for (kind, source, target, damage, origin) in &fresh {
+                if !origin.triggers_damage_listeners() {
                     continue;
                 }
                 match kind {
@@ -1535,7 +1525,7 @@ impl CombatEngine {
                         if let Some(t) = target {
                             let ctx = ItemEffectCtx { target: source.clone(), damage: *damage, mana_spent: 0.0 };
                             self.fire_item_effects(t, CauseKind::TAKE_DAMAGE, &ctx);
-                            if *is_basic_attack {
+                            if *origin == DamageOrigin::BasicAttack {
                                 self.fire_item_effects(t, CauseKind::STRUCK_BY_ATTACK, &ctx);
                             }
                         }
@@ -1778,6 +1768,16 @@ impl CombatEngine {
             let b = holder.borrow();
             (b.id, b.team)
         };
+        let damage_origin = DamageOrigin::from_status_tag(source_tag);
+        // Spell-origin burns inherit the caster's spell-crit state at
+        // application time; item/trait/unit burns never crit.
+        let (spell_crit_enabled, spell_crit_rate, spell_crit_dmg) =
+            if damage_origin == DamageOrigin::Spell {
+                let b = holder.borrow();
+                (b.spell_crit, b.get_crit_rate(), b.get_crit_dmg())
+            } else {
+                (false, 0.0, 1.0)
+            };
         let source_name = source_label.to_string();
         let stack_name = match &spec.stack_key {
             Some(k) => format!("{source_label}:sk:{k}"),
@@ -2019,6 +2019,7 @@ impl CombatEngine {
                             source_unit_id: Some(holder_id),
                             target_unit_id: Some(tid),
                             spell_name: Some(source_name.clone()),
+                            origin: damage_origin,
                             ..Damage::new(amount, self.frame_number)
                         };
                         crate::unit::Unit::take_damage(&target, dmg, Some(holder), &source_name);
@@ -2047,6 +2048,10 @@ impl CombatEngine {
                                     existing.set_duration(total_frames);
                                     existing.applied_frame = self.frame_number;
                                     existing.add_tags(&tags);
+                                    existing.damage_origin = damage_origin;
+                                    existing.can_crit = spell_crit_enabled;
+                                    existing.crit_rate = spell_crit_rate;
+                                    existing.crit_dmg = spell_crit_dmg;
                                     refreshed = true;
                                 }
                             }
@@ -2054,8 +2059,10 @@ impl CombatEngine {
                                 let burn_tick_interval = self.seconds_to_frames(1.0).max(1);
                                 let mut eff = StatusEffect::create_do_t(
                                     &stack_name, holder_id, holder_team, per_sec, DamageType::TRUE,
-                                    total_frames, burn_tick_interval, Some(holder), false, 0.0, 1.0,
+                                    total_frames, burn_tick_interval, Some(holder),
+                                    spell_crit_enabled, spell_crit_rate, spell_crit_dmg,
                                 )
+                                .with_damage_origin(damage_origin)
                                 .with_tags(&tags);
                                 eff.applied_frame = self.frame_number;
                                 target.borrow_mut().active_status_effects.push(eff);
@@ -2214,6 +2221,7 @@ impl CombatEngine {
                 crit_bool: ev.crit_bool,
                 is_dot: ev.is_dot,
                 dmg_type: ev.dmg_type,
+                origin: ev.origin,
                 position: ev.position,
                 description: ev.description.clone(),
                 match_id: ev.match_id,

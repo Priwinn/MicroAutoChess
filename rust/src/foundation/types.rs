@@ -134,6 +134,72 @@ pub enum DamageType {
     TRUE,
 }
 
+/// Where a damage instance came from. Used to separate ordinary unit damage
+/// (basic attacks/spells) from item, trait, and unit cause/effect procs.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DamageOrigin {
+    /// Legacy/direct damage without an explicit source classification.
+    #[default]
+    Other,
+    BasicAttack,
+    Spell,
+    Item,
+    Trait,
+    Unit,
+}
+
+impl DamageOrigin {
+    pub fn from_status_tag(tag: StatusTag) -> Self {
+        match tag {
+            StatusTag::Spell => DamageOrigin::Spell,
+            StatusTag::Item => DamageOrigin::Item,
+            StatusTag::Trait => DamageOrigin::Trait,
+            StatusTag::Unit => DamageOrigin::Unit,
+            _ => DamageOrigin::Other,
+        }
+    }
+
+    /// Infer an origin from the engine's conventional source labels.
+    pub fn from_source_name(name: &str) -> Self {
+        if name == "BasicAttack" {
+            DamageOrigin::BasicAttack
+        } else if name.starts_with("Spell:") {
+            DamageOrigin::Spell
+        } else if name.starts_with("Item:") {
+            DamageOrigin::Item
+        } else if name.starts_with("Trait:") {
+            DamageOrigin::Trait
+        } else if name.starts_with("Unit:") {
+            DamageOrigin::Unit
+        } else {
+            DamageOrigin::Other
+        }
+    }
+
+    pub fn is_spell(self) -> bool {
+        matches!(self, DamageOrigin::Spell)
+    }
+
+    /// Item procs are not empowered by the holder's omnivamp/life steal.
+    /// Basic attacks, spells (including spell DOTs/burns), and legacy direct
+    /// damage retain omnivamp behavior.
+    pub fn allows_omnivamp(self) -> bool {
+        !matches!(self, DamageOrigin::Item)
+    }
+
+    /// Cause/effect-origin damage normally does not retrigger damage
+    /// listeners (anti-recursion). Spell-origin damage is the exception:
+    /// spell DOT/burn ticks behave like ordinary spell damage and trigger
+    /// TAKE_DAMAGE / DEAL_DAMAGE (e.g. Gunblade).
+    pub fn triggers_damage_listeners(self) -> bool {
+        !matches!(
+            self,
+            DamageOrigin::Item | DamageOrigin::Trait | DamageOrigin::Unit
+        )
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum CombatAction {
     MOVE,

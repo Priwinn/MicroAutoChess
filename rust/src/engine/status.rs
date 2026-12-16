@@ -3,7 +3,7 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use crate::rng::DeterministicRandom;
-use crate::types::{DamageType, StatType, StatusEffectType, StatusTag, Team};
+use crate::types::{DamageOrigin, DamageType, StatType, StatusEffectType, StatusTag, Team};
 use crate::UnitRef;
 
 #[derive(Clone, Debug)]
@@ -20,6 +20,8 @@ pub struct Damage {
     pub match_id: Option<i32>,
     /// True for basic-attack damage (attack-only reductions like Bramble apply).
     pub is_attack: bool,
+    /// Classification of the damage source (spell/basic attack/item/etc.).
+    pub origin: DamageOrigin,
 }
 
 impl Damage {
@@ -36,7 +38,27 @@ impl Damage {
             heal: false,
             match_id: None,
             is_attack: false,
+            origin: DamageOrigin::Other,
         }
+    }
+
+    /// Resolve the explicit origin, falling back to basic-attack/source-name
+    /// inference for callers that construct `Damage` directly.
+    pub fn effective_origin(&self, spell_name: &str) -> DamageOrigin {
+        if self.origin != DamageOrigin::Other {
+            return self.origin;
+        }
+        if self.is_attack {
+            return DamageOrigin::BasicAttack;
+        }
+        let from_arg = DamageOrigin::from_source_name(spell_name);
+        if from_arg != DamageOrigin::Other {
+            return from_arg;
+        }
+        self.spell_name
+            .as_deref()
+            .map(DamageOrigin::from_source_name)
+            .unwrap_or(DamageOrigin::Other)
     }
 }
 
@@ -65,6 +87,8 @@ pub struct StatusEffect {
     pub dot_damage_type: DamageType,
     pub tick_interval: i32,
     tick_accumulator: i32,
+    /// Source classification for DoT tick Damage/events.
+    pub damage_origin: DamageOrigin,
     pub can_crit: bool,
     pub crit_rate: f64,
     pub crit_dmg: f64,
@@ -121,6 +145,7 @@ impl StatusEffect {
             dot_damage_type: DamageType::MAGICAL,
             tick_interval: 1,
             tick_accumulator: 0,
+            damage_origin: DamageOrigin::Other,
             can_crit: false,
             crit_rate: 0.0,
             crit_dmg: 1.0,
@@ -155,6 +180,11 @@ impl StatusEffect {
 
     pub fn with_tags(mut self, tags: &[StatusTag]) -> Self {
         self.add_tags(tags);
+        self
+    }
+
+    pub fn with_damage_origin(mut self, origin: DamageOrigin) -> Self {
+        self.damage_origin = origin;
         self
     }
 
@@ -228,7 +258,10 @@ impl StatusEffect {
                 if dot_active {
                     let mut tick_value = self.dot_damage_per_tick;
                     let mut is_crit = false;
-                    if self.can_crit && rng.next_double() < self.crit_rate {
+                    if self.can_crit
+                        && self.damage_origin != DamageOrigin::Item
+                        && rng.next_double() < self.crit_rate
+                    {
                         tick_value *= self.crit_dmg;
                         is_crit = true;
                     }
@@ -240,6 +273,7 @@ impl StatusEffect {
                         spell_name: Some(self.name.clone()),
                         crit: is_crit,
                         dot: true,
+                        origin: self.damage_origin,
                         ..Damage::new(tick_value, frame_number)
                     };
                     let source = self.source_unit.as_ref().and_then(|w| w.upgrade());
@@ -291,6 +325,7 @@ impl StatusEffect {
             dot_damage_type: self.dot_damage_type,
             tick_interval: self.tick_interval,
             tick_accumulator: 0,
+            damage_origin: self.damage_origin,
             can_crit: self.can_crit,
             crit_rate: self.crit_rate,
             crit_dmg: self.crit_dmg,
@@ -361,6 +396,7 @@ impl StatusEffect {
         e.source_team = source_team;
         e.dot_damage_per_tick = damage_per_tick;
         e.dot_damage_type = dmg_type;
+        e.damage_origin = DamageOrigin::from_source_name(name);
         e.set_duration(duration);
         e.tick_interval = tick_interval;
         e.source_unit = source_unit.map(|u| Rc::downgrade(u));

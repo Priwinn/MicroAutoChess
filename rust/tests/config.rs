@@ -1,0 +1,208 @@
+use std::rc::Rc;
+use microautochess::params::GameParams;
+use microautochess::types::{Team, UnitRarity, UnitType};
+
+mod common;
+use common::params;
+
+#[test]
+fn config_defaults_validate_and_roundtrip() {
+    let gp = GameParams::default();
+    gp.validate().unwrap();
+    assert_eq!(gp.board_size, (7, 8));
+    assert_eq!(gp.pool_sizes[&UnitRarity::COMMON], 30); // auto-battler pool (was 29 pre-auto-battler-defaults)
+    let loaded = GameParams::load_from_json_str(&gp.to_json()).unwrap();
+    assert_eq!(loaded.max_rounds, gp.max_rounds);
+    assert_eq!(loaded.units[&UnitType::new("WARRIOR")].base_stats.health, 1200.0);
+    let mut bad = gp.clone_params();
+    bad.rarity_probabilities[0] = vec![0.5, 0.5, 0.5, 0.0, 0.0];
+    assert!(bad.validate().is_err());
+}
+
+#[test]
+fn units_are_built_from_registry_config() {
+    use microautochess::bag::SharedUnitBag;
+    let mut gp = GameParams::default();
+    let custom = UnitType::new("CRYSTAL_DRAGON");
+    let mut entry = gp.units[&UnitType::new("WARRIOR")].clone();
+    entry.name = "Crystal Dragon".into();
+    entry.symbol = "CD".into();
+    entry.roles = vec!["TANK".into(), "FIGHTER".into()];
+    entry.shop_order = Some(100);
+    entry.rarity = Some(UnitRarity::COMMON);
+    entry.base_stats.health = 4321.0;
+    entry.base_stats.attack = 123.0;
+    gp.units.insert(custom, entry);
+    gp.validate().unwrap();
+
+    assert_eq!(gp.unit_name(&custom), "Crystal Dragon");
+    assert_eq!(gp.unit_symbol(&custom), "CD");
+    assert!(gp.unit_has_role(&custom, "TANK"));
+    assert!(gp.unit_has_role(&custom, "fighter"));
+    assert!(gp.shoppable_unit_types().contains(&custom));
+
+    // Registry additions survive config serialization/deserialization.
+    let reloaded = GameParams::load_from_json_str(&gp.to_json()).unwrap();
+    assert_eq!(reloaded.unit_name(&custom), "Crystal Dragon");
+    let gp = Rc::new(reloaded);
+
+    let u = microautochess::unit::Unit::new(custom, UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    assert_eq!(u.borrow().display_name(), "Crystal Dragon");
+    assert_eq!(u.borrow().symbol(), "CD");
+    assert_eq!(u.borrow().get_max_health(), 4321.0);
+    assert_eq!(u.borrow().get_attack(), 123.0);
+
+    let bag = SharedUnitBag::new(gp.clone(), Some(1));
+    assert!(bag.get_remaining(custom) > 0);
+    assert!(microautochess::pve_game::spawn_types(&gp).contains(&custom));
+}
+
+#[test]
+fn auto_battler_core_config_defaults() {
+    let gp = GameParams::default();
+    // auto-battler-fixed shop/economy numbers exposed in config.
+    assert_eq!(gp.reroll_cost, 2);
+    assert_eq!(gp.shop_size, 5);
+    assert_eq!(gp.bench_size, 9);
+    assert_eq!(gp.pool_sizes[&UnitRarity::UNCOMMON], 25);
+    assert_eq!(gp.rarity_probabilities.len(), 10);
+    assert_eq!(gp.rarity_probabilities[7], vec![0.15, 0.20, 0.32, 0.30, 0.03]); // L8
+    assert_eq!(gp.max_level(), 10);
+    assert_eq!(gp.xp_per_level[8], 68); // XP to go 8 -> 9
+    // Carousel rounds: stage>=2 position 4 only.
+    assert!(gp.is_carousel_round(8));
+    assert!(gp.is_carousel_round(15));
+    assert!(!gp.is_carousel_round(4));
+    assert!(!gp.is_carousel_round(11));
+    assert_eq!(gp.carousel_cost_range(2), [1, 2]);
+    assert_eq!(gp.carousel_cost_range(6), [5, 5]);
+    // Stage structure + player damage table (16.1 values).
+    assert_eq!(gp.stage_for_round(1), 1);
+    assert_eq!(gp.stage_for_round(4), 1);
+    assert_eq!(gp.stage_for_round(5), 2);
+    assert_eq!(gp.stage_for_round(11), 2);
+    assert_eq!(gp.stage_for_round(12), 3);
+    assert_eq!(gp.player_damage_base_for_stage(1), 0);
+    assert_eq!(gp.player_damage_base_for_stage(3), 6);
+    assert_eq!(gp.player_damage_base_for_stage(8), 150);
+    assert_eq!(gp.player_damage_base_for_stage(20), 150); // clamped
+    // Streak gold thresholds.
+    assert_eq!(gp.streak_bonus_for(1), 0);
+    assert_eq!(gp.streak_bonus_for(2), 1);
+    assert_eq!(gp.streak_bonus_for(5), 2);
+    assert_eq!(gp.streak_bonus_for(9), 3);
+    // Validation rejects broken auto-battler tables.
+    let mut bad = gp.clone_params();
+    bad.player_damage_by_stage.clear();
+    assert!(bad.validate().is_err());
+    let mut bad = gp.clone_params();
+    bad.streak_bonuses = vec![[5, 2], [2, 1]];
+    assert!(bad.validate().is_err());
+}
+
+#[test]
+fn star_multipliers_and_sellback_use_config() {
+    let params = params();
+    let base_hp = params.units[&UnitType::new("WARRIOR")].base_stats.health;
+    let base_atk = params.units[&UnitType::new("WARRIOR")].base_stats.attack;
+    let u = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::UNCOMMON, Team::TEAM_1, params.clone());
+    u.borrow_mut().level = 3;
+    assert_eq!(u.borrow().get_max_health(), base_hp * 3.24);
+    assert_eq!(u.borrow().get_attack(), base_atk * 2.25);
+    assert_eq!(u.borrow().get_cost(), 2 * 9); // rarity 2 x 3^(3-1)
+    assert_eq!(u.borrow().get_sell_value(), 18 - 1);
+    // Config overrides flow through: penalty 2, cost multiplier 4.
+    let mut custom = GameParams::default();
+    custom.sellback_penalty = 2;
+    custom.star_cost_multiplier = 4;
+    let u2 = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::UNCOMMON, Team::TEAM_1, Rc::new(custom));
+    u2.borrow_mut().level = 2;
+    assert_eq!(u2.borrow().get_cost(), 2 * 4);
+    assert_eq!(u2.borrow().get_sell_value(), 8 - 2);
+}
+
+#[test]
+fn config_partial_override_keeps_defaults() {
+    let gp = GameParams::load_from_json_str(r#"{"version":1,"interestCap":9}"#).unwrap();
+    assert_eq!(gp.interest_cap, 9);
+    assert_eq!(gp.bench_size, GameParams::default().bench_size);
+}
+
+#[test]
+fn engine_fps_exposes_and_converts_seconds_to_frames() {
+    use microautochess::status::StatusEffect;
+
+    let gp = GameParams::default();
+    gp.validate().unwrap();
+    assert_eq!(gp.engine_fps, 10.0);
+    assert_eq!(gp.mana_regen_tick_interval_secs, 1.0);
+    assert_eq!(gp.max_combat_seconds, 200.0);
+    assert_eq!(gp.units[&UnitType::new("WARRIOR")].base_stats.base_attack_speed, 1.0);
+    assert_eq!(gp.units[&UnitType::new("ASSASSIN")].base_stats.base_attack_speed, 1.2);
+    assert_eq!(gp.units[&UnitType::new("TANK")].base_stats.base_attack_speed, 0.8);
+    assert_eq!(gp.units[&UnitType::new("WARRIOR")].base_stats.base_move_speed, 2.5);
+    assert_eq!(gp.wait_delay_secs, 0.2);
+    assert_eq!(gp.seconds_to_frames(1.0), 10);
+    assert_eq!(gp.seconds_to_frames(0.0), 0);
+    assert_eq!(gp.seconds_to_frames(0.1), 1);
+    assert_eq!(gp.duration_seconds_to_frames(0.0), StatusEffect::PERMANENT_DURATION);
+    assert_eq!(gp.duration_seconds_to_frames(-1.0), StatusEffect::PERMANENT_DURATION);
+    assert!((gp.frames_to_seconds(15.0) - 1.5).abs() < 1e-9);
+
+    let bash = &gp.spell_params["single_target_physical_damage_stun"];
+    assert_eq!(bash.spell_delay_secs, 0.2);
+    assert_eq!(bash.effects[1].duration_secs, 1.5);
+    assert_eq!(bash.effects[1].duration_per_level_secs, 0.3);
+    let plague = &gp.spell_params["single_target_magic_damage_dot"];
+    assert_eq!(plague.effects[0].duration_secs, 10.0);
+    assert_eq!(plague.effects[0].duration_per_level_secs, 1.0);
+    assert_eq!(plague.effects[0].tick_interval_secs, 0.5);
+    let speed_buff = &gp.spell_params["self_attack_speed_buff"];
+    assert_eq!(speed_buff.effects[0].duration_secs, 0.0, "0 = permanent");
+    let bash_spell = microautochess::spells::create_spell("single_target_physical_damage_stun", Some(&gp)).unwrap();
+    assert!(
+        bash_spell.borrow().description().contains("1.5 seconds"),
+        "player-facing descriptions use seconds: {}",
+        bash_spell.borrow().description()
+    );
+    let plague_spell = microautochess::spells::create_spell("single_target_magic_damage_dot", Some(&gp)).unwrap();
+    assert!(
+        plague_spell.borrow().description().contains("every 0.5 seconds for 10 seconds"),
+        "{}",
+        plague_spell.borrow().description()
+    );
+
+    let mut gp20 = GameParams::default();
+    gp20.engine_fps = 20.0;
+    gp20.validate().unwrap();
+    assert_eq!(gp20.seconds_to_frames(0.5), 10);
+    assert_eq!(gp20.duration_seconds_to_frames(0.5), 10);
+    assert_eq!(gp20.duration_seconds_to_frames(0.0), StatusEffect::PERMANENT_DURATION);
+    assert!((gp20.frames_to_seconds(10.0) - 0.5).abs() < 1e-9);
+
+    let mut bad = GameParams::default();
+    bad.engine_fps = 0.0;
+    assert!(bad.validate().unwrap_err().contains("engineFps"));
+    let mut bad = GameParams::default();
+    bad.engine_fps = f64::NAN;
+    assert!(bad.validate().is_err());
+    let mut bad = GameParams::default();
+    bad.spell_params.get_mut("single_target_physical_damage_stun").unwrap().spell_delay_secs = -0.1;
+    assert!(bad.validate().unwrap_err().contains("spellDelaySecs"));
+    let mut bad = GameParams::default();
+    bad.units.get_mut(&UnitType::new("WARRIOR")).unwrap().base_stats.base_attack_speed = 0.0;
+    assert!(bad.validate().unwrap_err().contains("baseAttackSpeed"));
+    let mut bad = GameParams::default();
+    bad.units.get_mut(&UnitType::new("WARRIOR")).unwrap().base_stats.base_move_speed = 0.0;
+    assert!(bad.validate().unwrap_err().contains("baseMoveSpeed"));
+}
+
+#[test]
+fn hydra_yaml_config_loads_and_overrides() {
+    let gp = GameParams::load_from_yaml_str("interestCap: 9\nboardSize: [6, 7]\n").unwrap();
+    assert_eq!(gp.interest_cap, 9);
+    assert_eq!(gp.board_size, (6, 7));
+    let full = GameParams::load_from_yaml_str(include_str!("../../configs/conf/variant/pool.yaml")).unwrap();
+    assert_eq!(full.interest_cap, 8);
+    assert_eq!(full.pool_sizes[&UnitRarity::COMMON], 45);
+}

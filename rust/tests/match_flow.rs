@@ -1,0 +1,284 @@
+use std::rc::Rc;
+use microautochess::dto::{DtoActionType, PlayerActionDto, PlayerActionType};
+use microautochess::headless::{HeadlessMatch, SeatSpec};
+use microautochess::manager::PvPGameManager;
+use microautochess::types::{UnitRarity, UnitType};
+
+mod common;
+use common::params;
+
+#[test]
+fn bot_match_builds_win_or_loss_streaks() {
+    let mut m = HeadlessMatch::create_all_bots(4, params(), Some(1000), "Random");
+    let mut saw_streak = false;
+    for _ in 0..12 {
+        m.run_round().unwrap();
+        let mgr = m.manager();
+        let mgr = mgr.borrow();
+        if mgr.phase == microautochess::types::PvPGamePhase::GAME_OVER {
+            break;
+        }
+        for pid in mgr.all_player_ids() {
+            let p = mgr.get_player(pid);
+            let b = p.borrow();
+            if b.win_streak >= 2 || b.loss_streak >= 2 {
+                saw_streak = true;
+            }
+        }
+    }
+    assert!(saw_streak, "some player should reach a 2+ streak within 12 rounds");
+}
+
+#[test]
+fn hp_deltas_match_combat_results_including_ghost() {
+    // 3 bots => a ghost pairing every round. For every player, HP delta must
+    // equal minus damage_to_loser when they are the (non-ghost-source) loser,
+    // and 0 otherwise — in particular the ghost source takes no damage when
+    // its copy loses, and the fighter does when it loses to the ghost.
+    let mut m = HeadlessMatch::create_all_bots(3, params(), Some(1000), "Random");
+    let mut saw_ghost = false;
+    for _round in 0..30 {
+        let mgr = m.manager();
+        let hp_before: std::collections::HashMap<i32, i32> = mgr
+            .borrow()
+            .all_player_ids()
+            .iter()
+            .map(|id| (*id, mgr.borrow().get_player(*id).borrow().health))
+            .collect();
+        m.run_round().unwrap();
+        let mgr = m.manager();
+        let mgr = mgr.borrow();
+        let mut expected: std::collections::HashMap<i32, i32> = std::collections::HashMap::new();
+        for r in mgr.last_round_results() {
+            if r.is_ghost_match {
+                saw_ghost = true;
+            }
+            let loser = match r.winner {
+                1 => r.player2_id,
+                2 => r.player1_id,
+                _ => -1,
+            };
+            if loser > 0 && !(r.is_ghost_match && loser == r.player2_id) {
+                *expected.entry(loser).or_insert(0) += r.damage_to_loser;
+            }
+        }
+        for (pid, before) in &hp_before {
+            let after = mgr.get_player(*pid).borrow().health;
+            let want = (*before - expected.get(pid).copied().unwrap_or(0)).max(0);
+            assert_eq!(after, want, "player {pid} hp {before} -> {after}, expected {want}");
+        }
+        if mgr.phase == microautochess::types::PvPGamePhase::GAME_OVER {
+            break;
+        }
+    }
+    assert!(saw_ghost, "3-player match must produce ghost pairings");
+}
+
+#[test]
+fn headless_bot_match_reproduces() {
+    let run = || {
+        let mut m = HeadlessMatch::create_all_bots(4, params(), Some(4242), "Random");
+        let standings = m.run_to_completion(1000).unwrap();
+        let log = m.manager().borrow().action_log().join("\n");
+        (standings, log)
+    };
+    let (s1, l1) = run();
+    let (s2, l2) = run();
+    assert_eq!(s1, s2);
+    assert_eq!(l1, l2);
+    let mut sorted = s1.clone();
+    sorted.sort();
+    assert_eq!(sorted, vec![1, 2, 3, 4]);
+}
+
+#[test]
+fn dto_agent_plays_full_match() {
+    let mut m = PvPGameManager::new(2, Some(params()), Some(7));
+    m.start_game();
+    let legal = m.get_legal_actions(1);
+    assert!(legal.iter().any(|d| d.action_type == DtoActionType::LOCK_SHOP));
+    let bad = m.submit_dto_action(&PlayerActionDto::buy(1, 99));
+    assert!(!bad.success);
+    m.enqueue_action(microautochess::dto::PlayerAction::new(1, PlayerActionType::LOCK_SHOP));
+    m.process_pending_actions();
+    assert!(m.get_last_action_result(1).unwrap().success);
+}
+
+#[test]
+fn manager_fork_isolation() {
+    let mut m = PvPGameManager::new(2, Some(params()), Some(23));
+    m.start_game();
+    let gold_before = m.get_player(1).borrow().gold;
+    let fork = m.fork();
+    let fork_gold_before = fork.get_player(1).borrow().gold;
+    assert_eq!(fork_gold_before, gold_before);
+    // Buying on the fork (via its own queue) must not affect the original.
+    let mut fork = fork;
+    let shop_idx = fork
+        .get_player(1)
+        .borrow()
+        .shop_units
+        .iter()
+        .position(|u| u.is_some())
+        .unwrap() as i32;
+    fork.enqueue_action(microautochess::dto::PlayerAction {
+        shop_index: Some(shop_idx),
+        ..microautochess::dto::PlayerAction::new(1, PlayerActionType::BUY_UNIT)
+    });
+    fork.process_pending_actions();
+    assert_eq!(m.get_player(1).borrow().gold, gold_before);
+}
+
+#[test]
+fn pvp_external_seat_loop_completes_rounds() {
+    use microautochess::dto::DtoActionType;
+    use std::collections::HashMap as StdHashMap;
+    let seats = vec![
+        SeatSpec { player_id: 1, kind: "External".into(), seed: None },
+        SeatSpec { player_id: 2, kind: "Random".into(), seed: Some(5) },
+    ];
+    let mut m = HeadlessMatch::new(2, params(), Some(77), Some(seats), None);
+    m.start();
+    for _round in 0..3 {
+        // Preparation: external seat buys first legal BUY, else places first
+        // bench unit with a legal MOVE, ticking bots along each time.
+        let mut guard = 0;
+        loop {
+            let legal = m.get_legal_actions(1);
+            let occupied: std::collections::HashSet<[i32; 2]> = m
+                .get_observation(1)
+                .board_units
+                .iter()
+                .filter_map(|u| u.position)
+                .collect();
+            let act = legal
+                .iter()
+                .find(|d| d.action_type == DtoActionType::BUY_UNIT)
+                .cloned()
+                .or_else(|| {
+                    legal
+                        .iter()
+                        .find(|d| {
+                            d.action_type == DtoActionType::MOVE_UNIT
+                                && d.from.map(|f| f[0] < 0).unwrap_or(false)
+                                && d.to.map(|t| t[0] >= 0 && !occupied.contains(&t)).unwrap_or(false)
+                        })
+                        .cloned()
+                });
+            let mut ext: StdHashMap<i32, Option<microautochess::dto::PlayerActionDto>> = StdHashMap::new();
+            ext.insert(1, act.clone());
+            let r = m.prep_tick(Some(&ext));
+            guard += 1;
+            assert!(guard < 10000, "prep loop stuck");
+            if !r.any_action && r.acted_seats.is_empty() {
+                break;
+            }
+        }
+        // Combat: begin, step to completion, finalize.
+        m.begin_combat_phase_only().unwrap();
+        let mut steps = 0;
+        while m.manager().borrow_mut().step_all_combats() {
+            steps += 1;
+            assert!(steps < 100000);
+        }
+        m.complete_combat_and_end_round().unwrap();
+    }
+    assert_eq!(m.history.len(), 3);
+    assert!(m.history.iter().all(|h| !h.results.is_empty()));
+}
+
+#[test]
+fn observation_exposes_opponent_bench_inventory_traits_and_equip_legals() {
+    use microautochess::items::{Item, ItemType as ItemT};
+    let gp = params();
+    let mut mgr = PvPGameManager::new(2, Some(gp.clone()), Some(7));
+    mgr.start_game();
+
+    // P1: bench Warrior holding a Warrior's Blade (+15 attack).
+    let p1 = mgr.get_player(1);
+    let team1 = p1.borrow().team;
+    let warrior = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, team1, gp.clone());
+    warrior.borrow_mut().position = Some((-(team1 as i32), 0));
+    warrior
+        .borrow_mut()
+        .equipped_items
+        .push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("WARRIORS_BLADE")))));
+    p1.borrow_mut().bench.insert(0, Some(warrior));
+    // P1 inventory: a Linked Mail to equip.
+    p1.borrow_mut()
+        .item_inventory
+        .push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("LINKED_MAIL")))));
+
+    // P2 (opponent): bench Warrior + a Warrior's Blade in inventory.
+    let p2 = mgr.get_player(2);
+    let team2 = p2.borrow().team;
+    let opp_warrior = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, team2, gp.clone());
+    opp_warrior.borrow_mut().position = Some((-(team2 as i32), 0));
+    p2.borrow_mut().bench.insert(0, Some(opp_warrior));
+    p2.borrow_mut()
+        .item_inventory
+        .push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("WARRIORS_BLADE")))));
+
+    let obs = mgr.get_observation_for_player(1);
+    assert!(obs.carousel.is_none(), "no carousel state outside carousel phase");
+
+    // Own bench unit: traits exposed.
+    let mine = obs.bench[0].clone().expect("P1 bench warrior");
+    assert_eq!(mine.traits, vec!["Bulwark".to_string(), "Quickblade".to_string()]);
+    assert_eq!(mine.max_health, 1200.0);
+    assert_eq!(mine.items, vec!["WARRIORS_BLADE".to_string()]);
+
+    // Opponent: bench and inventory exposed.
+    let opp = obs.opponents.iter().find(|o| o.player_id == 2).expect("opponent P2");
+    let opp_bench = opp.bench[0].clone().expect("P2 bench warrior");
+    assert_eq!(opp_bench.unit_type, "WARRIOR");
+    assert_eq!(opp_bench.traits, vec!["Bulwark".to_string(), "Quickblade".to_string()]);
+    assert_eq!(opp.item_inventory, vec!["WARRIORS_BLADE".to_string()]);
+
+    // Legal actions include item usage: equip inventory[0] onto the warrior.
+    let legal = mgr.get_legal_actions(1);
+    assert!(
+        legal.iter().any(|d| d.action_type == DtoActionType::EQUIP_ITEM
+            && d.item_index == Some(0)
+            && d.from == Some([-(team1 as i32), 0])),
+        "EQUIP_ITEM must be a legal action for owned units: {legal:?}"
+    );
+}
+
+#[test]
+fn observation_exposes_carousel_state() {
+    use microautochess::manager::best_carousel_entry;
+    use microautochess::types::PvPGamePhase;
+    let mut mgr = PvPGameManager::new(3, Some(params()), Some(7));
+    mgr.start_game();
+    assert!(mgr.get_observation_for_player(1).carousel.is_none());
+    mgr.current_round = 8; // stage 2, position 4 = carousel
+    mgr.get_player(2).borrow_mut().health = 50;
+    mgr.begin_combat_phase();
+    assert_eq!(mgr.phase, PvPGamePhase::CAROUSEL);
+
+    let obs = mgr.get_observation_for_player(1);
+    let car = obs.carousel.clone().expect("carousel state during draft");
+    assert_eq!(car.entries.len(), 3, "one entry per alive player");
+    assert_eq!(car.order, vec![2, 1, 3], "lowest HP picks first");
+    assert_eq!(car.next_index, 0);
+    assert_eq!(car.current_picker, Some(2));
+    assert!(car.picks.is_empty());
+    assert!(car.entries.iter().all(|e| !e.unit_type.is_empty()));
+
+    let (entries, _, _, _) = mgr.carousel_snapshot();
+    mgr.claim_carousel_entry(2, best_carousel_entry(&entries)).unwrap();
+    let car = mgr.get_observation_for_player(3).carousel.expect("carousel persists for all observers");
+    assert_eq!(car.picks.len(), 1);
+    assert_eq!(car.picks[0].player_id, 2);
+    assert_eq!(car.current_picker, Some(1));
+}
+
+#[test]
+fn seat_specs_cover_all_players() {
+    let seats: Vec<SeatSpec> = (1..=4)
+        .map(|id| SeatSpec { player_id: id, kind: "Random".into(), seed: Some(id) })
+        .collect();
+    let m = HeadlessMatch::new(4, params(), Some(1), Some(seats), None);
+    assert_eq!(m.seat_specs.len(), 4);
+}

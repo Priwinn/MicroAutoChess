@@ -1,6 +1,7 @@
-//! Simulation-speed bench: full headless matches, 8 AI players by default
-//! (standard field cycling Random/Focused/OneTrick/TwoTrick over 8 seats),
-//! mirroring the C# MicroAutoChess.Sweep loop (same seeds, default params).
+//! Simulation-speed bench: full headless matches, 8 TwoTrick AI players by
+//! default with maximally spread unit pairs (all shoppable types used with
+//! minimal repeats), mirroring the C# MicroAutoChess.Sweep loop's seeds and
+//! default params.
 //! Usage: microautochess-bench [--seeds N] [--seed-base B] [--players P]
 
 use std::rc::Rc;
@@ -26,13 +27,13 @@ fn main() {
     let max_rounds = params.max_rounds;
 
     // One warmup match (untimed) so lazy/static init is out of the timing.
-    let mut warm = HeadlessMatch::create_standard_field(players, params.clone(), Some(seed_base - 1));
+    let mut warm = HeadlessMatch::create_spread_twotrick_field(players, params.clone(), Some(seed_base - 1));
     warm.run_to_completion(max_rounds).expect("warmup match");
 
     let start = Instant::now();
     let mut total_rounds = 0usize;
     for s in 0..seeds {
-        let mut m = HeadlessMatch::create_standard_field(players, params.clone(), Some(seed_base + s));
+        let mut m = HeadlessMatch::create_spread_twotrick_field(players, params.clone(), Some(seed_base + s));
         m.run_to_completion(max_rounds).expect("match completes");
         total_rounds += m.history.len();
     }

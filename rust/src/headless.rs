@@ -14,7 +14,7 @@ use crate::dto::{
 use crate::manager::PvPGameManager;
 use crate::params::GameParams;
 use crate::rng::DeterministicRandom;
-use crate::types::PvPGamePhase;
+use crate::types::{PvPGamePhase, UnitType};
 use crate::UnitRef;
 
 #[derive(Clone, Debug)]
@@ -47,6 +47,31 @@ pub fn create_bot(player_id: i32, kind: &str, seed: Option<i32>) -> Box<dyn AIPl
 }
 
 pub type DtoPolicy = Box<dyn FnMut(&Observation) -> Option<PlayerActionDto>>;
+
+/// Assign each TwoTrick seat two distinct shoppable unit types by cycling
+/// through the configured type list. This minimizes repeats: 8 seats × 2 picks
+/// over 9 default shoppable types uses all 9 types (seven twice, two once).
+pub fn spread_two_trick_pairs(
+    player_count: usize,
+    unit_types: &[UnitType],
+) -> Vec<(UnitType, UnitType)> {
+    if unit_types.is_empty() {
+        return (0..player_count)
+            .map(|_| (UnitType::default(), UnitType::default()))
+            .collect();
+    }
+    let n = unit_types.len();
+    (0..player_count)
+        .map(|i| {
+            let a = unit_types[(2 * i) % n];
+            let mut bi = (2 * i + 1) % n;
+            if n > 1 && unit_types[bi] == a {
+                bi = (bi + 1) % n;
+            }
+            (a, unit_types[bi])
+        })
+        .collect()
+}
 
 // ── History (feeds replay, M5) ──
 
@@ -265,6 +290,40 @@ impl HeadlessMatch {
             })
             .collect();
         Self::new(player_count, params, master_seed, Some(seats), None)
+    }
+
+    /// 8-seat (or any player count) TwoTrick field with maximally spread unit
+    /// pairs: pick types round-robin so every shoppable type appears as evenly
+    /// as possible (for 8 players × 2 picks over 9 types: 7 types twice, 2
+    /// types once) with two distinct types per player.
+    pub fn create_spread_twotrick_field(
+        player_count: i32,
+        params: Rc<GameParams>,
+        master_seed: Option<i32>,
+    ) -> Self {
+        let mut rng = DeterministicRandom::new(master_seed.unwrap_or(0));
+        let seats: Vec<SeatSpec> = (1..=player_count)
+            .map(|id| SeatSpec {
+                player_id: id,
+                kind: "TwoTrick".to_string(),
+                seed: Some(rng.next_seed()),
+            })
+            .collect();
+        let types = params.shoppable_unit_types();
+        let pairs = spread_two_trick_pairs(player_count as usize, &types);
+        let mut m = Self::new(player_count, params, master_seed, Some(seats.clone()), None);
+        for (spec, (a, b)) in seats.iter().zip(pairs) {
+            m.bots.insert(
+                spec.player_id,
+                Box::new(TwoTrickAIPlayer::new(
+                    spec.player_id,
+                    Some(a),
+                    Some(b),
+                    spec.seed,
+                )),
+            );
+        }
+        m
     }
 
     pub fn start(&mut self) {

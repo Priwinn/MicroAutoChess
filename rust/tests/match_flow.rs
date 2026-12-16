@@ -300,6 +300,44 @@ fn standard_field_eight_ai_players_cycle_baselines_and_complete() {
 }
 
 #[test]
+fn spread_twotrick_pairs_use_all_types_minimizing_repeats() {
+    use microautochess::headless::spread_two_trick_pairs;
+    use std::collections::HashMap;
+
+    let gp = params();
+    let types = gp.shoppable_unit_types();
+    assert_eq!(types.len(), 9, "default baseline has 9 shoppable unit types");
+    let pairs = spread_two_trick_pairs(8, &types);
+    assert_eq!(pairs.len(), 8);
+    let mut counts: HashMap<UnitType, usize> = HashMap::new();
+    for (a, b) in &pairs {
+        assert_ne!(a, b, "every TwoTrick seat must have two distinct unit types");
+        *counts.entry(*a).or_insert(0) += 1;
+        *counts.entry(*b).or_insert(0) += 1;
+    }
+    assert_eq!(counts.len(), types.len(), "all shoppable unit types must be used");
+    let mut usage: Vec<usize> = counts.values().copied().collect();
+    usage.sort();
+    assert_eq!(
+        usage,
+        vec![1, 1, 2, 2, 2, 2, 2, 2, 2],
+        "16 picks over 9 types must be spread 2,2,2,2,2,2,2,1,1"
+    );
+}
+
+#[test]
+fn spread_twotrick_eight_player_field_completes() {
+    let gp = params();
+    let mut m = HeadlessMatch::create_spread_twotrick_field(8, gp.clone(), Some(4321));
+    assert_eq!(m.seat_specs.len(), 8);
+    assert!(m.seat_specs.iter().all(|s| s.kind == "TwoTrick"));
+    let standings = m
+        .run_to_completion(gp.max_rounds)
+        .expect("8-player spread TwoTrick match completes");
+    assert_eq!(standings.len(), 8);
+}
+
+#[test]
 fn baseline_bot_carousel_picks_follow_their_strategies() {
     use microautochess::agents::{
         AIPlayerTrait, FocusedAIPlayer, OneTrickAIPlayer, RandomAIPlayer, TwoTrickAIPlayer,

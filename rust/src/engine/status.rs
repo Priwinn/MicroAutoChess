@@ -259,7 +259,7 @@ impl StatusEffect {
                     let mut tick_value = self.dot_damage_per_tick;
                     let mut is_crit = false;
                     if self.can_crit
-                        && self.damage_origin != DamageOrigin::Item
+                        && !matches!(self.damage_origin, DamageOrigin::Item | DamageOrigin::Burn)
                         && rng.next_double() < self.crit_rate
                     {
                         tick_value *= self.crit_dmg;

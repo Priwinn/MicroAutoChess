@@ -840,7 +840,7 @@ impl Unit {
             return 0.0;
         }
         let origin = dmg.effective_origin(spell_name);
-        let crit = dmg.crit && origin != DamageOrigin::Item;
+        let crit = dmg.crit && !matches!(origin, DamageOrigin::Item | DamageOrigin::Burn);
         // Snapshot source facts before borrowing target.
         let (src_id, src_type_name, src_alive, src_lifesteal, src_is_self, src_amp) = match source {
             Some(s) => {

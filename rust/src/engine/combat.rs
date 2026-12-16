@@ -1769,15 +1769,6 @@ impl CombatEngine {
             (b.id, b.team)
         };
         let damage_origin = DamageOrigin::from_status_tag(source_tag);
-        // Spell-origin burns inherit the caster's spell-crit state at
-        // application time; item/trait/unit burns never crit.
-        let (spell_crit_enabled, spell_crit_rate, spell_crit_dmg) =
-            if damage_origin == DamageOrigin::Spell {
-                let b = holder.borrow();
-                (b.spell_crit, b.get_crit_rate(), b.get_crit_dmg())
-            } else {
-                (false, 0.0, 1.0)
-            };
         let source_name = source_label.to_string();
         let stack_name = match &spec.stack_key {
             Some(k) => format!("{source_label}:sk:{k}"),
@@ -2048,10 +2039,10 @@ impl CombatEngine {
                                     existing.set_duration(total_frames);
                                     existing.applied_frame = self.frame_number;
                                     existing.add_tags(&tags);
-                                    existing.damage_origin = damage_origin;
-                                    existing.can_crit = spell_crit_enabled;
-                                    existing.crit_rate = spell_crit_rate;
-                                    existing.crit_dmg = spell_crit_dmg;
+                                    existing.damage_origin = DamageOrigin::Burn;
+                                    existing.can_crit = false;
+                                    existing.crit_rate = 0.0;
+                                    existing.crit_dmg = 1.0;
                                     refreshed = true;
                                 }
                             }
@@ -2059,10 +2050,9 @@ impl CombatEngine {
                                 let burn_tick_interval = self.seconds_to_frames(1.0).max(1);
                                 let mut eff = StatusEffect::create_do_t(
                                     &stack_name, holder_id, holder_team, per_sec, DamageType::TRUE,
-                                    total_frames, burn_tick_interval, Some(holder),
-                                    spell_crit_enabled, spell_crit_rate, spell_crit_dmg,
+                                    total_frames, burn_tick_interval, Some(holder), false, 0.0, 1.0,
                                 )
-                                .with_damage_origin(damage_origin)
+                                .with_damage_origin(DamageOrigin::Burn)
                                 .with_tags(&tags);
                                 eff.applied_frame = self.frame_number;
                                 target.borrow_mut().active_status_effects.push(eff);

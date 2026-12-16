@@ -281,12 +281,15 @@ fn run_spell_burn_scenario(spell_crit_enabled: bool) -> (bool, bool, f64, f64, f
             .iter()
             .find(|e| e.effect_type == StatusEffectType::DOT && e.has_tag(StatusTag::Burn))
             .expect("spell-applied burn");
-        assert_eq!(burn.damage_origin, DamageOrigin::Spell);
+        assert_eq!(burn.damage_origin, DamageOrigin::Burn);
         assert!(burn.has_tag(StatusTag::Spell), "burn tags: {:?}", burn.tags);
         assert!(burn.has_tag(StatusTag::Dot));
         burn.can_crit
     };
-    assert_eq!(burn_can_crit, spell_crit_enabled);
+    assert!(
+        !burn_can_crit,
+        "spell-applied burns behave like item burns and cannot crit"
+    );
     // Burn ticks once per second, 10 frames after application.
     advance(&mut sc.engine, 10);
 
@@ -306,35 +309,37 @@ fn run_spell_burn_scenario(spell_crit_enabled: bool) -> (bool, bool, f64, f64, f
     let crit_bool = tick.crit_bool;
     let raw = tick.raw_damage;
     let actual = tick.damage;
-    drop(log);
-
-    let expected_raw = 0.01 * enemy_before * if spell_crit_enabled { 1.4 } else { 1.0 };
+    assert_eq!(origin, DamageOrigin::Burn);
+    assert!(!crit_bool, "burn ticks never crit, even with spell crit enabled");
+    let expected_raw = 0.01 * enemy_before;
     assert!((raw - expected_raw).abs() < 1e-6, "burn raw {raw} expected {expected_raw}");
-    assert_eq!(crit_bool, spell_crit_enabled);
     let enemy_lost = enemy_before - sc.enemy.borrow().current_health;
     assert!((enemy_lost - actual).abs() < 1e-6);
     let caster_gain = sc.caster.borrow().current_health - caster_before;
-    assert!((caster_gain - actual * 0.15).abs() < 1e-6, "burn omnivamp {caster_gain}");
+    assert!(caster_gain.abs() < 1e-9, "burn must not apply omnivamp: {caster_gain}");
     let ally_gain = sc.ally.borrow().current_health - ally_before;
-    assert!((ally_gain - actual * 0.20).abs() < 1e-6, "burn Gunblade heal {ally_gain}");
+    assert!(ally_gain.abs() < 1e-9, "burn must not trigger Gunblade: {ally_gain}");
+    let heals = log
+        .iter()
+        .filter(|e| e.event_type == CombatEventType::HEALING_DONE)
+        .count();
+    assert_eq!(heals, 0, "spell-applied burn must not heal via omnivamp/Gunblade");
+    drop(log);
     (spell_crit_enabled, crit_bool, raw, caster_gain, ally_gain, origin)
 }
 
 #[test]
-fn spell_applied_burn_behaves_like_spell_damage_for_crit_omnivamp_and_gunblade() {
-    let (enabled, crit, raw, caster_gain, ally_gain, origin) = run_spell_burn_scenario(true);
-    assert!(enabled);
-    assert!(crit);
-    assert!((raw - 21.0).abs() < 1e-6, "1% of 1500 * 1.4 = 21, got {raw}");
-    assert!(caster_gain > 0.0 && ally_gain > 0.0);
-    assert_eq!(origin, DamageOrigin::Spell);
-
-    let (enabled, crit, raw, caster_gain, ally_gain, origin) = run_spell_burn_scenario(false);
-    assert!(!enabled);
-    assert!(!crit, "spell burn must not crit when spell crit is disabled");
-    assert!((raw - 15.0).abs() < 1e-6, "non-crit burn should be 15, got {raw}");
-    assert!(caster_gain > 0.0 && ally_gain > 0.0);
-    assert_eq!(origin, DamageOrigin::Spell);
+fn spell_applied_burn_behaves_like_item_burn_not_spell_damage() {
+    for spell_crit_enabled in [true, false] {
+        let (enabled, crit, raw, caster_gain, ally_gain, origin) =
+            run_spell_burn_scenario(spell_crit_enabled);
+        assert_eq!(enabled, spell_crit_enabled);
+        assert!(!crit);
+        assert!((raw - 15.0).abs() < 1e-6, "non-crit burn should be 15, got {raw}");
+        assert!(caster_gain.abs() < 1e-9);
+        assert!(ally_gain.abs() < 1e-9);
+        assert_eq!(origin, DamageOrigin::Burn);
+    }
 }
 
 #[test]
@@ -401,7 +406,7 @@ fn item_damage_does_not_crit_apply_omnivamp_or_trigger_gunblade() {
             .iter()
             .find(|e| e.effect_type == StatusEffectType::DOT && e.has_tag(StatusTag::Burn))
             .expect("item-applied burn");
-        assert_eq!(burn.damage_origin, DamageOrigin::Item);
+        assert_eq!(burn.damage_origin, DamageOrigin::Burn);
         assert!(burn.has_tag(StatusTag::Item));
         assert!(!burn.can_crit);
     }
@@ -427,7 +432,7 @@ fn item_damage_does_not_crit_apply_omnivamp_or_trigger_gunblade() {
         .iter()
         .find(|e| e.is_dot)
         .expect("item burn tick");
-    assert_eq!(burn_tick.origin, DamageOrigin::Item);
+    assert_eq!(burn_tick.origin, DamageOrigin::Burn);
     assert!((burn_tick.raw_damage - 15.0).abs() < 1e-6);
     assert!(!burn_tick.crit_bool, "item burn must not crit despite spell crit");
     let total_damage: f64 = damage_events.iter().map(|e| e.damage).sum();

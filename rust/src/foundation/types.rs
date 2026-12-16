@@ -144,6 +144,9 @@ pub enum DamageOrigin {
     Other,
     BasicAttack,
     Spell,
+    /// Burn damage from `APPLY_STATUS burn` (behaves like item burns:
+    /// no crit, omnivamp, or damage-listener triggers, even if spell-applied).
+    Burn,
     Item,
     Trait,
     Unit,
@@ -181,21 +184,20 @@ impl DamageOrigin {
         matches!(self, DamageOrigin::Spell)
     }
 
-    /// Item procs are not empowered by the holder's omnivamp/life steal.
-    /// Basic attacks, spells (including spell DOTs/burns), and legacy direct
-    /// damage retain omnivamp behavior.
+    /// Item procs and burns are not empowered by the holder's omnivamp/life
+    /// steal. Basic attacks, spells, and spell DOTs retain omnivamp behavior.
     pub fn allows_omnivamp(self) -> bool {
-        !matches!(self, DamageOrigin::Item)
+        !matches!(self, DamageOrigin::Item | DamageOrigin::Burn)
     }
 
     /// Cause/effect-origin damage normally does not retrigger damage
     /// listeners (anti-recursion). Spell-origin damage is the exception:
-    /// spell DOT/burn ticks behave like ordinary spell damage and trigger
-    /// TAKE_DAMAGE / DEAL_DAMAGE (e.g. Gunblade).
+    /// spell DOT ticks behave like ordinary spell damage and trigger
+    /// TAKE_DAMAGE / DEAL_DAMAGE (e.g. Gunblade). Burns do not.
     pub fn triggers_damage_listeners(self) -> bool {
         !matches!(
             self,
-            DamageOrigin::Item | DamageOrigin::Trait | DamageOrigin::Unit
+            DamageOrigin::Item | DamageOrigin::Burn | DamageOrigin::Trait | DamageOrigin::Unit
         )
     }
 }

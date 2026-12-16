@@ -6,18 +6,6 @@ use crate::rng::DeterministicRandom;
 use crate::types::{Team, UnitRarity, UnitType};
 use crate::UnitRef;
 
-pub const SHOPPABLE_TYPES: [UnitType; 9] = [
-    UnitType::WARRIOR,
-    UnitType::ARCHER,
-    UnitType::MAGE,
-    UnitType::TANK,
-    UnitType::ASSASSIN,
-    UnitType::LIGHTNING_MAGE,
-    UnitType::ICE_TANK,
-    UnitType::EARTH_TANK,
-    UnitType::FOREST_ARCHER,
-];
-
 #[derive(Debug)]
 pub struct SharedUnitBag {
     pool: HashMap<UnitType, i32>,
@@ -39,12 +27,13 @@ impl SharedUnitBag {
     }
 
     fn reset_pool(&mut self) {
-        for ut in SHOPPABLE_TYPES {
+        self.pool.clear();
+        for ut in self.params.shoppable_unit_types() {
             let rarity = self
                 .params
-                .unit_type_rarities
+                .units
                 .get(&ut)
-                .copied()
+                .and_then(|u| u.rarity)
                 .unwrap_or(UnitRarity::COMMON);
             let sz = self.params.pool_sizes.get(&rarity).copied().unwrap_or(0);
             self.pool.insert(ut, sz);
@@ -60,7 +49,11 @@ impl SharedUnitBag {
     }
 
     pub fn get_remaining_by_type(&self) -> BTreeMap<UnitType, i32> {
-        SHOPPABLE_TYPES.iter().map(|ut| (*ut, self.get_remaining(*ut))).collect()
+        self.params
+            .shoppable_unit_types()
+            .into_iter()
+            .map(|ut| (ut, self.get_remaining(ut)))
+            .collect()
     }
 
     pub fn generate_shop(&mut self, player_level: i32, team: Team, shop_size: i32) -> Vec<UnitRef> {
@@ -71,17 +64,18 @@ impl SharedUnitBag {
         if self.total_remaining() == 0 {
             self.reset_pool();
         }
+        let shoppable = self.params.shoppable_unit_types();
         let mut available: Vec<UnitType> = Vec::new();
         for _ in 0..500 {
             let rolled = self.roll_rarity(player_level);
-            available = SHOPPABLE_TYPES
+            available = shoppable
                 .iter()
                 .copied()
                 .filter(|ut| {
                     self.params
-                        .unit_type_rarities
+                        .units
                         .get(ut)
-                        .copied()
+                        .and_then(|u| u.rarity)
                         .unwrap_or(UnitRarity::COMMON)
                         == rolled
                         && self.get_remaining(*ut) > 0
@@ -92,7 +86,7 @@ impl SharedUnitBag {
             }
         }
         if available.is_empty() {
-            available = SHOPPABLE_TYPES
+            available = shoppable
                 .iter()
                 .copied()
                 .filter(|ut| self.get_remaining(*ut) > 0)
@@ -113,9 +107,9 @@ impl SharedUnitBag {
         *self.pool.get_mut(&chosen).unwrap() -= 1;
         let rarity = self
             .params
-            .unit_type_rarities
+            .units
             .get(&chosen)
-            .copied()
+            .and_then(|u| u.rarity)
             .unwrap_or(UnitRarity::COMMON);
         crate::unit::Unit::new(chosen, rarity, team, self.params.clone())
     }
@@ -138,7 +132,9 @@ impl SharedUnitBag {
 
     pub fn return_unit(&mut self, unit: &UnitRef) {
         let ut = unit.borrow().unit_type;
-        *self.pool.entry(ut).or_insert(0) += 1;
+        if self.pool.contains_key(&ut) {
+            *self.pool.entry(ut).or_insert(0) += 1;
+        }
     }
 
     pub fn return_units(&mut self, units: &[UnitRef]) {

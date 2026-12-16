@@ -1,4 +1,8 @@
-use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::fmt;
+use std::sync::{Mutex, OnceLock};
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Team {
@@ -19,33 +23,86 @@ impl Team {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, PartialOrd, Ord)]
-pub enum UnitType {
-    WARRIOR,
-    ARCHER,
-    MAGE,
-    TANK,
-    ASSASSIN,
-    LIGHTNING_MAGE,
-    ICE_TANK,
-    EARTH_TANK,
-    FOREST_ARCHER,
-    NONE,
+/// Config-backed unit identifier. Any string key in the `units` registry is a
+/// valid unit type; no unit names are compiled into the engine. Strings are
+/// interned to `&'static str` so `UnitType` stays cheap (`Copy`) and debug/log
+/// formatting matches the old enum (`WARRIOR`, etc.).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct UnitType(&'static str);
+
+fn intern_unit_type(name: &str) -> &'static str {
+    static INTERNED: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let mut set = INTERNED.get_or_init(|| Mutex::new(HashSet::new())).lock().unwrap();
+    if let Some(existing) = set.iter().copied().find(|s| *s == name) {
+        return existing;
+    }
+    let leaked: &'static str = Box::leak(name.to_string().into_boxed_str());
+    set.insert(leaked);
+    leaked
 }
 
 impl UnitType {
-    pub fn all_shoppable() -> [UnitType; 9] {
-        [
-            UnitType::WARRIOR,
-            UnitType::ARCHER,
-            UnitType::MAGE,
-            UnitType::TANK,
-            UnitType::ASSASSIN,
-            UnitType::LIGHTNING_MAGE,
-            UnitType::ICE_TANK,
-            UnitType::EARTH_TANK,
-            UnitType::FOREST_ARCHER,
-        ]
+    pub fn new(name: impl AsRef<str>) -> Self {
+        Self(intern_unit_type(name.as_ref()))
+    }
+
+    pub fn as_str(self) -> &'static str {
+        self.0
+    }
+}
+
+impl Default for UnitType {
+    fn default() -> Self {
+        Self("")
+    }
+}
+
+impl fmt::Display for UnitType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl fmt::Debug for UnitType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl From<&str> for UnitType {
+    fn from(value: &str) -> Self {
+        Self::new(value)
+    }
+}
+
+impl From<String> for UnitType {
+    fn from(value: String) -> Self {
+        Self::new(value)
+    }
+}
+
+impl PartialEq<str> for UnitType {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for UnitType {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+impl Serialize for UnitType {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for UnitType {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        Ok(Self::new(name))
     }
 }
 
@@ -110,6 +167,33 @@ pub enum StatusEffectType {
     STUN,
     SHIELD,
     STAT_BUFF,
+    /// Granted trigger listeners (cause/effect events); ticks down like a buff.
+    CAUSE_EFFECTS,
+}
+
+/// Shared effect tags used by spell, item, and trait buffs/debuffs.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StatusTag {
+    Buff,
+    Debuff,
+    StatBuff,
+    Shield,
+    Stun,
+    CrowdControl,
+    Dot,
+    Burn,
+    Wound,
+    Shred,
+    Sunder,
+    Untargetable,
+    Invulnerable,
+    Unstoppable,
+    Spell,
+    Item,
+    Trait,
+    Aura,
+    Trigger,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -122,6 +206,15 @@ pub enum StatType {
     HEALTH,
     MANA_REGEN,
     LIFE_STEAL,
+    CRIT_RATE,
+    CRIT_DMG,
+    DAMAGE_REDUCTION,
+    DAMAGE_AMP,
+    MANA_AMP,
+    HEAL_AMP,
+    WOUND,
+    ATTACK_DAMAGE_REDUCTION,
+    DAMAGE_AMP_VS_TANK,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -142,6 +235,7 @@ impl Default for CellType {
 pub enum PvPGamePhase {
     PREPARATION,
     COMBAT,
+    CAROUSEL,
     ROUND_END,
     GAME_OVER,
 }

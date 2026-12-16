@@ -1,53 +1,96 @@
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
-use crate::types::StatType;
+use crate::types::{DamageType, StatType, StatusTag};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum ItemType {
-    WARRIORS_BLADE,
-    LINKED_MAIL,
-    WARDING_CLOAK,
-    OGRE_BELT,
-    HUNTSMAN_BOW,
-    ARCHMAGE_ROD,
-    LIMITLESS_EDGE,
-    REBIRTH_PLATE,
-    RUNEBLADE_HARVESTER,
-    CRIMSON_LIFEBLADE,
-    BONEBREAKER_BLADE,
-    SPELL_EDGE,
-    THORNPLATE,
-    STONEWARD_AEGIS,
-    MOUNTAINHEART,
-    EVASION_CLOAK,
-    STORM_IDOL,
-    WYRMCLAW_MANTLE,
-    GALE_CHARM,
-    WARDING_BLADE,
-    DOOMSPIRE_CROWN,
-    BULWARK_VALOR,
-    RALLY_HORN,
-    BLIGHT_TOME,
-    TWIN_SHOT_BOW,
-    FURYBRAND,
-    ARCHONS_STAFF,
+/// Config-backed item identifier. Item type keys and filenames use the
+/// current auto-battler item names (uppercased underscore form, e.g. `WARRIORS_BLADE`,
+/// `KINGSBANE`, `DOOMSPIRE_CROWN`). No item names or recipes are compiled
+/// into the engine.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ItemType(&'static str);
+
+fn intern_item_type(name: &str) -> &'static str {
+    static INTERNED: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let mut set = INTERNED.get_or_init(|| Mutex::new(HashSet::new())).lock().unwrap();
+    if let Some(existing) = set.iter().copied().find(|s| *s == name) {
+        return existing;
+    }
+    let leaked: &'static str = Box::leak(name.to_string().into_boxed_str());
+    set.insert(leaked);
+    leaked
 }
 
 impl ItemType {
-    pub fn all() -> [ItemType; 27] {
-        use ItemType::*;
-        [
-            WARRIORS_BLADE, LINKED_MAIL, WARDING_CLOAK, OGRE_BELT, HUNTSMAN_BOW,
-            ARCHMAGE_ROD, LIMITLESS_EDGE, REBIRTH_PLATE, RUNEBLADE_HARVESTER,
-            CRIMSON_LIFEBLADE, BONEBREAKER_BLADE, SPELL_EDGE, THORNPLATE,
-            STONEWARD_AEGIS, MOUNTAINHEART, EVASION_CLOAK, STORM_IDOL,
-            WYRMCLAW_MANTLE, GALE_CHARM, WARDING_BLADE, DOOMSPIRE_CROWN, BULWARK_VALOR,
-            RALLY_HORN, BLIGHT_TOME, TWIN_SHOT_BOW, FURYBRAND,
-            ARCHONS_STAFF,
-        ]
+    pub fn new(name: impl AsRef<str>) -> Self {
+        Self(intern_item_type(name.as_ref()))
+    }
+
+    pub fn as_str(self) -> &'static str {
+        self.0
+    }
+
+    /// All item types from the default config, in configured order.
+    pub fn all() -> Vec<ItemType> {
+        crate::params::default_params().item_types()
+    }
+}
+
+impl Default for ItemType {
+    fn default() -> Self {
+        Self("")
+    }
+}
+
+impl fmt::Display for ItemType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl fmt::Debug for ItemType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl From<&str> for ItemType {
+    fn from(value: &str) -> Self {
+        Self::new(value)
+    }
+}
+
+impl From<String> for ItemType {
+    fn from(value: String) -> Self {
+        Self::new(value)
+    }
+}
+
+impl PartialEq<str> for ItemType {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for ItemType {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+impl Serialize for ItemType {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for ItemType {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        Ok(Self::new(name))
     }
 }
 
@@ -58,6 +101,198 @@ pub struct ItemStatBonus {
     pub value: f64,
     #[serde(default)]
     pub is_multiplicative: bool,
+}
+
+/// Stat bonus that only applies while the holder's health fraction meets
+/// a threshold (evaluated live in the unit getters, e.g. Ironheart Amulet's
+/// above-50% durability or Hand of the Justiciar's doubling).
+/// Explicit stat threshold used by conditional item bonuses and item-effect
+/// causes. The compared stat is selected in config (`stat: HEALTH`), and
+/// `pct` is a fraction of that stat's maximum (e.g. `0.5` = 50% max HP).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PercentThreshold {
+    pub stat: StatType,
+    pub pct: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConditionalItemBonus {
+    pub stat: StatType,
+    pub value: f64,
+    #[serde(default)]
+    pub is_multiplicative: bool,
+    #[serde(default)]
+    pub above: Option<PercentThreshold>,
+    #[serde(default)]
+    pub below: Option<PercentThreshold>,
+}
+
+/// When an item special effect can trigger. Configured per effect in
+/// `itemDefinitions[].specialEffects[]` (see `ItemSpecialEffect`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CauseKind {
+    #[default]
+    COMBAT_START,
+    /// Always-on passive applied once during combat setup.
+    PASSIVE,
+    /// Runs once per engine frame (for continuously recalculated effects
+    /// such as Stoneward Aegis's per-targeting-enemy bonus).
+    EVERY_FRAME,
+    /// Continuous aura: effects are applied each frame to targets within the
+    /// configured `auraRange` and removed once the target leaves / source dies.
+    AURA,
+    BASIC_ATTACK,
+    BASIC_ATTACK_HIT,
+    BASIC_ATTACK_CRIT,
+    SPELL_CAST,
+    TAKE_DAMAGE,
+    DEATH,
+    EVERY_N_SECONDS,
+    ENEMY_SPELL_CAST,
+    STRUCK_BY_ATTACK,
+    DEAL_DAMAGE,
+}
+
+/// Trigger parameters for an item special effect.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CauseSpec {
+    pub kind: CauseKind,
+    /// For BASIC_ATTACK/SPELL_CAST: fire every Nth trigger (0/1 = always).
+    pub count: i32,
+    /// For EVERY_N_SECONDS: tick interval in seconds.
+    pub interval_secs: f64,
+    /// For TAKE_DAMAGE: only fire while the selected stat is at/below this
+    /// configured threshold (typically `{stat: HEALTH, pct: 0.5}` for 50% HP).
+    pub below: Option<PercentThreshold>,
+}
+
+/// Who an effect applies to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EffectTarget {
+    #[default]
+    HOLDER,
+    TARGET,
+    NEAREST_ENEMY,
+    LOWEST_ALLY,
+    /// All enemies within `EffectSpec.aura_range` hexes of the holder.
+    ENEMIES_IN_AURA,
+    /// Nearest enemy within `EffectSpec.aura_range` hexes of the holder.
+    NEAREST_ENEMY_IN_AURA,
+}
+
+/// A single effect application (see `CombatEngine` item-effect dispatch).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct EffectSpec {
+    pub kind: EffectKind,
+    pub target: EffectTarget,
+    /// Stat for GAIN_STAT / GAIN_RANDOM_STAT.
+    pub stat: Option<StatType>,
+    /// Flat amount (damage/health/mana/shield/stat value).
+    pub value: f64,
+    /// Fraction of max HP (or current HP with `use_current_hp`, missing HP
+    /// with `use_missing_hp`) added to the amount.
+    pub value_pct: f64,
+    /// GAIN_STAT stack cap (0 = uncapped).
+    pub max_stacks: i32,
+    /// Buff/status duration in seconds (0 = permanent for buffs).
+    pub duration_secs: f64,
+    pub is_multiplicative: bool,
+    /// APPLY_STATUS kind string: "burn" (DoT) or "stun".
+    pub status: Option<String>,
+    /// DAMAGE_TARGET amount scales with the victim's current HP.
+    pub use_current_hp: bool,
+    /// HEAL_SELF amount scales with missing HP.
+    pub use_missing_hp: bool,
+    /// DAMAGE_TARGET amount = `value` × triggering damage taken.
+    pub use_damage_taken: bool,
+    /// DAMAGE_TARGET amount = `value` × mana spent by the triggering caster.
+    pub use_mana_spent: bool,
+    /// DAMAGE_TARGET damage type (defaults to MAGICAL if omitted).
+    pub damage_type: Option<DamageType>,
+    /// Radius in hexes for `ENEMIES_IN_AURA` / `NEAREST_ENEMY_IN_AURA`.
+    pub aura_range: f64,
+    /// GAIN_STAT value is a fraction of the target's current stat value
+    /// (e.g. -0.30 = 30% shred/sunder of current Defense/Resistance).
+    pub pct_of_stat: bool,
+    /// If non-empty, the resolved target must have at least one of these
+    /// roles (matched case-insensitively against unit registry roles).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<String>,
+    /// If non-empty, the resolved target must have none of these roles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude_roles: Vec<String>,
+    /// Extra effects applied once when this GAIN_STAT effect first
+    /// reaches `max_stacks` (e.g. Bulwark Valor full-stack bonus).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub full_stack_effects: Vec<EffectSpec>,
+    /// Shared stack-group key: different triggers (e.g. attacking and
+    /// taking damage) using the same key accumulate the same stacks.
+    pub stack_key: Option<String>,
+    /// SHIELD_SELF decays linearly from full to 0 over its duration.
+    pub decay: bool,
+    /// Extra unified buff/debuff tags attached to status effects from this
+    /// effect (merged with its automatic kind/source tags).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<StatusTag>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EffectKind {
+    #[default]
+    GAIN_STAT,
+    GAIN_RANDOM_STAT,
+    HEAL_SELF,
+    SHIELD_SELF,
+    DAMAGE_TARGET,
+    APPLY_STATUS,
+    CLEANSE,
+    REVIVE,
+    GAIN_MANA,
+    ENABLE_SPELL_CRIT,
+    CC_IMMUNE,
+    EQUIP_RANDOM_ITEMS,
+    GAIN_STAT_PER_ENEMY,
+    HEAL_LOWEST_ALLY_PCT_DAMAGE,
+    UNTARGETABLE,
+    INVULNERABLE,
+    GAIN_STAT_PER_TARGETING_ENEMY,
+}
+
+/// One configurable item special effect: a cause plus what happens.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ItemSpecialEffect {
+    pub cause: CauseSpec,
+    pub effects: Vec<EffectSpec>,
+    /// Default duration (seconds) for this special's effects, independent
+    /// of the effect kind and configurable per special. An effect's own
+    /// `duration_secs` overrides this when non-zero.
+    pub duration_secs: f64,
+    /// Minimum seconds between firings (0 = no cooldown).
+    pub cooldown_secs: f64,
+    /// Fire at most once per combat.
+    pub once_per_combat: bool,
+}
+
+impl ItemSpecialEffect {
+    /// Resolve an effect with this special's default duration applied
+    /// when the effect does not specify its own.
+    pub fn resolve_effect(&self, spec: &EffectSpec) -> EffectSpec {
+        let mut out = spec.clone();
+        if out.duration_secs <= 0.0 && self.duration_secs > 0.0 {
+            out.duration_secs = self.duration_secs;
+        }
+        for sub in &mut out.full_stack_effects {
+            if sub.duration_secs <= 0.0 && out.duration_secs > 0.0 {
+                sub.duration_secs = out.duration_secs;
+            }
+        }
+        out
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -72,8 +307,23 @@ pub struct ItemDefinition {
     pub description: String,
     #[serde(default)]
     pub bonuses: Vec<ItemStatBonus>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditional_bonuses: Vec<ConditionalItemBonus>,
     #[serde(default)]
     pub is_combined: bool,
+    /// Recipe pair of component item types (config-defined; empty for
+    /// component items).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recipe: Vec<ItemType>,
+    /// Deterministic ordering hint for shop/carousel/basic lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<i32>,
+    /// Icon glyph kind for component items (`SWORD`, `BOW`, `VEST`, ...).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub glyph: String,
+    /// Configurable special effects (cause/effect), may be empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub special_effects: Vec<ItemSpecialEffect>,
 }
 
 fn default_symbol() -> String {
@@ -115,46 +365,485 @@ impl Item {
                 symbol: "?".into(),
                 description: String::new(),
                 bonuses: vec![],
+                conditional_bonuses: vec![],
                 is_combined: false,
+                recipe: vec![],
+                order: None,
+                glyph: String::new(),
+                special_effects: vec![],
             })
     }
 }
 
-pub fn basic_item_types() -> [ItemType; 6] {
-    use ItemType::*;
-    [WARRIORS_BLADE, LINKED_MAIL, WARDING_CLOAK, OGRE_BELT, HUNTSMAN_BOW, ARCHMAGE_ROD]
+/// Component item types from the default config, in configured order.
+pub fn basic_item_types() -> Vec<ItemType> {
+    crate::params::default_params().basic_item_types()
 }
 
+/// Recipe lookup against the default config.
 pub fn get_recipe(a: ItemType, b: ItemType) -> Option<ItemType> {
-    recipe_direct(a, b).or_else(|| recipe_direct(b, a))
+    crate::params::default_params().get_recipe(a, b)
 }
 
-fn recipe_direct(a: ItemType, b: ItemType) -> Option<ItemType> {
-    use ItemType::*;
-    match (a, b) {
-        (WARRIORS_BLADE, WARRIORS_BLADE) => Some(LIMITLESS_EDGE),
-        (WARRIORS_BLADE, LINKED_MAIL) => Some(REBIRTH_PLATE),
-        (WARRIORS_BLADE, WARDING_CLOAK) => Some(RUNEBLADE_HARVESTER),
-        (WARRIORS_BLADE, OGRE_BELT) => Some(CRIMSON_LIFEBLADE),
-        (WARRIORS_BLADE, HUNTSMAN_BOW) => Some(BONEBREAKER_BLADE),
-        (WARRIORS_BLADE, ARCHMAGE_ROD) => Some(SPELL_EDGE),
-        (LINKED_MAIL, LINKED_MAIL) => Some(THORNPLATE),
-        (LINKED_MAIL, WARDING_CLOAK) => Some(STONEWARD_AEGIS),
-        (LINKED_MAIL, OGRE_BELT) => Some(MOUNTAINHEART),
-        (LINKED_MAIL, HUNTSMAN_BOW) => Some(EVASION_CLOAK),
-        (LINKED_MAIL, ARCHMAGE_ROD) => Some(STORM_IDOL),
-        (WARDING_CLOAK, WARDING_CLOAK) => Some(WYRMCLAW_MANTLE),
-        (WARDING_CLOAK, OGRE_BELT) => Some(GALE_CHARM),
-        (WARDING_CLOAK, HUNTSMAN_BOW) => Some(WARDING_BLADE),
-        (WARDING_CLOAK, ARCHMAGE_ROD) => Some(DOOMSPIRE_CROWN),
-        (OGRE_BELT, OGRE_BELT) => Some(BULWARK_VALOR),
-        (OGRE_BELT, HUNTSMAN_BOW) => Some(RALLY_HORN),
-        (OGRE_BELT, ARCHMAGE_ROD) => Some(BLIGHT_TOME),
-        (HUNTSMAN_BOW, HUNTSMAN_BOW) => Some(TWIN_SHOT_BOW),
-        (HUNTSMAN_BOW, ARCHMAGE_ROD) => Some(FURYBRAND),
-        (ARCHMAGE_ROD, ARCHMAGE_ROD) => Some(ARCHONS_STAFF),
-        _ => None,
+fn fmt_num(v: f64) -> String {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        format!("{}", v as i64)
+    } else {
+        let s = format!("{v:.2}");
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
     }
+}
+
+fn stat_label(s: StatType) -> &'static str {
+    match s {
+        StatType::ATTACK => "Attack",
+        StatType::DEFENSE => "Defense",
+        StatType::RESISTANCE => "Resistance",
+        StatType::ATTACK_SPEED => "Attack Speed",
+        StatType::SPELL_POWER => "Spell Power",
+        StatType::HEALTH => "Health",
+        StatType::MANA_REGEN => "Mana Regen",
+        StatType::LIFE_STEAL => "Life Steal",
+        StatType::CRIT_RATE => "Crit Chance",
+        StatType::CRIT_DMG => "Crit Damage",
+        StatType::DAMAGE_REDUCTION => "Damage Reduction",
+        StatType::DAMAGE_AMP => "Damage Amp",
+        StatType::MANA_AMP => "Mana Gain",
+        StatType::HEAL_AMP => "Healing and Shielding",
+        StatType::WOUND => "Wound",
+        StatType::ATTACK_DAMAGE_REDUCTION => "Damage Reduction (attacks)",
+        StatType::DAMAGE_AMP_VS_TANK => "Damage Amp vs Tanks",
+    }
+}
+
+fn target_suffix(spec: &EffectSpec) -> String {
+    match spec.target {
+        EffectTarget::HOLDER => String::new(),
+        EffectTarget::TARGET => " to target".to_string(),
+        EffectTarget::NEAREST_ENEMY => " to nearest enemy".to_string(),
+        EffectTarget::LOWEST_ALLY => " to lowest ally".to_string(),
+        EffectTarget::ENEMIES_IN_AURA => {
+            format!(" to enemies within {} hexes", fmt_num(spec.aura_range))
+        }
+        EffectTarget::NEAREST_ENEMY_IN_AURA => {
+            format!(" to an enemy within {} hexes", fmt_num(spec.aura_range))
+        }
+    }
+}
+
+fn target_noun(spec: &EffectSpec) -> String {
+    match spec.target {
+        EffectTarget::HOLDER => "the holder".to_string(),
+        EffectTarget::TARGET => "the target".to_string(),
+        EffectTarget::NEAREST_ENEMY => "the nearest enemy".to_string(),
+        EffectTarget::LOWEST_ALLY => "the lowest ally".to_string(),
+        EffectTarget::ENEMIES_IN_AURA => {
+            format!("enemies within {} hexes", fmt_num(spec.aura_range))
+        }
+        EffectTarget::NEAREST_ENEMY_IN_AURA => {
+            format!("an enemy within {} hexes", fmt_num(spec.aura_range))
+        }
+    }
+}
+
+fn fmt_stat_change(stat: StatType, value: f64, is_multiplicative: bool, _is_effect: bool) -> (String, bool) {
+    let label = stat_label(stat);
+    let pct_stat = matches!(
+        stat,
+        StatType::ATTACK
+            | StatType::LIFE_STEAL
+            | StatType::DAMAGE_REDUCTION
+            | StatType::DAMAGE_AMP
+            | StatType::MANA_AMP
+            | StatType::HEAL_AMP
+            | StatType::WOUND
+            | StatType::CRIT_RATE
+            | StatType::DAMAGE_AMP_VS_TANK
+            | StatType::ATTACK_DAMAGE_REDUCTION
+            | StatType::SPELL_POWER
+            | StatType::ATTACK_SPEED
+    );
+    let as_pct = is_multiplicative || pct_stat;
+    if as_pct {
+        let verb = if value >= 0.0 { "+" } else { "-" };
+        (format!("{verb}{}% {label}", fmt_num(value.abs() * 100.0)), true)
+    } else {
+        let verb = if value >= 0.0 { "+" } else { "-" };
+        (format!("{verb}{} {label}", fmt_num(value.abs())), false)
+    }
+}
+
+fn describe_conditional_bonus(cb: &ConditionalItemBonus) -> String {
+    let (txt, _) = fmt_stat_change(cb.stat, cb.value, cb.is_multiplicative, false);
+    let cond = match (&cb.above, &cb.below) {
+        (Some(a), _) => format!(
+            "While above {}% {}: ",
+            fmt_num(a.pct * 100.0),
+            stat_label(a.stat)
+        ),
+        (_, Some(b)) => format!(
+            "While below {}% {}: ",
+            fmt_num(b.pct * 100.0),
+            stat_label(b.stat)
+        ),
+        _ => String::new(),
+    };
+    format!("{cond}{txt}")
+}
+
+fn ordinal(n: i32) -> String {
+    let suffix = match n % 100 {
+        11 | 12 | 13 => "th",
+        _ => match n % 10 {
+            1 => "st",
+            2 => "nd",
+            3 => "rd",
+            _ => "th",
+        },
+    };
+    format!("{n}{suffix}")
+}
+
+fn describe_effect(spec: &EffectSpec, cause_kind: CauseKind) -> String {
+    let tgt = target_suffix(spec);
+    match spec.kind {
+        EffectKind::GAIN_STAT_PER_ENEMY => {
+            let Some(stat) = spec.stat else { return String::new() };
+            format!("gain +{} {} per enemy{}", fmt_num(spec.value), stat_label(stat), tgt)
+        }
+        EffectKind::GAIN_STAT_PER_TARGETING_ENEMY => {
+            let Some(stat) = spec.stat else { return String::new() };
+            format!("gain +{} {} for each enemy targeting the holder", fmt_num(spec.value), stat_label(stat))
+        }
+        EffectKind::GAIN_STAT => {
+            let Some(stat) = spec.stat else { return String::new() };
+            let label = stat_label(stat);
+            if spec.pct_of_stat {
+                return format!("apply -{}% {label}{tgt}", fmt_num(-spec.value * 100.0));
+            }
+            if stat == StatType::HEALTH && spec.value_pct > 0.0 {
+                return format!("gain +{}% max Health{tgt}", fmt_num(spec.value_pct * 100.0));
+            }
+            // Fraction-valued stats display as percents even when additive.
+            let pct_stat = matches!(
+                stat,
+                StatType::ATTACK
+                    | StatType::LIFE_STEAL
+                    | StatType::DAMAGE_REDUCTION
+                    | StatType::DAMAGE_AMP
+                    | StatType::MANA_AMP
+                    | StatType::HEAL_AMP
+                    | StatType::WOUND
+                    | StatType::CRIT_RATE
+                    | StatType::DAMAGE_AMP_VS_TANK
+                    | StatType::ATTACK_DAMAGE_REDUCTION
+                    | StatType::SPELL_POWER
+                    | StatType::ATTACK_SPEED
+            );
+            let as_pct = spec.is_multiplicative || pct_stat;
+            let mut s = if spec.value >= 0.0 {
+                if as_pct {
+                    format!("gain +{}% {label}", fmt_num(spec.value * 100.0))
+                } else {
+                    format!("gain +{} {label}", fmt_num(spec.value))
+                }
+            } else if as_pct {
+                format!("apply -{}% {label}", fmt_num(-spec.value * 100.0))
+            } else {
+                format!("apply -{} {label}", fmt_num(-spec.value))
+            };
+            s.push_str(&tgt);
+            if spec.max_stacks > 1 {
+                s.push_str(&format!(" (max {} stacks)", spec.max_stacks));
+            }
+            if spec.duration_secs > 0.0 {
+                s.push_str(&format!(" for {}s", fmt_num(spec.duration_secs)));
+            }
+            if !spec.full_stack_effects.is_empty() {
+                let subs: Vec<String> = spec
+                    .full_stack_effects
+                    .iter()
+                    .map(|sub| describe_effect(sub, cause_kind))
+                    .filter(|x| !x.is_empty())
+                    .collect();
+                s.push_str(&format!("; at full stacks: {}", subs.join("; ")));
+            }
+            s
+        }
+        EffectKind::GAIN_RANDOM_STAT => {
+            format!("gain +{} random stat (Attack/Spell Power/Attack Speed/Crit Chance){tgt}", fmt_num(spec.value))
+        }
+        EffectKind::HEAL_LOWEST_ALLY_PCT_DAMAGE => {
+            format!("heal the lowest ally for {}% of damage dealt", fmt_num(spec.value_pct * 100.0))
+        }
+        EffectKind::HEAL_SELF => {
+            let mut s = if spec.use_missing_hp && spec.value_pct > 0.0 {
+                format!("heal {}% of missing HP", fmt_num(spec.value_pct * 100.0))
+            } else if spec.value_pct > 0.0 {
+                format!("heal {}% of max HP", fmt_num(spec.value_pct * 100.0))
+            } else {
+                format!("heal {}", fmt_num(spec.value))
+            };
+            s.push_str(&tgt);
+            s
+        }
+        EffectKind::SHIELD_SELF => {
+            let mut s = if spec.value_pct > 0.0 {
+                format!("gain a shield of {}% of max HP", fmt_num(spec.value_pct * 100.0))
+            } else {
+                format!("gain a {} shield", fmt_num(spec.value))
+            };
+            if spec.duration_secs > 0.0 {
+                if spec.decay {
+                    s.push_str(&format!(" decaying over {}s", fmt_num(spec.duration_secs)));
+                } else {
+                    s.push_str(&format!(" for {}s", fmt_num(spec.duration_secs)));
+                }
+            }
+            s.push_str(&tgt);
+            s
+        }
+        EffectKind::DAMAGE_TARGET => {
+            let who = match spec.target {
+                EffectTarget::NEAREST_ENEMY => "nearest enemy".to_string(),
+                EffectTarget::LOWEST_ALLY => "lowest ally".to_string(),
+                EffectTarget::ENEMIES_IN_AURA => {
+                    format!("enemies within {} hexes", fmt_num(spec.aura_range))
+                }
+                EffectTarget::NEAREST_ENEMY_IN_AURA => {
+                    format!("an enemy within {} hexes", fmt_num(spec.aura_range))
+                }
+                _ => "target".to_string(),
+            };
+            if spec.use_mana_spent {
+                return format!("deal {}% of mana spent to {who}", fmt_num(spec.value * 100.0));
+            }
+            if spec.use_damage_taken {
+                return if cause_kind == CauseKind::ENEMY_SPELL_CAST {
+                    format!("deal {}% of mana spent to {who}", fmt_num(spec.value * 100.0))
+                } else if cause_kind == CauseKind::BASIC_ATTACK_HIT {
+                    format!("deal bonus damage equal to {}% of damage dealt to {who}", fmt_num(spec.value * 100.0))
+                } else {
+                    format!("reflect {}% of damage taken to {who}", fmt_num(spec.value * 100.0))
+                };
+            }
+            let mut parts: Vec<String> = Vec::new();
+            {
+                if spec.value != 0.0 {
+                    parts.push(fmt_num(spec.value));
+                }
+                if spec.value_pct > 0.0 {
+                    if spec.use_current_hp {
+                        parts.push(format!("{}% of target's current HP", fmt_num(spec.value_pct * 100.0)));
+                    } else {
+                        parts.push(format!("{}% of target's max HP", fmt_num(spec.value_pct * 100.0)));
+                    }
+                }
+            }
+            let who = match spec.target {
+                EffectTarget::NEAREST_ENEMY => "nearest enemy".to_string(),
+                EffectTarget::LOWEST_ALLY => "lowest ally".to_string(),
+                EffectTarget::ENEMIES_IN_AURA => {
+                    format!("enemies within {} hexes", fmt_num(spec.aura_range))
+                }
+                EffectTarget::NEAREST_ENEMY_IN_AURA => {
+                    format!("an enemy within {} hexes", fmt_num(spec.aura_range))
+                }
+                _ => "target".to_string(),
+            };
+            let damage_kind = match spec.damage_type.unwrap_or(DamageType::MAGICAL) {
+                DamageType::PHYSICAL => "physical",
+                DamageType::MAGICAL => "magic",
+                DamageType::TRUE => "true",
+            };
+            format!("deal {} {damage_kind} damage to {who}", parts.join(" + "))
+        }
+        EffectKind::APPLY_STATUS => {
+            let who = target_noun(spec);
+            match spec.status.as_deref() {
+                Some("burn") => format!(
+                    "burn {who} for {}% of max HP per second for {}s",
+                    fmt_num(spec.value_pct * 100.0),
+                    fmt_num(if spec.duration_secs > 0.0 { spec.duration_secs } else { 5.0 })
+                ),
+                Some("stun") => format!(
+                    "stun {who} for {}s",
+                    fmt_num(if spec.duration_secs > 0.0 { spec.duration_secs } else { 1.5 })
+                ),
+                Some("wound") => format!(
+                    "wound {who} ({}% healing reduced) for {}s",
+                    fmt_num(spec.value_pct * 100.0),
+                    fmt_num(if spec.duration_secs > 0.0 { spec.duration_secs } else { 5.0 })
+                ),
+                _ => String::new(),
+            }
+        }
+        EffectKind::CLEANSE => format!("shed negative effects{tgt}"),
+        EffectKind::REVIVE => format!("revive at {}% HP{tgt}", fmt_num(spec.value_pct * 100.0)),
+        EffectKind::GAIN_MANA => format!("gain {} mana{tgt}", fmt_num(spec.value)),
+        EffectKind::ENABLE_SPELL_CRIT => {
+            if spec.value > 0.0 {
+                format!(
+                    "spells can critically strike (+{}% Crit Damage with another spell-crit source)",
+                    fmt_num(spec.value * 100.0)
+                )
+            } else {
+                "spells can critically strike".to_string()
+            }
+        }
+        EffectKind::CC_IMMUNE => {
+            let dur = if spec.duration_secs > 0.0 {
+                format!(" for {}s", fmt_num(spec.duration_secs))
+            } else {
+                String::new()
+            };
+            format!("become unstoppable{dur}{tgt}")
+        }
+        EffectKind::UNTARGETABLE => {
+            let dur = if spec.duration_secs > 0.0 {
+                format!(" for {}s", fmt_num(spec.duration_secs))
+            } else {
+                String::new()
+            };
+            format!("become untargetable{dur}{tgt}")
+        }
+        EffectKind::INVULNERABLE => {
+            let dur = if spec.duration_secs > 0.0 {
+                format!(" for {}s", fmt_num(spec.duration_secs))
+            } else {
+                String::new()
+            };
+            format!("become invulnerable{dur}{tgt}")
+        }
+        EffectKind::EQUIP_RANDOM_ITEMS => format!("equip {} random items", fmt_num(spec.value)),
+    }
+}
+
+/// Human-readable one-line description of a single cause/effect special
+/// effect (shared by items, traits, and spell-granted cause effects).
+pub fn describe_special_effect(fx: &ItemSpecialEffect) -> String {
+    let cause = match fx.cause.kind {
+        CauseKind::PASSIVE => "Passive".to_string(),
+        CauseKind::EVERY_FRAME => "Each frame".to_string(),
+        CauseKind::AURA => "Aura".to_string(),
+        CauseKind::COMBAT_START => "At combat start".to_string(),
+        CauseKind::BASIC_ATTACK => {
+            if fx.cause.count > 1 {
+                format!("Every {} basic attack", ordinal(fx.cause.count))
+            } else {
+                "On basic attack".to_string()
+            }
+        }
+        CauseKind::BASIC_ATTACK_HIT => "On basic attack hit".to_string(),
+        CauseKind::BASIC_ATTACK_CRIT => "On basic attack crit".to_string(),
+        CauseKind::SPELL_CAST => {
+            if fx.cause.count > 1 {
+                format!("Every {} spell cast", ordinal(fx.cause.count))
+            } else {
+                "On spell cast".to_string()
+            }
+        }
+        CauseKind::TAKE_DAMAGE => {
+            if let Some(b) = &fx.cause.below {
+                format!(
+                    "When damaged below {}% {}",
+                    fmt_num(b.pct * 100.0),
+                    stat_label(b.stat)
+                )
+            } else {
+                "When damaged".to_string()
+            }
+        }
+        CauseKind::DEATH => "On death".to_string(),
+        CauseKind::EVERY_N_SECONDS => format!("Every {}s", fmt_num(fx.cause.interval_secs)),
+        CauseKind::ENEMY_SPELL_CAST => "When an enemy casts".to_string(),
+        CauseKind::STRUCK_BY_ATTACK => "When struck by an attack".to_string(),
+        CauseKind::DEAL_DAMAGE => "On dealing damage".to_string(),
+    };
+    let effs: Vec<String> = fx
+        .effects
+        .iter()
+        .map(|e| {
+            let resolved = fx.resolve_effect(e);
+            let mut s = describe_effect(&resolved, fx.cause.kind);
+            if !s.is_empty() && !resolved.roles.is_empty() {
+                s.push_str(&format!(" (requires role: {})", resolved.roles.join(" or ")));
+            }
+            if !s.is_empty() && !resolved.exclude_roles.is_empty() {
+                s.push_str(&format!(" (excluding role: {})", resolved.exclude_roles.join(", ")));
+            }
+            s
+        })
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut s = format!("{cause}: {}", effs.join("; "));
+    if fx.once_per_combat {
+        s.push_str(" (once per combat)");
+    }
+    if fx.cooldown_secs > 0.0 {
+        s.push_str(&format!(" ({}s cooldown)", fmt_num(fx.cooldown_secs)));
+    }
+    s
+}
+
+/// Human-readable one-line descriptions of an item's special effects,
+/// for hover tooltips: e.g. "On basic attack: gain +3 Attack (max 15
+/// stacks)". Empty when the item has no special effects.
+pub fn describe_special_effects(def: &ItemDefinition) -> Vec<String> {
+    let mut out: Vec<String> = def
+        .conditional_bonuses
+        .iter()
+        .map(describe_conditional_bonus)
+        .collect();
+    out.extend(def.special_effects.iter().map(describe_special_effect));
+    out
+}
+
+/// Validate a shared cause/effect special effect block for any source
+/// (item, trait, or spell). `path` is the full config path for error messages.
+pub fn validate_special_effect(fx: &ItemSpecialEffect, path: &str) -> Result<(), String> {
+    let validate_threshold = |suffix: &str, th: &PercentThreshold| -> Result<(), String> {
+        if th.stat != StatType::HEALTH {
+            return Err(format!(
+                "{path}.{suffix}: only HEALTH thresholds are supported, got {:?}",
+                th.stat
+            ));
+        }
+        if !(0.0..=1.0).contains(&th.pct) {
+            return Err(format!(
+                "{path}.{suffix}: pct must be within 0..=1, got {}",
+                th.pct
+            ));
+        }
+        Ok(())
+    };
+    if let Some(below) = &fx.cause.below {
+        validate_threshold("cause.below", below)?;
+    }
+    for (eff_idx, eff) in fx.effects.iter().enumerate() {
+        if eff.aura_range < 0.0 {
+            return Err(format!(
+                "{path}.effects[{eff_idx}]: auraRange must be >= 0"
+            ));
+        }
+        if matches!(
+            eff.target,
+            EffectTarget::ENEMIES_IN_AURA | EffectTarget::NEAREST_ENEMY_IN_AURA
+        ) && eff.aura_range <= 0.0
+        {
+            return Err(format!(
+                "{path}.effects[{eff_idx}]: auraRange must be > 0 for aura targets"
+            ));
+        }
+        for role in eff.roles.iter().chain(eff.exclude_roles.iter()) {
+            if role.trim().is_empty() {
+                return Err(format!(
+                    "{path}.effects[{eff_idx}]: role names must not be empty"
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn b(stat: StatType, value: f64) -> ItemStatBonus {
@@ -163,79 +852,60 @@ fn b(stat: StatType, value: f64) -> ItemStatBonus {
 fn bm(stat: StatType, value: f64) -> ItemStatBonus {
     ItemStatBonus { stat, value, is_multiplicative: true }
 }
-fn def(
-    item_type: ItemType,
-    name: &str,
-    symbol: &str,
-    description: &str,
-    combined: bool,
-    bonuses: Vec<ItemStatBonus>,
-) -> (ItemType, ItemDefinition) {
-    (
-        item_type,
-        ItemDefinition {
-            item_type,
-            name: name.to_string(),
-            symbol: symbol.to_string(),
-            description: description.to_string(),
-            bonuses,
-            is_combined: combined,
-        },
-    )
-}
-
+/// Default item definitions loaded from the embedded config.
 pub fn registry_definitions() -> &'static HashMap<ItemType, ItemDefinition> {
     static DEFS: OnceLock<HashMap<ItemType, ItemDefinition>> = OnceLock::new();
-    DEFS.get_or_init(|| {
-        use ItemType::*;
-        use StatType::*;
-        [
-            def(WARRIORS_BLADE, "Warrior's Blade", "LS", "+15 Attack", false, vec![b(ATTACK, 15.0)]),
-            def(LINKED_MAIL, "Linked Mail", "CV", "+20 Defense", false, vec![b(DEFENSE, 20.0)]),
-            def(WARDING_CLOAK, "Warding Cloak", "NC", "+20 Resistance", false, vec![b(RESISTANCE, 20.0)]),
-            def(OGRE_BELT, "Ogre Belt", "GB", "+150 Health", false, vec![b(HEALTH, 150.0)]),
-            def(HUNTSMAN_BOW, "Huntsman Bow", "RB", "+15% Attack Speed", false, vec![bm(ATTACK_SPEED, 0.15)]),
-            def(ARCHMAGE_ROD, "Archmage Rod", "NR", "+20% Spell Power", false, vec![bm(SPELL_POWER, 0.20)]),
-            def(LIMITLESS_EDGE, "Limitless Edge", "IE", "+35 Attack", true, vec![b(ATTACK, 35.0)]),
-            def(REBIRTH_PLATE, "Rebirth Plate", "GA", "+15 Attack, +20 Defense, +50 Health", true,
-                vec![b(ATTACK, 15.0), b(DEFENSE, 20.0), b(HEALTH, 50.0)]),
-            def(RUNEBLADE_HARVESTER, "Runeblade Harvester", "HG", "+15 Attack, +20 Resistance, +10% Life Steal", true,
-                vec![b(ATTACK, 15.0), b(RESISTANCE, 20.0), b(LIFE_STEAL, 0.10)]),
-            def(CRIMSON_LIFEBLADE, "Crimson Lifeblade", "BT", "+15 Attack, +150 Health, +15% Life Steal", true,
-                vec![b(ATTACK, 15.0), b(HEALTH, 150.0), b(LIFE_STEAL, 0.15)]),
-            def(BONEBREAKER_BLADE, "Bonebreaker Blade", "BK", "+20 Attack, +20% Attack Speed", true,
-                vec![b(ATTACK, 20.0), bm(ATTACK_SPEED, 0.20)]),
-            def(SPELL_EDGE, "Spellblade", "SB", "+20 Attack, +25% Spell Power", true,
-                vec![b(ATTACK, 20.0), bm(SPELL_POWER, 0.25)]),
-            def(THORNPLATE, "Thornplate", "BV", "+45 Defense", true, vec![b(DEFENSE, 45.0)]),
-            def(STONEWARD_AEGIS, "Stoneward Aegis", "GS", "+25 Defense, +25 Resistance", true,
-                vec![b(DEFENSE, 25.0), b(RESISTANCE, 25.0)]),
-            def(MOUNTAINHEART, "Mountainheart", "WA", "+20 Defense, +200 Health", true,
-                vec![b(DEFENSE, 20.0), b(HEALTH, 200.0)]),
-            def(EVASION_CLOAK, "Evasion Cloak", "PD", "+20 Defense, +15% Attack Speed, +50 Health", true,
-                vec![b(DEFENSE, 20.0), bm(ATTACK_SPEED, 0.15), b(HEALTH, 50.0)]),
-            def(STORM_IDOL, "Storm Idol", "IS", "+20 Defense, +25% Spell Power", true,
-                vec![b(DEFENSE, 20.0), bm(SPELL_POWER, 0.25)]),
-            def(WYRMCLAW_MANTLE, "Wyrmclaw Mantle", "DC", "+45 Resistance", true, vec![b(RESISTANCE, 45.0)]),
-            def(GALE_CHARM, "Zephyr", "ZP", "+20 Resistance, +200 Health", true,
-                vec![b(RESISTANCE, 20.0), b(HEALTH, 200.0)]),
-            def(WARDING_BLADE, "Warding Blade", "WE", "+20 Resistance, +15% Attack Speed, +5 Mana Regen", true,
-                vec![b(RESISTANCE, 20.0), bm(ATTACK_SPEED, 0.15), b(MANA_REGEN, 5.0)]),
-            def(DOOMSPIRE_CROWN, "Doomspire Crown", "RD", "+25 Resistance, +30% Spell Power", true,
-                vec![b(RESISTANCE, 25.0), bm(SPELL_POWER, 0.30)]),
-            def(BULWARK_VALOR, "Bulwark Valor", "TR", "+350 Health", true, vec![b(HEALTH, 350.0)]),
-            def(RALLY_HORN, "Rally Horn", "ZH", "+150 Health, +15% Attack Speed, +10% Life Steal", true,
-                vec![b(HEALTH, 150.0), bm(ATTACK_SPEED, 0.15), b(LIFE_STEAL, 0.10)]),
-            def(BLIGHT_TOME, "Blight Tome", "MN", "+150 Health, +25% Spell Power", true,
-                vec![b(HEALTH, 150.0), bm(SPELL_POWER, 0.25)]),
-            def(TWIN_SHOT_BOW, "Twin Shot Bow", "RH", "+35% Attack Speed", true,
-                vec![bm(ATTACK_SPEED, 0.35)]),
-            def(FURYBRAND, "Furybrand", "GR", "+20% Attack Speed, +25% Spell Power", true,
-                vec![bm(ATTACK_SPEED, 0.20), bm(SPELL_POWER, 0.25)]),
-            def(ARCHONS_STAFF, "Archon's Staff", "AR", "+45% Spell Power, +5 Mana Regen", true,
-                vec![bm(SPELL_POWER, 0.45), b(MANA_REGEN, 5.0)]),
-        ]
-        .into_iter()
-        .collect()
-    })
+    DEFS.get_or_init(|| crate::params::default_params().item_definitions.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn special_effect_descriptions_readable() {
+        let defs = registry_definitions();
+        // Kingsbane (Deathblade-role) is passive-only now.
+        assert!(describe_special_effects(&defs[&ItemType::new("KINGSBANE")]).is_empty());
+
+        let furybrand = &defs[&ItemType::new("FURYBRAND")];
+        let lines = describe_special_effects(furybrand);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("Every 1s"), "{}", lines[0]);
+        assert!(lines[0].contains("+7% Attack Speed"), "{}", lines[0]);
+
+        let thornplate = &defs[&ItemType::new("THORNPLATE")];
+        let lines = describe_special_effects(thornplate);
+        assert!(lines.iter().any(|l| l.contains("When struck by an attack") && l.contains("100 magic damage")), "{lines:?}");
+
+        // Components have no special effects.
+        assert!(describe_special_effects(&defs[&ItemType::new("WARRIORS_BLADE")]).is_empty());
+    }
+
+    #[test]
+    fn special_effect_duration_is_independent_and_configurable() {
+        let defs = registry_definitions();
+        let fx = &defs[&ItemType::new("MERCURIAL_CHARM")].special_effects[0];
+        // Duration lives on the special-effect wrapper, not the effect kind.
+        assert_eq!(fx.duration_secs, 18.0);
+        assert_eq!(fx.effects[0].duration_secs, 0.0);
+        let resolved = fx.resolve_effect(&fx.effects[0]);
+        assert_eq!(resolved.duration_secs, 18.0);
+        let lines = describe_special_effects(&defs[&ItemType::new("MERCURIAL_CHARM")]);
+        assert!(lines[0].contains("unstoppable for 18s"), "{lines:?}");
+        let crownguard = describe_special_effects(&defs[&ItemType::new("SOVEREIGN_GUARD")]);
+        assert_eq!(crownguard.len(), 2, "{crownguard:?}");
+        assert!(crownguard[0].contains("Passive") && crownguard[0].contains("+20% Healing and Shielding"), "{crownguard:?}");
+        assert!(crownguard[1].contains("25% of max HP for 8s"), "{crownguard:?}");
+        let dragonclaw = describe_special_effects(&defs[&ItemType::new("WYRMCLAW_MANTLE")]);
+        assert_eq!(dragonclaw.len(), 2, "{dragonclaw:?}");
+        assert!(dragonclaw[0].contains("+6% max Health"), "{dragonclaw:?}");
+        assert!(dragonclaw[1].contains("Every 2s") && dragonclaw[1].contains("2.5% of max HP"), "{dragonclaw:?}");
+        let sterak = describe_special_effects(&defs[&ItemType::new("COLOSSUS_GIRDLE")]);
+        assert!(sterak[0].contains("40% of max HP decaying over 4s"), "{sterak:?}");
+        // A custom configured duration flows through resolution/description.
+        let mut custom = fx.clone();
+        custom.duration_secs = 12.0;
+        assert_eq!(custom.resolve_effect(&custom.effects[0]).duration_secs, 12.0);
+    }
 }

@@ -318,6 +318,31 @@ impl Board {
         }
         let leveled = crate::unit::Unit::clone_one(&same[0]);
         leveled.borrow_mut().level_up();
+        // Items on the two consumed copies must not disappear: keep the
+        // first copy's items on the leveled clone, then transfer the other
+        // copies' items onto the combined unit (up to max item slots) or
+        // back to the player's item inventory.
+        let extra_items: Vec<ItemRef> = same[1..3]
+            .iter()
+            .flat_map(|u| u.borrow().equipped_items.clone())
+            .collect();
+        if !extra_items.is_empty() {
+            if let Some(p) = self.players.get(&team).cloned() {
+                let mut pb = p.borrow_mut();
+                let mut lb = leveled.borrow_mut();
+                for item in extra_items {
+                    if (lb.equipped_items.len() as i32) < pb.params.max_item_slots {
+                        lb.equipped_items.push(item);
+                    } else if (pb.item_inventory.len() as i32) < pb.params.max_item_inventory {
+                        pb.item_inventory.push(item);
+                    } else {
+                        // Never destroy an item if both unit slots and item
+                        // inventory are full.
+                        lb.equipped_items.push(item);
+                    }
+                }
+            }
+        }
         let mut board_pos: Option<Pos> = None;
         for u in same.iter().take(3) {
             if let Some(pos) = u.borrow().position {

@@ -28,42 +28,42 @@ fn tank_grid(width: i32, rows: i32) -> BTreeMap<Pos, UnitType> {
     let mut d = BTreeMap::new();
     for i in 0..width {
         for j in 0..rows {
-            d.insert((i, j), UnitType::TANK);
+            d.insert((i, j), UnitType::new("TANK"));
         }
     }
     d
 }
 
 pub fn level1() -> LevelConfig {
-    LevelConfig::new((7, 8), units_map(&[((3, 3), UnitType::TANK), ((2, 1), UnitType::ARCHER)]), 3, "hex")
+    LevelConfig::new((7, 8), units_map(&[((3, 3), UnitType::new("TANK")), ((2, 1), UnitType::new("ARCHER"))]), 3, "hex")
 }
 pub fn level2() -> LevelConfig {
-    LevelConfig::new((7, 8), units_map(&[((3, 3), UnitType::TANK), ((2, 1), UnitType::MAGE), ((2, 3), UnitType::WARRIOR)]), 0, "hex")
+    LevelConfig::new((7, 8), units_map(&[((3, 3), UnitType::new("TANK")), ((2, 1), UnitType::new("MAGE")), ((2, 3), UnitType::new("WARRIOR"))]), 0, "hex")
 }
 pub fn level3() -> LevelConfig {
-    LevelConfig::new((7, 8), units_map(&[((3, 3), UnitType::TANK), ((0, 0), UnitType::ARCHER), ((1, 0), UnitType::ARCHER)]), 1, "hex")
+    LevelConfig::new((7, 8), units_map(&[((3, 3), UnitType::new("TANK")), ((0, 0), UnitType::new("ARCHER")), ((1, 0), UnitType::new("ARCHER"))]), 1, "hex")
 }
 pub fn level4() -> LevelConfig {
-    LevelConfig::new((7, 8), units_map(&[((3, 3), UnitType::TANK), ((2, 3), UnitType::WARRIOR), ((0, 0), UnitType::ARCHER), ((1, 0), UnitType::ARCHER)]), 0, "hex")
+    LevelConfig::new((7, 8), units_map(&[((3, 3), UnitType::new("TANK")), ((2, 3), UnitType::new("WARRIOR")), ((0, 0), UnitType::new("ARCHER")), ((1, 0), UnitType::new("ARCHER"))]), 0, "hex")
 }
 pub fn level5() -> LevelConfig {
     LevelConfig::new((7, 8), units_map(&[
-        ((3, 3), UnitType::TANK), ((2, 3), UnitType::TANK),
-        ((0, 2), UnitType::ASSASSIN), ((1, 2), UnitType::ASSASSIN), ((2, 2), UnitType::ASSASSIN),
+        ((3, 3), UnitType::new("TANK")), ((2, 3), UnitType::new("TANK")),
+        ((0, 2), UnitType::new("ASSASSIN")), ((1, 2), UnitType::new("ASSASSIN")), ((2, 2), UnitType::new("ASSASSIN")),
     ]), 1, "hex")
 }
 pub fn level6() -> LevelConfig {
-    LevelConfig::new((7, 8), (0..7).map(|x| ((x, 0), UnitType::ARCHER)).collect(), 0, "hex")
+    LevelConfig::new((7, 8), (0..7).map(|x| ((x, 0), UnitType::new("ARCHER"))).collect(), 0, "hex")
 }
 pub fn level7() -> LevelConfig {
-    LevelConfig::new((7, 8), (0..6).map(|x| ((x, 3), UnitType::TANK)).collect(), 0, "hex")
+    LevelConfig::new((7, 8), (0..6).map(|x| ((x, 3), UnitType::new("TANK"))).collect(), 0, "hex")
 }
 pub fn level8() -> LevelConfig {
-    LevelConfig::new((7, 8), (0..7).map(|x| ((x, 3), UnitType::WARRIOR)).collect(), 1, "hex")
+    LevelConfig::new((7, 8), (0..7).map(|x| ((x, 3), UnitType::new("WARRIOR"))).collect(), 1, "hex")
 }
 pub fn level9() -> LevelConfig {
-    let mut m: BTreeMap<Pos, UnitType> = (0..7).map(|x| ((x, 0), UnitType::MAGE)).collect();
-    m.insert((3, 3), UnitType::TANK);
+    let mut m: BTreeMap<Pos, UnitType> = (0..7).map(|x| ((x, 0), UnitType::new("MAGE"))).collect();
+    m.insert((3, 3), UnitType::new("TANK"));
     LevelConfig::new((7, 8), m, 1, "hex")
 }
 pub fn level_tanks_test() -> LevelConfig {
@@ -74,16 +74,16 @@ pub fn level_tanks() -> LevelConfig {
 }
 pub fn tanks_solution() -> LevelConfig {
     LevelConfig::new((7, 8), units_map(&[
-        ((1, 4), UnitType::TANK), ((2, 4), UnitType::TANK), ((3, 4), UnitType::TANK),
-        ((4, 4), UnitType::TANK), ((5, 4), UnitType::TANK), ((6, 4), UnitType::TANK),
-        ((6, 6), UnitType::ARCHER), ((5, 7), UnitType::ARCHER), ((6, 7), UnitType::ARCHER),
+        ((1, 4), UnitType::new("TANK")), ((2, 4), UnitType::new("TANK")), ((3, 4), UnitType::new("TANK")),
+        ((4, 4), UnitType::new("TANK")), ((5, 4), UnitType::new("TANK")), ((6, 4), UnitType::new("TANK")),
+        ((6, 6), UnitType::new("ARCHER")), ((5, 7), UnitType::new("ARCHER")), ((6, 7), UnitType::new("ARCHER")),
     ]), 9, "hex")
 }
 pub fn tanks_solution_mirror() -> LevelConfig {
     LevelConfig::new((7, 8), units_map(&[
-        ((1, 3), UnitType::TANK), ((2, 3), UnitType::TANK), ((3, 3), UnitType::TANK),
-        ((4, 3), UnitType::TANK), ((5, 3), UnitType::TANK), ((0, 3), UnitType::TANK),
-        ((0, 1), UnitType::ARCHER), ((1, 0), UnitType::ARCHER), ((0, 0), UnitType::ARCHER),
+        ((1, 3), UnitType::new("TANK")), ((2, 3), UnitType::new("TANK")), ((3, 3), UnitType::new("TANK")),
+        ((4, 3), UnitType::new("TANK")), ((5, 3), UnitType::new("TANK")), ((0, 3), UnitType::new("TANK")),
+        ((0, 1), UnitType::new("ARCHER")), ((1, 0), UnitType::new("ARCHER")), ((0, 0), UnitType::new("ARCHER")),
     ]), 9, "hex")
 }
 
@@ -289,9 +289,27 @@ impl PvERoundManager {
         }
         for u in player_units {
             u.borrow_mut().round_reset();
-            let pos = u.borrow().position;
-            if let Some(pos) = pos {
-                board.borrow_mut().place_board_unit(&u, pos);
+            // Restore at the prep placement captured at combat start, NOT the
+            // combat-end position: the freshly placed enemy formation may
+            // occupy combat-end cells, and place_board_unit silently rejects
+            // occupied cells (which used to lose the unit entirely). Fall
+            // back to a free own-half cell, then to the bench.
+            let want = u.borrow().initial_position.or_else(|| u.borrow().position);
+            let mut placed = false;
+            if let Some(pos) = want {
+                placed = board.borrow_mut().place_board_unit(&u, pos);
+            }
+            if !placed {
+                let free = {
+                    let b = board.borrow();
+                    b.get_initial_positions(Team::TEAM_2).into_iter().find(|p| b.is_empty_cell(*p))
+                };
+                if let Some(pos) = free {
+                    placed = board.borrow_mut().place_board_unit(&u, pos);
+                }
+            }
+            if !placed {
+                board.borrow_mut().add_bench_unit(Team::TEAM_2, &u, -1);
             }
         }
     }

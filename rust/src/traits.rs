@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-use crate::types::{StatType, Team};
+use crate::items::ItemSpecialEffect;
+use crate::types::{StatType, StatusTag, Team};
 use crate::{PlayerRef, UnitRef};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -39,10 +40,29 @@ pub struct TraitBonus {
     pub is_multiplicative: bool,
     #[serde(default = "default_scope")]
     pub scope: TraitBonusScope,
+    /// Extra unified buff/debuff tags attached to this trait's status effect.
+    #[serde(default)]
+    pub tags: Vec<StatusTag>,
 }
 
 fn default_scope() -> TraitBonusScope {
     TraitBonusScope::TRAIT_OWNERS
+}
+
+/// A cause/effect trigger listener granted by a trait breakpoint. The
+/// flattened `effect` uses the same schema as item special effects. The
+/// listener is applied as a `CAUSE_EFFECTS` status effect that expires like
+/// a buff; `grant_duration_secs <= 0` means permanent for the combat/while
+/// the trait remains active.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraitSpecialEffect {
+    #[serde(default = "default_scope")]
+    pub scope: TraitBonusScope,
+    #[serde(default)]
+    pub grant_duration_secs: f64,
+    #[serde(flatten)]
+    pub effect: ItemSpecialEffect,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -51,6 +71,8 @@ pub struct TraitBreakpoint {
     pub required_count: i32,
     #[serde(default)]
     pub bonuses: Vec<TraitBonus>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub special_effects: Vec<TraitSpecialEffect>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -89,6 +111,25 @@ pub fn format_trait_bonus(b: &TraitBonus) -> String {
 
 /// Breakpoint lines for a trait-summary hover tooltip (C# BuildTraitTooltip):
 /// "✔ (2) +15 DEFENSE, +15 RESISTANCE" / "○ (4) ...".
+pub fn describe_trait_special_effect(se: &TraitSpecialEffect) -> String {
+    let mut s = crate::items::describe_special_effect(&se.effect);
+    if se.scope == TraitBonusScope::ALL_TEAM {
+        s.push_str(" (team)");
+    }
+    if se.grant_duration_secs > 0.0 {
+        let secs = if se.grant_duration_secs.fract() == 0.0 {
+            format!("{}", se.grant_duration_secs as i64)
+        } else {
+            format!("{:.2}", se.grant_duration_secs)
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_string()
+        };
+        s.push_str(&format!(" (for {secs}s)"));
+    }
+    s
+}
+
 pub fn trait_tooltip_lines(
     summary: &TraitSummary,
     gp: Option<&crate::params::GameParams>,
@@ -100,7 +141,8 @@ pub fn trait_tooltip_lines(
         .map(|bp| {
             let active = summary.current_count >= bp.required_count;
             let prefix = if active { "✔ " } else { "○ " };
-            let parts: Vec<String> = bp.bonuses.iter().map(format_trait_bonus).collect();
+            let mut parts: Vec<String> = bp.bonuses.iter().map(format_trait_bonus).collect();
+            parts.extend(bp.special_effects.iter().map(describe_trait_special_effect));
             format!("{prefix}({}) {}", bp.required_count, parts.join(", "))
         })
         .collect()
@@ -208,17 +250,50 @@ pub fn apply_trait_bonuses(
                 if !should_apply {
                     continue;
                 }
+                let mut tags = vec![StatusTag::Trait];
+                tags.extend(bonus.tags.iter().copied());
                 let effect = crate::status::StatusEffect::create_stat_buff(
                     &format!("Trait:{}", def.name),
                     -1,
                     team,
                     map_bonus_stat(bonus.stat),
                     bonus.value,
-                    999999,
+                    crate::status::StatusEffect::PERMANENT_DURATION,
                     bonus.is_multiplicative,
                     false,
-                );
+                )
+                .with_tags(&tags);
                 u.borrow_mut().active_status_effects.push(effect);
+            }
+        }
+        for (fx_idx, special) in breakpoint.special_effects.iter().enumerate() {
+            let engine_fps = gp
+                .map(|g| g.engine_fps)
+                .unwrap_or(crate::params::DEFAULT_ENGINE_FPS);
+            let duration_frames = if special.grant_duration_secs > 0.0 {
+                crate::params::seconds_to_frames_at_fps(special.grant_duration_secs, engine_fps)
+            } else {
+                0
+            };
+            for u in &unit_list {
+                let id = u.borrow().id;
+                let should_apply = special.scope == TraitBonusScope::ALL_TEAM
+                    || unit_traits.get(&id).map(|s| s.contains(trait_type)).unwrap_or(false);
+                if !should_apply {
+                    continue;
+                }
+                let listener_name = format!("Trait:{}:special:{}", def.name, fx_idx);
+                let listener = crate::status::StatusEffect::create_cause_effects(
+                    &listener_name,
+                    -1,
+                    team,
+                    format!("Trait:{}", def.name),
+                    StatusTag::Trait,
+                    fx_idx as i32,
+                    vec![special.effect.clone()],
+                    duration_frames,
+                );
+                crate::unit::Unit::upsert_cause_effect(u, listener, 0);
             }
         }
     }
@@ -228,7 +303,7 @@ pub fn remove_trait_effects(units: &[UnitRef]) {
     for u in units {
         u.borrow_mut()
             .active_status_effects
-            .retain(|e| !e.name.starts_with("Trait:"));
+            .retain(|e| !e.has_tag(StatusTag::Trait));
     }
 }
 

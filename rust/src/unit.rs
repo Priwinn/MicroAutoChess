@@ -11,7 +11,7 @@ use crate::rng::DeterministicRandom;
 use crate::SpellRef;
 use crate::status::{Damage, StatusEffect};
 use crate::traits::TraitType;
-use crate::types::{CombatEventType, DamageType, StatType, StatusEffectType, Team, UnitRarity, UnitType};
+use crate::types::{CombatEventType, DamageType, StatType, StatusEffectType, StatusTag, Team, UnitRarity, UnitType};
 use crate::{LogRef, Pos, UnitRef};
 
 #[derive(Debug)]
@@ -26,8 +26,10 @@ pub struct UnitStats {
     pub crit_dmg: f64,
     pub mana: f64,
     pub max_mana: f64,
-    pub move_speed: f64,
-    pub attack_speed: f64,
+    /// Base movement rate in cells per second.
+    pub base_move_speed: f64,
+    /// Base basic-attack rate in attacks per second.
+    pub base_attack_speed: f64,
     pub spell: Option<SpellRef>,
     pub initial_mana: f64,
 }
@@ -45,8 +47,8 @@ impl UnitStats {
             crit_dmg: self.crit_dmg,
             mana: self.mana,
             max_mana: self.max_mana,
-            move_speed: self.move_speed,
-            attack_speed: self.attack_speed,
+            base_move_speed: self.base_move_speed,
+            base_attack_speed: self.base_attack_speed,
             spell: self.spell.as_ref().map(|s| s.borrow().shallow_copy()),
             initial_mana: self.initial_mana,
         }
@@ -70,7 +72,13 @@ pub struct Unit {
     pub basic_attack_mana: f64,
     pub cost: i32,
     pub spell_crit: bool,
+    /// Board unit obtained while bench+board were full (carousel overflow):
+    /// sits past the level cap until space is made, else auto-sold at combat start.
+    pub overflow_pending: bool,
+    /// Saved overflow initiative carried into the next basic-attack timing check.
     pub basic_attack_overflow: f64,
+    /// Saved overflow initiative carried into the next movement timing check.
+    pub movement_overflow: f64,
     pub current_target: Option<Weak<RefCell<Unit>>>,
     pub buffs: HashMap<String, f64>,
     pub active_status_effects: Vec<StatusEffect>,
@@ -84,7 +92,10 @@ impl Unit {
     pub fn new(unit_type: UnitType, rarity: UnitRarity, team: Team, params: Rc<GameParams>) -> UnitRef {
         let stats = Self::default_stats(unit_type, &params);
         let initial_mana = stats.initial_mana;
-        let basic_attack_mana = params.default_basic_attack_mana;
+        let basic_attack_mana = params
+            .primary_role_definition(&unit_type)
+            .map(|r| r.mana_per_attack)
+            .unwrap_or(params.default_basic_attack_mana);
         let u = Unit {
             id: UNIT_COUNTER.fetch_add(1, Ordering::Relaxed),
             unit_type,
@@ -99,7 +110,9 @@ impl Unit {
             basic_attack_mana,
             cost: 1,
             spell_crit: false,
+            overflow_pending: false,
             basic_attack_overflow: 0.0,
+            movement_overflow: 0.0,
             current_target: None,
             buffs: HashMap::new(),
             active_status_effects: Vec::new(),
@@ -115,7 +128,7 @@ impl Unit {
     }
 
     fn default_stats(ut: UnitType, gp: &GameParams) -> UnitStats {
-        if let Some(cfg) = gp.unit_base_stats.get(&ut) {
+        if let Some(cfg) = gp.units.get(&ut).map(|u| &u.base_stats) {
             return UnitStats {
                 health: cfg.health,
                 attack: cfg.attack,
@@ -127,8 +140,8 @@ impl Unit {
                 crit_dmg: cfg.crit_dmg,
                 mana: 0.0,
                 max_mana: cfg.max_mana,
-                move_speed: 1.0,
-                attack_speed: cfg.attack_speed,
+                base_move_speed: cfg.base_move_speed,
+                base_attack_speed: cfg.base_attack_speed,
                 spell: crate::spells::create_spell(&cfg.spell_name, Some(gp)),
                 initial_mana: cfg.initial_mana,
             };
@@ -144,8 +157,8 @@ impl Unit {
             crit_dmg: 1.5,
             mana: 0.0,
             max_mana: 100.0,
-            move_speed: 1.0,
-            attack_speed: 1.0,
+            base_move_speed: 2.5,
+            base_attack_speed: 1.0,
             spell: None,
             initial_mana: 0.0,
         }
@@ -153,103 +166,377 @@ impl Unit {
 
     pub fn get_traits(ut: UnitType, gp: Option<&GameParams>) -> Vec<TraitType> {
         if let Some(gp) = gp {
-            if let Some(t) = gp.unit_traits.get(&ut) {
-                return t.clone();
+            if let Some(u) = gp.units.get(&ut) {
+                return u.traits.clone();
             }
         }
         crate::params::default_params()
-            .unit_traits
+            .units
             .get(&ut)
-            .cloned()
+            .map(|u| u.traits.clone())
             .unwrap_or_default()
     }
 
-    pub fn get_symbol(ut: UnitType) -> &'static str {
-        match ut {
-            UnitType::WARRIOR => "W",
-            UnitType::ARCHER => "A",
-            UnitType::MAGE => "M",
-            UnitType::TANK => "T",
-            UnitType::ASSASSIN => "S",
-            UnitType::LIGHTNING_MAGE => "LM",
-            UnitType::ICE_TANK => "IT",
-            UnitType::EARTH_TANK => "ET",
-            UnitType::FOREST_ARCHER => "FA",
-            UnitType::NONE => "U",
+    /// Token symbol from the unit's params (config-driven), falling back to
+    /// the unit key.
+    pub fn symbol(&self) -> &str {
+        self.params.unit_symbol(&self.unit_type)
+    }
+
+    /// Display name from the unit's params (config-driven).
+    pub fn display_name(&self) -> &str {
+        self.params.unit_name(&self.unit_type)
+    }
+
+    /// Legacy static helper; resolves against default config unless params
+    /// are supplied.
+    pub fn get_symbol(ut: UnitType, gp: Option<&GameParams>) -> String {
+        match gp {
+            Some(gp) => gp.unit_symbol(&ut).to_string(),
+            None => crate::params::default_params().unit_symbol(&ut).to_string(),
         }
     }
 
     fn stat_buff_additive(&self, stat: StatType) -> f64 {
         self.active_status_effects
             .iter()
-            .filter(|e| e.effect_type == StatusEffectType::STAT_BUFF && e.buff_stat == stat && !e.is_multiplicative && !e.is_expired())
+            .filter(|e| {
+                e.effect_type == StatusEffectType::STAT_BUFF
+                    && e.buff_stat == stat
+                    && !e.is_multiplicative
+                    && !e.has_tag(StatusTag::Sunder)
+                    && !e.has_tag(StatusTag::Shred)
+                    && !e.is_expired()
+            })
             .map(|e| e.buff_value)
             .sum()
     }
 
     fn stat_buff_multiplicative(&self, stat: StatType) -> f64 {
+        1.0 + self
+            .active_status_effects
+            .iter()
+            .filter(|e| {
+                e.effect_type == StatusEffectType::STAT_BUFF
+                    && e.buff_stat == stat
+                    && e.is_multiplicative
+                    && !e.has_tag(StatusTag::Sunder)
+                    && !e.has_tag(StatusTag::Shred)
+                    && !e.is_expired()
+            })
+            .map(|e| e.buff_value)
+            .sum::<f64>()
+    }
+
+    /// Strongest active percentage reduction (Sunder for Defense, Shred for
+    /// Resistance). Multiple sources coexist and tick independently, but only
+    /// the highest reduction applies; weaker ones take over when it expires.
+    fn percent_armor_resistance_reduction(&self, stat: StatType, tag: StatusTag) -> f64 {
         self.active_status_effects
             .iter()
-            .filter(|e| e.effect_type == StatusEffectType::STAT_BUFF && e.buff_stat == stat && e.is_multiplicative && !e.is_expired())
-            .fold(1.0, |acc, e| acc * (1.0 + e.buff_value))
+            .filter(|e| {
+                e.effect_type == StatusEffectType::STAT_BUFF
+                    && e.buff_stat == stat
+                    && e.has_tag(tag)
+                    && !e.is_expired()
+            })
+            .map(|e| (-e.buff_value).max(0.0))
+            .fold(0.0, f64::max)
+            .clamp(0.0, 1.0)
+    }
+
+    /// Equipped-item bonuses, applied live in the getters below so prep and
+    /// combat tooltips both reflect current equipment. (Previously items
+    /// only became STAT_BUFF effects inside CombatEngine setup, so prep
+    /// unit views never showed item stats and combat clones were the sole
+    /// consumers. Trait/spell buffs still flow through status effects.)
+    fn unconditional_max_health(&self) -> f64 {
+        let mult = self.params.star_multiplier(&self.params.star_health_multipliers, self.level);
+        let mut hp = self.base_stats.health * mult + self.stat_buff_additive(StatType::HEALTH);
+        for item in &self.equipped_items {
+            let def = item.borrow().get_definition(Some(&self.params));
+            for bonus in &def.bonuses {
+                if bonus.stat == StatType::HEALTH && !bonus.is_multiplicative {
+                    hp += bonus.value;
+                }
+            }
+        }
+        hp
+    }
+
+    /// Threshold check using the explicitly configured stat selector.
+    /// Health thresholds compare current HP against max HP * pct.
+    fn conditional_active(
+        above: Option<&crate::items::PercentThreshold>,
+        below: Option<&crate::items::PercentThreshold>,
+        current_hp: f64,
+        max_hp: f64,
+    ) -> bool {
+        if let Some(a) = above {
+            if a.stat != StatType::HEALTH {
+                return false;
+            }
+            if max_hp <= 0.0 || current_hp <= max_hp * a.pct {
+                return false;
+            }
+        }
+        if let Some(b) = below {
+            if b.stat != StatType::HEALTH {
+                return false;
+            }
+            if max_hp > 0.0 && current_hp >= max_hp * b.pct {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn item_stat_additive(&self, stat: StatType) -> f64 {
+        let mut sum = 0.0;
+        let max_hp = if stat == StatType::HEALTH { None } else { Some(self.unconditional_max_health()) };
+        for item in &self.equipped_items {
+            let def = item.borrow().get_definition(Some(&self.params));
+            for bonus in &def.bonuses {
+                if bonus.stat == stat && !bonus.is_multiplicative {
+                    sum += bonus.value;
+                }
+            }
+            if let Some(max_hp) = max_hp {
+                for cb in &def.conditional_bonuses {
+                    if cb.stat == stat
+                        && !cb.is_multiplicative
+                        && Self::conditional_active(cb.above.as_ref(), cb.below.as_ref(), self.current_health, max_hp)
+                    {
+                        sum += cb.value;
+                    }
+                }
+            }
+        }
+        sum
+    }
+
+    fn item_stat_multiplicative(&self, stat: StatType) -> f64 {
+        let mut sum = 0.0;
+        let max_hp = if stat == StatType::HEALTH { None } else { Some(self.unconditional_max_health()) };
+        for item in &self.equipped_items {
+            let def = item.borrow().get_definition(Some(&self.params));
+            for bonus in &def.bonuses {
+                if bonus.stat == stat && bonus.is_multiplicative {
+                    sum += bonus.value;
+                }
+            }
+            if let Some(max_hp) = max_hp {
+                for cb in &def.conditional_bonuses {
+                    if cb.stat == stat
+                        && cb.is_multiplicative
+                        && Self::conditional_active(cb.above.as_ref(), cb.below.as_ref(), self.current_health, max_hp)
+                    {
+                        sum += cb.value;
+                    }
+                }
+            }
+        }
+        1.0 + sum
     }
 
     pub fn get_max_health(&self) -> f64 {
-        let scale = self.params.health_scaling_per_level;
-        self.base_stats.health * (1.0 + (self.level - 1) as f64 * scale)
+        let mult = self.params.star_multiplier(&self.params.star_health_multipliers, self.level);
+        self.base_stats.health * mult
             + self.stat_buff_additive(StatType::HEALTH)
+            + self.item_stat_additive(StatType::HEALTH)
     }
 
     pub fn get_attack(&self) -> f64 {
-        let scale = self.params.attack_scaling_per_level;
-        let base = self.base_stats.attack * (1.0 + (self.level - 1) as f64 * scale);
-        (base + self.stat_buff_additive(StatType::ATTACK)) * self.stat_buff_multiplicative(StatType::ATTACK)
+        let mult = self.params.star_multiplier(&self.params.star_attack_multipliers, self.level);
+        let base = self.base_stats.attack * mult;
+        // Attack bonuses are additive percentages of base Attack (like
+        // Spell Power), except explicit "additional ... from all sources"
+        // multipliers such as Deathblade's passive.
+        base * (1.0 + self.stat_buff_additive(StatType::ATTACK) + self.item_stat_additive(StatType::ATTACK))
+            * (self.stat_buff_multiplicative(StatType::ATTACK) * self.item_stat_multiplicative(StatType::ATTACK))
     }
 
     pub fn get_defense(&self) -> f64 {
-        (self.base_stats.defense + self.stat_buff_additive(StatType::DEFENSE))
-            * self.stat_buff_multiplicative(StatType::DEFENSE)
+        let base = (self.base_stats.defense
+            + self.stat_buff_additive(StatType::DEFENSE)
+            + self.item_stat_additive(StatType::DEFENSE))
+            * (self.stat_buff_multiplicative(StatType::DEFENSE)
+                * self.item_stat_multiplicative(StatType::DEFENSE));
+        base * (1.0 - self.percent_armor_resistance_reduction(StatType::DEFENSE, StatusTag::Sunder))
     }
 
     pub fn get_resistance(&self) -> f64 {
-        (self.base_stats.resistance + self.stat_buff_additive(StatType::RESISTANCE))
-            * self.stat_buff_multiplicative(StatType::RESISTANCE)
+        let base = (self.base_stats.resistance
+            + self.stat_buff_additive(StatType::RESISTANCE)
+            + self.item_stat_additive(StatType::RESISTANCE))
+            * (self.stat_buff_multiplicative(StatType::RESISTANCE)
+                * self.item_stat_multiplicative(StatType::RESISTANCE));
+        base * (1.0 - self.percent_armor_resistance_reduction(StatType::RESISTANCE, StatusTag::Shred))
     }
 
+    /// Effective basic-attack rate in attacks per second: configured base
+    /// attack speed with additive percentage bonuses and multiplicative pools.
     pub fn get_attack_speed(&self) -> f64 {
         let old = *self.buffs.get("attack_speed").unwrap_or(&1.0);
-        let base = self.base_stats.attack_speed * old;
-        (base + self.stat_buff_additive(StatType::ATTACK_SPEED))
-            * self.stat_buff_multiplicative(StatType::ATTACK_SPEED)
+        let base = self.base_stats.base_attack_speed * old;
+        base * (1.0
+            + self.stat_buff_additive(StatType::ATTACK_SPEED)
+            + self.item_stat_additive(StatType::ATTACK_SPEED))
+            * (self.stat_buff_multiplicative(StatType::ATTACK_SPEED)
+                * self.item_stat_multiplicative(StatType::ATTACK_SPEED))
+    }
+
+    pub fn get_base_attack_speed(&self) -> f64 {
+        self.base_stats.base_attack_speed
+    }
+
+    /// Effective movement rate in cells per second.
+    pub fn get_move_speed(&self) -> f64 {
+        self.base_stats.base_move_speed
+    }
+
+    pub fn get_base_move_speed(&self) -> f64 {
+        self.base_stats.base_move_speed
+    }
+
+    /// Primary configured combat role definition, if the unit's roles list
+    /// contains a configured role.
+    pub fn role_definition(&self) -> Option<&crate::roles::RoleDefinition> {
+        self.params.primary_role_definition(&self.unit_type)
+    }
+
+    pub fn get_mana_per_attack(&self) -> f64 {
+        self.basic_attack_mana
+    }
+
+    /// Equal-distance targeting tiebreak weight from the unit's primary role
+    /// (higher wins only after attack distance/L2 distance ties).
+    pub fn get_targeting_priority(&self) -> f64 {
+        self.role_definition()
+            .map(|r| r.targeting_priority)
+            .unwrap_or(0.0)
+    }
+
+    /// Contested-movement priority from the unit's primary role (higher wins
+    /// when multiple units try to enter the same hex; attack speed breaks ties).
+    pub fn get_movement_priority(&self) -> f64 {
+        self.role_definition()
+            .map(|r| r.movement_priority)
+            .unwrap_or(0.0)
     }
 
     pub fn get_spell_power(&self) -> f64 {
-        (self.base_stats.spell_power + self.stat_buff_additive(StatType::SPELL_POWER))
-            * self.stat_buff_multiplicative(StatType::SPELL_POWER)
+        (self.base_stats.spell_power + self.stat_buff_additive(StatType::SPELL_POWER) + self.item_stat_additive(StatType::SPELL_POWER))
+            * (self.stat_buff_multiplicative(StatType::SPELL_POWER) * self.item_stat_multiplicative(StatType::SPELL_POWER))
     }
 
     pub fn get_mana_regen(&self) -> f64 {
         self.stat_buff_additive(StatType::MANA_REGEN)
+            + self.item_stat_additive(StatType::MANA_REGEN)
+            + self
+                .role_definition()
+                .map(|r| r.mana_regen_per_second)
+                .unwrap_or(0.0)
     }
 
     pub fn get_life_steal(&self) -> f64 {
         self.stat_buff_additive(StatType::LIFE_STEAL)
+            + self.item_stat_additive(StatType::LIFE_STEAL)
+            + self.role_definition().map(|r| r.omnivamp).unwrap_or(0.0)
+    }
+
+    pub fn get_omnivamp(&self) -> f64 {
+        self.get_life_steal()
+    }
+
+    pub fn get_crit_rate(&self) -> f64 {
+        (self.base_stats.crit_rate + self.stat_buff_additive(StatType::CRIT_RATE) + self.item_stat_additive(StatType::CRIT_RATE))
+            * (self.stat_buff_multiplicative(StatType::CRIT_RATE) * self.item_stat_multiplicative(StatType::CRIT_RATE))
+    }
+
+    pub fn get_crit_dmg(&self) -> f64 {
+        (self.base_stats.crit_dmg + self.stat_buff_additive(StatType::CRIT_DMG) + self.item_stat_additive(StatType::CRIT_DMG))
+            * (self.stat_buff_multiplicative(StatType::CRIT_DMG) * self.item_stat_multiplicative(StatType::CRIT_DMG))
+    }
+
+    /// Flat additive percentage stats (item bonuses + buffs): damage
+    /// reduction taken, damage amplification dealt, mana-gain amp,
+    /// healing/shielding received amp, and wound (healing reduction).
+    pub fn get_damage_reduction(&self) -> f64 {
+        (self.stat_buff_additive(StatType::DAMAGE_REDUCTION) + self.item_stat_additive(StatType::DAMAGE_REDUCTION)).clamp(-0.9, 0.9)
+    }
+
+    pub fn get_damage_amp(&self) -> f64 {
+        self.stat_buff_additive(StatType::DAMAGE_AMP) + self.item_stat_additive(StatType::DAMAGE_AMP)
+    }
+
+    pub fn get_mana_amp(&self) -> f64 {
+        self.stat_buff_additive(StatType::MANA_AMP) + self.item_stat_additive(StatType::MANA_AMP)
+    }
+
+    pub fn get_heal_amp(&self) -> f64 {
+        self.stat_buff_additive(StatType::HEAL_AMP) + self.item_stat_additive(StatType::HEAL_AMP)
+    }
+
+    pub fn get_wound_reduction(&self) -> f64 {
+        // Wound does not stack: only the strongest active source applies.
+        let strongest = self
+            .active_status_effects
+            .iter()
+            .filter(|e| {
+                e.effect_type == StatusEffectType::STAT_BUFF
+                    && e.buff_stat == StatType::WOUND
+                    && !e.is_expired()
+            })
+            .map(|e| e.buff_value)
+            .fold(0.0, f64::max);
+        (strongest + self.item_stat_additive(StatType::WOUND)).clamp(0.0, 0.9)
+    }
+
+    pub fn get_attack_damage_reduction(&self) -> f64 {
+        (self.stat_buff_additive(StatType::ATTACK_DAMAGE_REDUCTION)
+            + self.item_stat_additive(StatType::ATTACK_DAMAGE_REDUCTION))
+            .clamp(-0.9, 0.9)
+    }
+
+    pub fn get_damage_amp_vs_tank(&self) -> f64 {
+        self.stat_buff_additive(StatType::DAMAGE_AMP_VS_TANK) + self.item_stat_additive(StatType::DAMAGE_AMP_VS_TANK)
+    }
+
+    pub fn is_untargetable(&self) -> bool {
+        self.active_status_effects
+            .iter()
+            .any(|e| e.has_tag(StatusTag::Untargetable) && !e.is_expired())
+    }
+
+    pub fn is_invulnerable(&self) -> bool {
+        self.active_status_effects
+            .iter()
+            .any(|e| e.has_tag(StatusTag::Invulnerable) && !e.is_expired())
     }
 
     pub fn is_stunned(&self) -> bool {
+        // Unstoppable-tagged effects suppress stuns/CC.
+        if self
+            .active_status_effects
+            .iter()
+            .any(|e| e.has_tag(StatusTag::Unstoppable) && !e.is_expired())
+        {
+            return false;
+        }
         self.active_status_effects
             .iter()
-            .any(|e| e.effect_type == StatusEffectType::STUN && !e.is_expired())
+            .any(|e| (e.effect_type == StatusEffectType::STUN || e.has_tag(StatusTag::Stun)) && !e.is_expired())
     }
 
     pub fn is_mana_locked(&self) -> bool {
         self.active_status_effects.iter().any(|e| {
-            e.effect_type == StatusEffectType::SHIELD && !e.is_expired() && e.source_unit_id == self.id
+            e.has_tag(StatusTag::Shield) && !e.is_expired() && e.source_unit_id == self.id
         })
     }
 
     pub fn get_cost(&self) -> i32 {
-        (self.rarity as i32) * 3i32.pow((self.level - 1).max(0) as u32)
+        (self.rarity as i32) * self.params.star_cost_multiplier.pow((self.level - 1).max(0) as u32)
     }
 
     pub fn get_sell_value(&self) -> i32 {
@@ -259,7 +546,7 @@ impl Unit {
         if self.level == 1 {
             self.rarity as i32
         } else {
-            self.get_cost() - 1
+            (self.get_cost() - self.params.sellback_penalty).max(0)
         }
     }
 
@@ -269,21 +556,39 @@ impl Unit {
 
     pub fn add_basic_attack_mana(&mut self) {
         if !self.is_mana_locked() {
-            self.current_mana += self.basic_attack_mana;
+            self.current_mana += self.basic_attack_mana * (1.0 + self.get_mana_amp());
         }
     }
 
-    fn premigitation_mana(&mut self, dmg: f64) {
-        if !self.is_mana_locked() {
-            self.current_mana = (self.current_mana + self.params.pre_mitigation_mana_rate * dmg)
-                .min(self.base_stats.max_mana);
+    /// Role-based mana from taking damage. Units with a configured role only
+    /// gain it when `manaFromDamageTaken` is enabled (Tank); units without a
+    /// role fall back to the legacy global pre/post mitigation rates.
+    fn gain_damage_taken_mana(&mut self, raw_pre_mitigation: f64, actual_post_mitigation: f64) {
+        if self.is_mana_locked() {
+            return;
         }
-    }
-
-    fn postmigitation_mana(&mut self, dmg: f64) {
-        if !self.is_mana_locked() {
-            self.current_mana = (self.current_mana + self.params.post_mitigation_mana_rate * dmg)
-                .min(self.base_stats.max_mana);
+        let (pre_rate, post_rate, cap) = match self.role_definition() {
+            Some(role) => {
+                if !role.mana_from_damage_taken {
+                    return;
+                }
+                (
+                    role.pre_mitigation_mana_rate,
+                    role.post_mitigation_mana_rate,
+                    role.damage_taken_mana_cap,
+                )
+            }
+            None => (
+                self.params.pre_mitigation_mana_rate,
+                self.params.post_mitigation_mana_rate,
+                0.0,
+            ),
+        };
+        let raw_gain = pre_rate * raw_pre_mitigation + post_rate * actual_post_mitigation;
+        let capped = if cap > 0.0 { raw_gain.min(cap) } else { raw_gain };
+        if capped > 0.0 {
+            let amp = 1.0 + self.get_mana_amp();
+            self.current_mana = (self.current_mana + capped * amp).min(self.base_stats.max_mana);
         }
     }
 
@@ -302,6 +607,7 @@ impl Unit {
         self.current_mana = self.base_stats.initial_mana;
         self.current_target = None;
         self.basic_attack_overflow = 0.0;
+        self.movement_overflow = 0.0;
         if let Some(s) = &self.base_stats.spell {
             s.borrow_mut().round_reset();
         }
@@ -325,6 +631,39 @@ impl Unit {
                 log.borrow_mut().push(ev);
             }
         }
+    }
+
+    /// Insert or refresh a granted cause/effect listener buff (same name and
+    /// source id refreshes duration/definition while preserving runtime
+    /// counters/cooldowns when the effect count is unchanged).
+    pub fn upsert_cause_effect(unit: &UnitRef, mut effect: StatusEffect, frame_number: i32) {
+        effect.applied_frame = frame_number;
+        {
+            let mut u = unit.borrow_mut();
+            if let Some(existing) = u.active_status_effects.iter_mut().find(|e| {
+                e.effect_type == StatusEffectType::CAUSE_EFFECTS
+                    && e.name == effect.name
+                    && e.source_unit_id == effect.source_unit_id
+            }) {
+                existing.remaining_duration = effect.remaining_duration;
+                existing.total_duration = effect.total_duration;
+                existing.permanent = effect.permanent;
+                existing.applied_frame = frame_number;
+                existing.tags = effect.tags;
+                existing.cause_effects = effect.cause_effects;
+                existing.cause_source = effect.cause_source;
+                existing.cause_source_tag = effect.cause_source_tag;
+                existing.cause_fx_index = effect.cause_fx_index;
+                let n = existing.cause_effects.len();
+                if existing.cause_next_frames.len() != n {
+                    existing.cause_next_frames = vec![0; n];
+                    existing.cause_counts = vec![0; n];
+                    existing.cause_once_used = vec![false; n];
+                }
+                return;
+            }
+        }
+        Self::apply_status_effect(unit, effect, frame_number);
     }
 
     pub fn apply_status_effect(unit: &UnitRef, mut effect: StatusEffect, frame_number: i32) {
@@ -359,25 +698,80 @@ impl Unit {
     }
 
     pub fn tick_status_effects(unit: &UnitRef, frame_number: i32, rng: &mut DeterministicRandom) {
-        // Take effects out so ticking (which may damage this unit) doesn't
-        // hold a borrow on the same RefCell.
-        let mut effects = {
-            let mut u = unit.borrow_mut();
-            std::mem::take(&mut u.active_status_effects)
+        // Fast path: permanent stat buffs/markers/trigger listeners never
+        // tick, so units carrying only those skip the tick machinery entirely.
+        let needs_tick = {
+            let u = unit.borrow();
+            u.active_status_effects.iter().any(|e| e.requires_tick())
         };
-        let mut kept: Vec<StatusEffect> = Vec::new();
-        let mut expired_names: Vec<String> = Vec::new();
-        for e in effects.iter_mut() {
-            if !e.is_expired() {
-                e.tick(unit, frame_number, rng);
-            }
+        if !needs_tick {
+            return;
         }
-        for e in effects.into_iter() {
-            if e.is_expired() {
-                expired_names.push(e.name.clone());
-            } else {
-                kept.push(e);
+        let has_active_dot = {
+            let u = unit.borrow();
+            u.active_status_effects
+                .iter()
+                .any(|e| e.effect_type == StatusEffectType::DOT && !e.is_expired())
+        };
+        let mut expired_names: Vec<String> = Vec::new();
+        if !has_active_dot {
+            // No active DoT can damage this unit during the tick, so advance
+            // durations in place without relocating/allocating the Vec.
+            let mut u = unit.borrow_mut();
+            u.active_status_effects.retain_mut(|e| {
+                if !e.is_expired() {
+                    e.tick_time();
+                }
+                if e.is_expired() {
+                    expired_names.push(e.name.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+        } else {
+            // Take effects out so DoT ticks (which may damage this unit)
+            // don't hold a borrow on the same RefCell.
+            let mut effects = {
+                let mut u = unit.borrow_mut();
+                std::mem::take(&mut u.active_status_effects)
+            };
+            let mut kept: Vec<StatusEffect> = Vec::with_capacity(effects.len());
+            // Burns do not stack: all active burns tick down, but only the
+            // strongest currently active burn deals damage. Weaker burns take
+            // over automatically when stronger ones expire.
+            let strongest_burn_id = effects
+                .iter()
+                .filter(|e| {
+                    e.effect_type == StatusEffectType::DOT
+                        && e.has_tag(StatusTag::Burn)
+                        && !e.is_expired()
+                })
+                .max_by(|a, b| {
+                    a.dot_damage_per_tick
+                        .partial_cmp(&b.dot_damage_per_tick)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .map(|e| e.id);
+            for e in effects.iter_mut() {
+                if !e.is_expired() {
+                    if e.effect_type == StatusEffectType::DOT {
+                        let dot_active =
+                            !e.has_tag(StatusTag::Burn) || Some(e.id) == strongest_burn_id;
+                        e.tick_with_active(unit, frame_number, rng, dot_active);
+                    } else {
+                        e.tick_time();
+                    }
+                }
             }
+            for e in effects.into_iter() {
+                if e.is_expired() {
+                    expired_names.push(e.name.clone());
+                } else {
+                    kept.push(e);
+                }
+            }
+            unit.borrow_mut().active_status_effects = kept;
         }
         for name in expired_names {
             let (ut, pos) = {
@@ -402,39 +796,51 @@ impl Unit {
             };
             unit.borrow().push_log(ev);
         }
-        unit.borrow_mut().active_status_effects = kept;
     }
 
     pub fn take_damage(target: &UnitRef, dmg: Damage, source: Option<&UnitRef>, spell_name: &str) -> f64 {
         debug_assert!(!dmg.heal, "healing must use heal()");
+        // Untargetable only blocks targeting; damage such as DoTs/AoE still
+        // applies. Only Invulnerable blocks incoming damage.
+        if target.borrow().is_invulnerable() {
+            return 0.0;
+        }
         // Snapshot source facts before borrowing target.
-        let (src_id, src_type_name, src_alive, src_lifesteal, src_is_self) = match source {
+        let (src_id, src_type_name, src_alive, src_lifesteal, src_is_self, src_amp) = match source {
             Some(s) => {
                 let b = s.borrow();
-                (Some(b.id), format!("{:?}", b.unit_type), b.is_alive(), b.get_life_steal(), Rc::ptr_eq(s, target))
+                (Some(b.id), format!("{:?}", b.unit_type), b.is_alive(), b.get_life_steal(), Rc::ptr_eq(s, target), b.get_damage_amp())
             }
-            None => (None, "Unknown".to_string(), false, 0.0, false),
+            None => (None, "Unknown".to_string(), false, 0.0, false, 0.0),
         };
         let _ = src_id;
 
         let (actual_damage, mitigated_amount, died, target_type_name, target_pos) = {
             let mut t = target.borrow_mut();
-            t.premigitation_mana(dmg.value);
+            let vs_tank = t.params.unit_has_role(&t.unit_type, "TANK");
+            let src_amp_total = src_amp
+                + match source {
+                    Some(s) if vs_tank => s.borrow().get_damage_amp_vs_tank(),
+                    _ => 0.0,
+                };
+            let raw = dmg.value * (1.0 + src_amp_total);
             let armor_const = t.params.armor_constant;
             let min_dmg = t.params.min_mitigated_damage;
-            let mitigated = match dmg.dmg_type {
+            let dr = t.get_damage_reduction()
+                + if dmg.is_attack { t.get_attack_damage_reduction() } else { 0.0 };
+            let mitigated = (match dmg.dmg_type {
                 Some(DamageType::PHYSICAL) => {
-                    (dmg.value * armor_const / (armor_const + t.get_defense())).max(min_dmg)
+                    (raw * armor_const / (armor_const + t.get_defense())).max(min_dmg)
                 }
                 Some(DamageType::MAGICAL) => {
-                    (dmg.value * armor_const / (armor_const + t.get_resistance())).max(min_dmg)
+                    (raw * armor_const / (armor_const + t.get_resistance())).max(min_dmg)
                 }
-                _ => dmg.value,
-            };
+                _ => raw,
+            }) * (1.0 - dr);
             let after_shield = t.absorb_shields(mitigated);
             let actual = after_shield.min(t.current_health);
             t.current_health -= actual;
-            t.postmigitation_mana(actual);
+            t.gain_damage_taken_mana(raw, actual);
             let mut m = dmg.value - mitigated;
             if m < 0.0 {
                 m = 0.0;
@@ -510,7 +916,8 @@ impl Unit {
         let (ut_name, pos) = {
             let mut t = target.borrow_mut();
             let mh = t.get_max_health();
-            t.current_health = (t.current_health + dmg.value).min(mh);
+            let amount = dmg.value * (1.0 + t.get_heal_amp()) * (1.0 - t.get_wound_reduction());
+            t.current_health = (t.current_health + amount).min(mh);
             (format!("{:?}", t.unit_type), t.position)
         };
         let ev = CombatEvent {
@@ -534,8 +941,8 @@ impl Unit {
 
     pub fn get_basic_final_damage(&self, crit_roll: f64) -> (f64, bool) {
         let base = self.get_attack();
-        if crit_roll < self.base_stats.crit_rate {
-            ((base * self.base_stats.crit_dmg) as i32 as f64, true)
+        if crit_roll < self.get_crit_rate() {
+            ((base * self.get_crit_dmg()) as i32 as f64, true)
         } else {
             (base, false)
         }
@@ -573,7 +980,9 @@ impl Unit {
                     um.current_mana = b.current_mana;
                     um.basic_attack_mana = b.basic_attack_mana;
                     um.basic_attack_overflow = b.basic_attack_overflow;
+                    um.movement_overflow = b.movement_overflow;
                     um.spell_crit = b.spell_crit;
+                    um.overflow_pending = b.overflow_pending;
                     um.position = b.position;
                     um.initial_position = b.initial_position;
                     um.planned_position = b.planned_position;

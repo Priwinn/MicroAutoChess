@@ -1,302 +1,230 @@
 use std::cell::RefCell;
-use std::rc::Weak;
 use std::collections::HashSet;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
-use crate::params::{GameParams, SpellParamsConfig};
+use crate::params::{
+    GameParams, SpellDefinition, SpellEffectConfig, SpellEffectKind, SpellEffectTarget,
+    SpellTargetKind,
+};
 use crate::status::{Damage, StatusEffect};
-use crate::types::DamageType;
-use crate::Pos;
-use crate::{BoardRef, SpellRef, UnitRef};
+use crate::types::{DamageType, StatType, StatusEffectType, StatusTag};
+use crate::{BoardRef, Pos, SpellRef, UnitRef};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SpellKind {
-    single_target_magic_damage_splash,
-    chain_magic_damage,
-    SpinSlash,
-    SelfShield,
-    self_heal,
-    AssassinBlink,
-    AttackSpeedBuff,
-    single_target_physical_damage_stun,
-    aoe_magic_damage_stun,
-    single_target_magic_damage_dot,
-}
-
-pub fn spell_kind_by_name(name: &str) -> Option<SpellKind> {
-    Some(match name {
-        "single_target_magic_damage_splash" => SpellKind::single_target_magic_damage_splash,
-        "chain_magic_damage" => SpellKind::chain_magic_damage,
-        "adjacent_physical_damage" => SpellKind::SpinSlash,
-        "self_shield" => SpellKind::SelfShield,
-        "self_heal" => SpellKind::self_heal,
-        "blink_lowest_health_physical_damage" => SpellKind::AssassinBlink,
-        "self_attack_speed_buff" => SpellKind::AttackSpeedBuff,
-        "single_target_physical_damage_stun" => SpellKind::single_target_physical_damage_stun,
-        "aoe_magic_damage_stun" => SpellKind::aoe_magic_damage_stun,
-        "single_target_magic_damage_dot" => SpellKind::single_target_magic_damage_dot,
-        _ => return None,
-    })
-}
-
-pub fn spell_name(kind: SpellKind) -> &'static str {
-    match kind {
-        SpellKind::single_target_magic_damage_splash => "single_target_magic_damage_splash",
-        SpellKind::chain_magic_damage => "chain_magic_damage",
-        SpellKind::SpinSlash => "adjacent_physical_damage",
-        SpellKind::SelfShield => "self_shield",
-        SpellKind::self_heal => "self_heal",
-        SpellKind::AssassinBlink => "blink_lowest_health_physical_damage",
-        SpellKind::AttackSpeedBuff => "self_attack_speed_buff",
-        SpellKind::single_target_physical_damage_stun => "single_target_physical_damage_stun",
-        SpellKind::aoe_magic_damage_stun => "aoe_magic_damage_stun",
-        SpellKind::single_target_magic_damage_dot => "single_target_magic_damage_dot",
-    }
-}
-
+/// Runtime spell instance. All behavior, scaling, targeting, description
+/// template, and visuals come from a config-defined `SpellDefinition`; no
+/// spell names or spell implementations are compiled in.
 #[derive(Debug)]
 pub struct Spell {
     pub name: String,
-    pub kind: SpellKind,
+    pub definition: SpellDefinition,
+    pub level: i32,
     pub range: f64,
-    pub spell_delay: i32,
+    pub spell_delay_secs: f64,
     pub ranged: bool,
     /// C# AbstractSpell.SpellPower (never updated from the caster in C#; stays 1.0).
     pub spell_power: f64,
     pub target: Option<Weak<RefCell<crate::unit::Unit>>>,
     pub target_position: Option<Pos>,
-    pub config: Option<SpellParamsConfig>,
-    // Mutable leveled/config state (per-kind fields, C# private props).
-    pub damage: f64,
-    pub aoe_splash_ratio: f64,
-    pub bounces: i32,
-    pub damage_reduction: f64,
-    pub shield_amount: f64,
-    pub shield_duration: i32,
-    pub heal_amount: f64,
-    pub buff_amount: f64,
-    pub stun_duration: i32,
-    pub radius: i32,
-    pub dot_damage_per_tick: f64,
-    pub dot_duration: i32,
-    pub tick_interval: i32,
-    pub blink_range: i32,
-    pub blink_initial_range: i32,
-    pub blink_range_increase: i32,
+    /// Dynamic target range for in-range target kinds (reset per round,
+    /// increased per cast when configured).
+    pub target_range: i32,
     pub last_chain_positions: Vec<Pos>,
     pub original_target: Option<Weak<RefCell<crate::unit::Unit>>>,
 }
 
 impl Spell {
-    fn base(kind: SpellKind) -> Spell {
-        let (mut range, mut delay, mut ranged) = (1.0f64, 2i32, false);
-        let mut s = Spell {
-            name: spell_name(kind).to_string(),
-            kind,
+    pub fn from_definition(key: &str, definition: SpellDefinition) -> Self {
+        let name = if definition.name.trim().is_empty() {
+            key.to_string()
+        } else {
+            definition.name.clone()
+        };
+        let target_range = definition.target.initial_range;
+        let range = definition.range;
+        let spell_delay_secs = definition.spell_delay_secs;
+        let ranged = definition.ranged;
+        Self {
+            name,
+            definition,
+            level: 1,
             range,
-            spell_delay: delay,
+            spell_delay_secs,
             ranged,
             spell_power: 1.0,
             target: None,
             target_position: None,
-            config: None,
-            damage: 0.0,
-            aoe_splash_ratio: 0.5,
-            bounces: 3,
-            damage_reduction: 0.25,
-            shield_amount: 300.0,
-            shield_duration: 60,
-            heal_amount: 100.0,
-            buff_amount: 0.25,
-            stun_duration: 0,
-            radius: 1,
-            dot_damage_per_tick: 20.0,
-            dot_duration: 100,
-            tick_interval: 5,
-            blink_range: 3,
-            blink_initial_range: 3,
-            blink_range_increase: 1,
+            target_range,
             last_chain_positions: Vec::new(),
             original_target: None,
-        };
-        match kind {
-            SpellKind::single_target_magic_damage_splash => {
-                ranged = true;
-                delay = 2;
-                range = 5.0;
-                s.damage = 250.0;
-            }
-            SpellKind::chain_magic_damage => {
-                ranged = true;
-                delay = 2;
-                range = 5.0;
-                s.damage = 200.0;
-            }
-            SpellKind::SpinSlash => {
-                delay = 2;
-                s.damage = 100.0;
-            }
-            SpellKind::SelfShield => {
-                delay = 1;
-            }
-            SpellKind::self_heal => {
-                delay = 1;
-            }
-            SpellKind::AssassinBlink => {
-                delay = 3;
-                ranged = true;
-                s.damage = 100.0;
-                // NOTE: C# AssassinBlink hides Range with an int property;
-                // the base double Range used by the engine stays 1.0.
-            }
-            SpellKind::AttackSpeedBuff => {
-                delay = 1;
-            }
-            SpellKind::single_target_physical_damage_stun => {
-                delay = 2;
-                s.damage = 80.0;
-                s.stun_duration = 15;
-            }
-            SpellKind::aoe_magic_damage_stun => {
-                delay = 20;
-                s.damage = 60.0;
-                s.stun_duration = 10;
-            }
-            SpellKind::single_target_magic_damage_dot => {
-                delay = 2;
-                range = 4.0;
-            }
-        }
-        s.range = range;
-        s.spell_delay = delay;
-        s.ranged = ranged;
-        let _ = (range, delay, ranged);
-        s
-    }
-
-    fn init_from_config(&mut self) {
-        let Some(cfg) = self.config.clone() else { return };
-        match self.kind {
-            SpellKind::single_target_magic_damage_splash => {
-                self.damage = cfg.base_damage;
-                self.aoe_splash_ratio = cfg.aoe_splash_ratio;
-                self.spell_delay = cfg.spell_delay;
-                self.range = cfg.range;
-                self.ranged = cfg.ranged;
-            }
-            SpellKind::chain_magic_damage => {
-                self.damage = cfg.base_damage;
-                self.bounces = cfg.bounces;
-                self.damage_reduction = cfg.damage_reduction;
-                self.spell_delay = cfg.spell_delay;
-                self.range = cfg.range;
-                self.ranged = cfg.ranged;
-            }
-            SpellKind::SpinSlash => {
-                self.damage = cfg.base_damage;
-                self.spell_delay = cfg.spell_delay;
-                self.ranged = cfg.ranged;
-            }
-            SpellKind::SelfShield => {
-                self.shield_amount = cfg.shield_amount;
-                self.shield_duration = cfg.shield_duration;
-                self.spell_delay = cfg.spell_delay;
-                self.ranged = cfg.ranged;
-            }
-            SpellKind::self_heal => {
-                self.heal_amount = cfg.heal_amount;
-                self.spell_delay = cfg.spell_delay;
-                self.ranged = cfg.ranged;
-            }
-            SpellKind::AssassinBlink => {
-                self.damage = cfg.base_damage;
-                self.blink_initial_range = cfg.initial_range;
-                self.blink_range_increase = cfg.range_increase_per_cast;
-                self.blink_range = self.blink_initial_range;
-                self.spell_delay = cfg.spell_delay;
-                self.ranged = cfg.ranged;
-            }
-            SpellKind::AttackSpeedBuff => {
-                self.buff_amount = cfg.buff_amount;
-                self.spell_delay = cfg.spell_delay;
-                self.ranged = cfg.ranged;
-            }
-            SpellKind::single_target_physical_damage_stun => {
-                self.damage = cfg.base_damage;
-                self.stun_duration = cfg.stun_duration;
-                self.spell_delay = cfg.spell_delay;
-                self.ranged = cfg.ranged;
-            }
-            SpellKind::aoe_magic_damage_stun => {
-                self.damage = cfg.base_damage;
-                self.stun_duration = cfg.stun_duration;
-                self.radius = cfg.radius;
-                self.spell_delay = cfg.spell_delay;
-                self.ranged = cfg.ranged;
-            }
-            SpellKind::single_target_magic_damage_dot => {
-                self.dot_damage_per_tick = cfg.dot_damage_per_tick;
-                self.dot_duration = cfg.dot_duration;
-                self.tick_interval = cfg.tick_interval;
-                self.spell_delay = cfg.spell_delay;
-                self.range = cfg.range;
-                self.ranged = cfg.ranged;
-            }
         }
     }
 
-    /// C# Description() text (values use current fields × SpellPower, int-truncated).
+    fn scaled_f(base: f64, per_level: f64, level: i32) -> f64 {
+        base + (level - 1).max(0) as f64 * per_level
+    }
+
+    fn scaled_i(base: i32, per_level: i32, level: i32) -> i32 {
+        base + (level - 1).max(0) * per_level
+    }
+
+    fn fmt_seconds(v: f64) -> String {
+        if !v.is_finite() {
+            return "0".to_string();
+        }
+        if (v - v.round()).abs() < 1e-9 {
+            return format!("{}", v.round() as i64);
+        }
+        let s = format!("{v:.3}");
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+
+    /// Unified status tags for effects cast by this spell: shared Spell
+    /// source tag + effect-category tags + spell-wide tags + effect tags.
+    pub fn effect_tags(&self, extra: &[StatusTag], effect_tags: &[StatusTag]) -> Vec<StatusTag> {
+        let mut tags = vec![StatusTag::Spell];
+        tags.extend_from_slice(extra);
+        tags.extend_from_slice(&self.definition.tags);
+        tags.extend_from_slice(effect_tags);
+        tags
+    }
+
+    fn first_effect(&self, kind: SpellEffectKind) -> Option<&SpellEffectConfig> {
+        self.definition.effects.iter().find(|e| e.kind == kind)
+    }
+
+    fn template_value(&self, key: &str) -> Option<String> {
+        match key {
+            "damage" => {
+                let e = self.first_effect(SpellEffectKind::DAMAGE)?;
+                let v = Self::scaled_f(e.base_damage, e.damage_per_level, self.level) * self.spell_power;
+                Some((v as i32).to_string())
+            }
+            "splash_damage" => {
+                let e = self
+                    .definition
+                    .effects
+                    .iter()
+                    .find(|e| e.kind == SpellEffectKind::DAMAGE && e.splash_ratio > 0.0)?;
+                let v = Self::scaled_f(e.base_damage, e.damage_per_level, self.level)
+                    * self.spell_power
+                    * e.splash_ratio;
+                Some((v as i32).to_string())
+            }
+            "bounces" => {
+                let e = self
+                    .definition
+                    .effects
+                    .iter()
+                    .find(|e| e.kind == SpellEffectKind::DAMAGE && e.chain_bounces > 0)?;
+                Some(Self::scaled_i(e.chain_bounces, e.chain_bounces_per_level, self.level).to_string())
+            }
+            "damage_reduction_pct" => {
+                let e = self
+                    .definition
+                    .effects
+                    .iter()
+                    .find(|e| e.kind == SpellEffectKind::DAMAGE && e.chain_bounces > 0)?;
+                Some(((e.chain_damage_reduction * 100.0) as i32).to_string())
+            }
+            "shield_amount" => {
+                let e = self.first_effect(SpellEffectKind::SHIELD)?;
+                let v = Self::scaled_f(e.amount, e.amount_per_level, self.level) * self.spell_power;
+                Some((v as i32).to_string())
+            }
+            "shield_duration" => {
+                let e = self.first_effect(SpellEffectKind::SHIELD)?;
+                let secs = Self::scaled_f(
+                    e.duration_secs,
+                    e.duration_per_level_secs,
+                    self.level,
+                );
+                Some(Self::fmt_seconds(secs))
+            }
+            "heal_amount" => {
+                let e = self.first_effect(SpellEffectKind::HEAL)?;
+                let v = Self::scaled_f(e.amount, e.amount_per_level, self.level) * self.spell_power;
+                Some((v as i32).to_string())
+            }
+            "buff_pct" => {
+                let e = self.first_effect(SpellEffectKind::STAT_BUFF)?;
+                let v = Self::scaled_f(e.amount, e.amount_per_level, self.level) * 100.0;
+                Some(format!("{v:.1}"))
+            }
+            "stun_duration" => {
+                let e = self.first_effect(SpellEffectKind::STUN)?;
+                let secs = Self::scaled_f(
+                    e.duration_secs,
+                    e.duration_per_level_secs,
+                    self.level,
+                );
+                Some(Self::fmt_seconds(secs))
+            }
+            "radius" => {
+                let e = self
+                    .definition
+                    .effects
+                    .iter()
+                    .find(|e| e.kind == SpellEffectKind::STUN)
+                    .or_else(|| self.first_effect(SpellEffectKind::DAMAGE))?;
+                Some(e.radius.to_string())
+            }
+            "dot_damage" => {
+                let e = self.first_effect(SpellEffectKind::DOT)?;
+                let v = Self::scaled_f(e.damage_per_tick, e.damage_per_tick_per_level, self.level)
+                    * self.spell_power;
+                Some((v as i32).to_string())
+            }
+            "tick_interval" => {
+                let e = self.first_effect(SpellEffectKind::DOT)?;
+                Some(Self::fmt_seconds(e.tick_interval_secs))
+            }
+            "dot_duration" => {
+                let e = self.first_effect(SpellEffectKind::DOT)?;
+                let secs = Self::scaled_f(
+                    e.duration_secs,
+                    e.duration_per_level_secs,
+                    self.level,
+                );
+                Some(Self::fmt_seconds(secs))
+            }
+            "target_range" => Some(self.target_range.to_string()),
+            "range_increase_per_cast" => {
+                Some(self.definition.target.range_increase_per_cast.to_string())
+            }
+            "range" => Some(self.range.to_string()),
+            _ => None,
+        }
+    }
+
+    /// Description generated from the spell's configured template with live
+    /// level-scaled effect values substituted.
     pub fn description(&self) -> String {
-        let sp = self.spell_power;
-        match self.kind {
-            SpellKind::single_target_magic_damage_splash => format!(
-                "Deals {} magical damage to a target and {} to adjacent enemies.",
-                (self.damage * sp) as i32,
-                (self.damage * self.aoe_splash_ratio * sp) as i32
-            ),
-            SpellKind::chain_magic_damage => format!(
-                "Deals {} magical damage to a target, then bounces to {} nearby enemies with {}% reduced damage each bounce.",
-                (self.damage * sp) as i32,
-                self.bounces,
-                (self.damage_reduction * 100.0) as i32
-            ),
-            SpellKind::SpinSlash => format!(
-                "Deals {} physical damage to all adjacent enemy units.",
-                (self.damage * sp) as i32
-            ),
-            SpellKind::SelfShield => format!(
-                "Grants the caster a shield that absorbs {} damage for {} frames.",
-                (self.shield_amount * sp) as i32,
-                self.shield_duration
-            ),
-            SpellKind::self_heal => format!("Heals the caster for {} health.", (self.heal_amount * sp) as i32),
-            SpellKind::AssassinBlink => format!(
-                "Blinks to the weakest enemy within {} cells and deals {} physical damage. Range increases by 1 each cast.",
-                self.blink_range,
-                (self.damage * sp) as i32
-            ),
-            SpellKind::AttackSpeedBuff => format!(
-                "Increases the caster's attack speed by {:.1}%. Stacks with multiple casts.",
-                self.buff_amount * 100.0
-            ),
-            SpellKind::single_target_physical_damage_stun => format!(
-                "Deals {} physical damage and stuns the target for {} frames.",
-                (self.damage * sp) as i32,
-                self.stun_duration
-            ),
-            SpellKind::aoe_magic_damage_stun => format!(
-                "Deals {} magical damage and stuns all enemies within {} hex for {} frames.",
-                (self.damage * sp) as i32,
-                self.radius,
-                self.stun_duration
-            ),
-            SpellKind::single_target_magic_damage_dot => format!(
-                "Applies a poison dealing {} magical damage every {} frames for {} frames. Prioritizes unaffected targets.",
-                (self.dot_damage_per_tick * sp) as i32,
-                self.tick_interval,
-                self.dot_duration
-            ),
+        let template = &self.definition.description;
+        if template.trim().is_empty() {
+            return format!("Casts {}.", self.name);
         }
+        let mut out = String::new();
+        let mut rest = template.as_str();
+        while let Some(start) = rest.find('{') {
+            out.push_str(&rest[..start]);
+            let after = &rest[start + 1..];
+            let Some(end) = after.find('}') else {
+                out.push('{');
+                rest = after;
+                continue;
+            };
+            let key = &after[..end];
+            if let Some(v) = self.template_value(key) {
+                out.push_str(&v);
+            } else {
+                out.push('{');
+                out.push_str(key);
+                out.push('}');
+            }
+            rest = &after[end + 1..];
+        }
+        out.push_str(rest);
+        out
     }
 
     pub fn target_unit(&self) -> Option<UnitRef> {
@@ -311,30 +239,15 @@ impl Spell {
     pub fn shallow_copy(&self) -> SpellRef {
         Rc::new(RefCell::new(Spell {
             name: self.name.clone(),
-            kind: self.kind,
+            definition: self.definition.clone(),
+            level: self.level,
             range: self.range,
-            spell_delay: self.spell_delay,
+            spell_delay_secs: self.spell_delay_secs,
             ranged: self.ranged,
             spell_power: self.spell_power,
             target: self.target.clone(),
             target_position: self.target_position,
-            config: self.config.clone(),
-            damage: self.damage,
-            aoe_splash_ratio: self.aoe_splash_ratio,
-            bounces: self.bounces,
-            damage_reduction: self.damage_reduction,
-            shield_amount: self.shield_amount,
-            shield_duration: self.shield_duration,
-            heal_amount: self.heal_amount,
-            buff_amount: self.buff_amount,
-            stun_duration: self.stun_duration,
-            radius: self.radius,
-            dot_damage_per_tick: self.dot_damage_per_tick,
-            dot_duration: self.dot_duration,
-            tick_interval: self.tick_interval,
-            blink_range: self.blink_range,
-            blink_initial_range: self.blink_initial_range,
-            blink_range_increase: self.blink_range_increase,
+            target_range: self.target_range,
             last_chain_positions: self.last_chain_positions.clone(),
             original_target: self.original_target.clone(),
         }))
@@ -343,77 +256,31 @@ impl Spell {
     pub fn round_reset(&mut self) {
         self.target = None;
         self.target_position = None;
-        match self.kind {
-            SpellKind::AssassinBlink => self.blink_range = self.blink_initial_range,
-            SpellKind::chain_magic_damage => self.last_chain_positions.clear(),
-            SpellKind::single_target_magic_damage_dot => self.original_target = None,
-            _ => {}
-        }
+        self.target_range = self.definition.target.initial_range;
+        self.last_chain_positions.clear();
+        self.original_target = None;
     }
 
     pub fn update_level(&mut self, new_level: i32) {
-        let lvl = (new_level - 1) as f64;
-        let cfg = self.config.clone();
-        let base = |f: &dyn Fn(&SpellParamsConfig) -> f64, d: f64| cfg.as_ref().map(f).unwrap_or(d);
-        match self.kind {
-            SpellKind::single_target_magic_damage_splash | SpellKind::SpinSlash | SpellKind::AssassinBlink => {
-                let (bd, bl) = match self.kind {
-                    SpellKind::single_target_magic_damage_splash => (250.0, 125.0),
-                    SpellKind::SpinSlash => (100.0, 50.0),
-                    _ => (100.0, 50.0),
-                };
-                self.damage = base(&|c| c.base_damage, bd) + lvl * base(&|c| c.damage_per_level, bl);
-            }
-            SpellKind::chain_magic_damage => {
-                self.damage = base(&|c| c.base_damage, 200.0) + lvl * base(&|c| c.damage_per_level, 100.0);
-                // C# assigns Bounces twice; the second assignment wins (replicated).
-                self.bounces = 3 + (new_level - 1);
-            }
-            SpellKind::SelfShield => {
-                self.shield_amount = base(&|c| c.shield_amount, 300.0) + lvl * base(&|c| c.shield_per_level, 150.0);
-            }
-            SpellKind::self_heal => {
-                self.heal_amount = base(&|c| c.heal_amount, 100.0) + lvl * base(&|c| c.heal_per_level, 50.0);
-            }
-            SpellKind::AttackSpeedBuff => {
-                self.buff_amount = base(&|c| c.buff_amount, 0.25) + lvl * base(&|c| c.buff_per_level, 0.025);
-            }
-            SpellKind::single_target_physical_damage_stun => {
-                self.damage = base(&|c| c.base_damage, 80.0) + lvl * base(&|c| c.damage_per_level, 40.0);
-                self.stun_duration = cfg.as_ref().map(|c| c.stun_duration).unwrap_or(15)
-                    + (new_level - 1) * cfg.as_ref().map(|c| c.stun_duration_per_level).unwrap_or(3);
-            }
-            SpellKind::aoe_magic_damage_stun => {
-                self.damage = base(&|c| c.base_damage, 60.0) + lvl * base(&|c| c.damage_per_level, 30.0);
-                self.stun_duration = cfg.as_ref().map(|c| c.stun_duration).unwrap_or(10)
-                    + (new_level - 1) * cfg.as_ref().map(|c| c.stun_duration_per_level).unwrap_or(3);
-            }
-            SpellKind::single_target_magic_damage_dot => {
-                self.dot_damage_per_tick = base(&|c| c.dot_damage_per_tick, 20.0)
-                    + lvl * base(&|c| c.dot_damage_per_level, 10.0);
-                self.dot_duration = cfg.as_ref().map(|c| c.dot_duration).unwrap_or(100)
-                    + (new_level - 1) * cfg.as_ref().map(|c| c.dot_duration_per_level).unwrap_or(10);
-            }
-        }
+        self.level = new_level.max(1);
     }
 
     pub fn prepare(&mut self, source: &UnitRef, board: &BoardRef) -> bool {
-        match self.kind {
-            SpellKind::SpinSlash | SpellKind::SelfShield | SpellKind::self_heal
-            | SpellKind::AttackSpeedBuff | SpellKind::aoe_magic_damage_stun => {
+        match self.definition.target.kind {
+            SpellTargetKind::SELF => {
                 self.set_target(Some(source.clone()));
                 true
             }
-            SpellKind::single_target_magic_damage_splash | SpellKind::chain_magic_damage | SpellKind::single_target_physical_damage_stun => {
+            SpellTargetKind::CURRENT_TARGET => {
                 let t = source.borrow().current_target();
                 self.set_target(t.clone());
                 t.is_some()
             }
-            SpellKind::AssassinBlink => {
+            SpellTargetKind::LOWEST_HEALTH_ENEMY_IN_RANGE => {
                 let spos = source.borrow().position;
                 let Some(spos) = spos else { return false };
                 let st = source.borrow().team;
-                let units = board.borrow().units_in_l1_range(spos, self.blink_range);
+                let units = board.borrow().units_in_l1_range(spos, self.target_range.max(0));
                 let mut weakest: Option<UnitRef> = None;
                 let mut weakest_hp = f64::INFINITY;
                 for u in units {
@@ -430,8 +297,13 @@ impl Spell {
                 self.set_target(weakest);
                 ok
             }
-            SpellKind::single_target_magic_damage_dot => {
-                self.original_target = source.borrow().current_target().map(|u| Rc::downgrade(&u));
+            SpellTargetKind::FIRST_ENEMY_WITHOUT_EFFECT => {
+                if self.definition.target.restore_target {
+                    self.original_target = source
+                        .borrow()
+                        .current_target()
+                        .map(|u| Rc::downgrade(&u));
+                }
                 let st = source.borrow().team;
                 let enemies: Vec<UnitRef> = board
                     .borrow()
@@ -447,11 +319,13 @@ impl Spell {
                 }
                 let pick = enemies
                     .iter()
-                    .find(|u| {
-                        !u.borrow()
+                    .find(|u| match self.definition.target.avoid_status_effect {
+                        Some(kind) => !u
+                            .borrow()
                             .active_status_effects
                             .iter()
-                            .any(|e| e.effect_type == crate::types::StatusEffectType::DOT)
+                            .any(|e| e.effect_type == kind),
+                        None => true,
                     })
                     .unwrap_or(&enemies[0])
                     .clone();
@@ -462,6 +336,64 @@ impl Spell {
         }
     }
 
+    fn effect_targets(
+        &self,
+        effect: &SpellEffectConfig,
+        source: &UnitRef,
+        board: &BoardRef,
+        selected: Option<&UnitRef>,
+    ) -> Vec<UnitRef> {
+        match effect.target {
+            SpellEffectTarget::TARGET => selected.cloned().into_iter().collect(),
+            SpellEffectTarget::CASTER => vec![source.clone()],
+            SpellEffectTarget::ENEMIES_ADJACENT_TO_CASTER => {
+                let Some(sp) = source.borrow().position else { return Vec::new() };
+                let st = source.borrow().team;
+                board
+                    .borrow()
+                    .adjacent_units(sp)
+                    .into_iter()
+                    .filter(|u| {
+                        let b = u.borrow();
+                        b.is_alive() && b.team != st
+                    })
+                    .collect()
+            }
+            SpellEffectTarget::ENEMIES_ADJACENT_TO_TARGET => {
+                let Some(t) = selected else { return Vec::new() };
+                let tp_opt = t.borrow().position;
+                let (tid, tteam) = {
+                    let b = t.borrow();
+                    (b.id, b.team)
+                };
+                let Some(tp) = tp_opt else { return Vec::new() };
+                board
+                    .borrow()
+                    .adjacent_units(tp)
+                    .into_iter()
+                    .filter(|u| {
+                        let b = u.borrow();
+                        b.is_alive() && b.id != tid && b.team == tteam
+                    })
+                    .collect()
+            }
+            SpellEffectTarget::ENEMIES_IN_RANGE_OF_CASTER => {
+                let Some(sp) = source.borrow().position else { return Vec::new() };
+                let st = source.borrow().team;
+                board
+                    .borrow()
+                    .units_in_l1_range(sp, effect.radius.max(0))
+                    .into_iter()
+                    .filter(|u| {
+                        let b = u.borrow();
+                        b.is_alive() && b.team != st
+                    })
+                    .collect()
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn execute(
         &mut self,
         source: &UnitRef,
@@ -472,255 +404,538 @@ impl Spell {
         can_crit: bool,
         crit_roll: f64,
     ) {
-        let is_crit = can_crit && crit_roll < crit_rate;
-        let (src_id, src_team, src_pos) = {
+        let is_crit_roll = can_crit && crit_roll < crit_rate;
+        let (src_id, src_team, src_pos, engine_fps) = {
             let b = source.borrow();
-            (b.id, b.team, b.position)
+            (b.id, b.team, b.position, b.params.engine_fps)
         };
-        let mk = |value: f64, dmg_type: DamageType| Damage {
+        let spell_name = self.name.clone();
+        let mk = |value: f64, dmg_type: DamageType, crit: bool| Damage {
             value,
             frame_number,
             dmg_type: Some(dmg_type),
-            crit: is_crit,
-            spell_name: Some(self.name.clone()),
+            crit,
+            spell_name: Some(spell_name.clone()),
             ..Damage::new(value, frame_number)
         };
-        match self.kind {
-            SpellKind::single_target_magic_damage_splash => {
-                let Some(tgt) = self.target_unit() else { return };
-                if !tgt.borrow().is_alive() {
-                    return;
-                }
-                let mut damage = self.damage * self.spell_power;
-                if is_crit {
-                    damage *= crit_dmg;
-                }
-                crate::unit::Unit::take_damage(&tgt, mk(damage, DamageType::MAGICAL), Some(source), &self.name.clone());
-                let tp_opt = tgt.borrow().position;
-                if let Some(tp) = tp_opt {
-                    let (tteam, tid) = {
-                        let b = tgt.borrow();
-                        (b.team, b.id)
-                    };
-                    let adj = board.borrow().adjacent_units(tp);
-                    for u in adj {
-                        let (alive, team, id) = {
-                            let b = u.borrow();
-                            (b.is_alive(), b.team, b.id)
-                        };
-                        if alive && id != tid && team == tteam {
-                            crate::unit::Unit::take_damage(&u, mk(damage * self.aoe_splash_ratio, DamageType::MAGICAL), Some(source), &self.name.clone());
-                        }
+        let selected = self.target_unit();
+        let effects = self.definition.effects.clone();
+        let has_chain = effects
+            .iter()
+            .any(|e| e.kind == SpellEffectKind::DAMAGE && (e.chain_bounces > 0 || e.chain_bounces_per_level > 0));
+        if has_chain {
+            self.last_chain_positions.clear();
+        }
+
+        let mut grant_fx_cursor: i32 = 0;
+        for effect in &effects {
+            let crit = effect.can_crit && is_crit_roll;
+            match effect.kind {
+                SpellEffectKind::DAMAGE => {
+                    let dmg_type = effect.damage_type.unwrap_or(DamageType::MAGICAL);
+                    let mut base_damage = Self::scaled_f(
+                        effect.base_damage,
+                        effect.damage_per_level,
+                        self.level,
+                    ) * self.spell_power;
+                    if crit {
+                        base_damage *= crit_dmg;
                     }
-                }
-            }
-            SpellKind::chain_magic_damage => {
-                let Some(tgt) = self.target_unit() else { return };
-                if !tgt.borrow().is_alive() {
-                    return;
-                }
-                let mut current_damage = self.damage * self.spell_power;
-                if is_crit {
-                    current_damage *= crit_dmg;
-                }
-                let mut hit: HashSet<i32> = HashSet::new();
-                let mut chain: Vec<Pos> = Vec::new();
-                if let Some(p) = src_pos {
-                    chain.push(p);
-                }
-                crate::unit::Unit::take_damage(&tgt, mk(current_damage, DamageType::MAGICAL), Some(source), &self.name.clone());
-                hit.insert(tgt.borrow().id);
-                if let Some(p) = tgt.borrow().position {
-                    chain.push(p);
-                }
-                let tgt_team = tgt.borrow().team;
-                let mut last_hit = tgt;
-                for _ in 0..self.bounces {
-                    current_damage *= 1.0 - self.damage_reduction;
-                    let Some(last_pos) = last_hit.borrow().position else { break };
-                    let enemies = board.borrow().get_units_by_team(tgt_team);
-                    let mut next: Option<UnitRef> = None;
-                    let mut best = f64::MAX;
-                    for u in enemies {
-                        let (alive, id, pos) = {
-                            let b = u.borrow();
-                            (b.is_alive(), b.id, b.position)
-                        };
-                        if !alive || hit.contains(&id) {
+                    if effect.chain_bounces > 0 || effect.chain_bounces_per_level > 0 {
+                        let Some(tgt) = selected.clone() else { continue };
+                        if !tgt.borrow().is_alive() {
                             continue;
                         }
-                        let Some(pos) = pos else { continue };
-                        let d = board.borrow().l1_distance(last_pos, pos);
-                        if d < best {
-                            best = d;
-                            next = Some(u);
+                        let bounces =
+                            Self::scaled_i(effect.chain_bounces, effect.chain_bounces_per_level, self.level);
+                        let mut current_damage = base_damage;
+                        let mut hit: HashSet<i32> = HashSet::new();
+                        let mut chain: Vec<Pos> = Vec::new();
+                        if let Some(p) = src_pos {
+                            chain.push(p);
                         }
-                    }
-                    let Some(next) = next else { break };
-                    crate::unit::Unit::take_damage(&next, mk(current_damage, DamageType::MAGICAL), Some(source), &self.name.clone());
-                    hit.insert(next.borrow().id);
-                    if let Some(p) = next.borrow().position {
-                        chain.push(p);
-                    }
-                    last_hit = next;
-                }
-                self.last_chain_positions = chain;
-            }
-            SpellKind::SpinSlash => {
-                let Some(sp) = src_pos else { return };
-                let adj = board.borrow().adjacent_units(sp);
-                for u in adj {
-                    let (alive, team) = {
-                        let b = u.borrow();
-                        (b.is_alive(), b.team)
-                    };
-                    if alive && team != src_team {
-                        let mut dmg = self.damage * self.spell_power;
-                        if is_crit {
-                            dmg *= crit_dmg;
+                        crate::unit::Unit::take_damage(
+                            &tgt,
+                            mk(current_damage, dmg_type, crit),
+                            Some(source),
+                            &spell_name,
+                        );
+                        hit.insert(tgt.borrow().id);
+                        if let Some(p) = tgt.borrow().position {
+                            chain.push(p);
                         }
-                        crate::unit::Unit::take_damage(&u, mk(dmg, DamageType::PHYSICAL), Some(source), &self.name.clone());
-                    }
-                }
-            }
-            SpellKind::SelfShield => {
-                if !source.borrow().is_alive() {
-                    return;
-                }
-                let amount = self.shield_amount * self.spell_power;
-                let shield = StatusEffect::create_shield(&self.name.clone(), src_id, src_team, amount, self.shield_duration);
-                crate::unit::Unit::apply_status_effect(source, shield, frame_number);
-            }
-            SpellKind::self_heal => {
-                let Some(t) = self.target_unit() else { return };
-                if t.borrow().is_alive() {
-                    let amt = self.heal_amount * self.spell_power;
-                    let dmg = Damage {
-                        value: amt,
-                        frame_number,
-                        heal: true,
-                        spell_name: Some(self.name.clone()),
-                        ..Damage::new(amt, frame_number)
-                    };
-                    crate::unit::Unit::heal(&t, dmg, Some(source), &self.name.clone());
-                }
-            }
-            SpellKind::AssassinBlink => {
-                let Some(tgt) = self.target_unit() else { return };
-                if let (Some(sp), Some(tp)) = (src_pos, tgt.borrow().position) {
-                    let mut valid: Vec<Pos> = board
-                        .borrow()
-                        .adjacent_positions(tp)
-                        .into_iter()
-                        .filter(|p| {
-                            let b = board.borrow();
-                            (b.is_empty_cell(*p) && !b.is_planned_cell(*p)) || *p == sp
-                        })
-                        .collect();
-                    valid.sort_by(|a, b| {
-                        let bb = board.borrow();
-                        bb.l1_distance(sp, *a).partial_cmp(&bb.l1_distance(sp, *b)).unwrap()
-                    });
-                    if let Some(&dest) = valid.first() {
-                        board.borrow_mut().move_unit(sp, dest);
-                    }
-                }
-                let dmg_val = self.damage * self.spell_power;
-                let d = Damage {
-                    value: dmg_val,
-                    frame_number,
-                    dmg_type: Some(DamageType::PHYSICAL),
-                    spell_name: Some(self.name.clone()),
-                    ..Damage::new(dmg_val, frame_number)
-                };
-                crate::unit::Unit::take_damage(&tgt, d, Some(source), &self.name.clone());
-                source.borrow_mut().current_target = Some(Rc::downgrade(&tgt));
-                self.blink_range += self.blink_range_increase;
-            }
-            SpellKind::AttackSpeedBuff => {
-                if source.borrow().is_alive() {
-                    let mut u = source.borrow_mut();
-                    let e = u.buffs.entry("attack_speed".to_string()).or_insert(1.0);
-                    *e += self.buff_amount;
-                }
-            }
-            SpellKind::single_target_physical_damage_stun => {
-                let Some(t) = self.target_unit() else { return };
-                if !t.borrow().is_alive() {
-                    return;
-                }
-                let mut damage = self.damage * self.spell_power;
-                if is_crit {
-                    damage *= crit_dmg;
-                }
-                crate::unit::Unit::take_damage(&t, mk(damage, DamageType::PHYSICAL), Some(source), &self.name.clone());
-                if t.borrow().is_alive() {
-                    let stun = StatusEffect::create_stun(&self.name.clone(), src_id, src_team, self.stun_duration);
-                    crate::unit::Unit::apply_status_effect(&t, stun, frame_number);
-                }
-            }
-            SpellKind::aoe_magic_damage_stun => {
-                if !source.borrow().is_alive() {
-                    return;
-                }
-                let Some(sp) = src_pos else { return };
-                let mut damage = self.damage * self.spell_power;
-                if is_crit {
-                    damage *= crit_dmg;
-                }
-                let units = board.borrow().units_in_l1_range(sp, self.radius);
-                for u in units {
-                    let (alive, team) = {
-                        let b = u.borrow();
-                        (b.is_alive(), b.team)
-                    };
-                    if alive && team != src_team {
-                        crate::unit::Unit::take_damage(&u, mk(damage, DamageType::MAGICAL), Some(source), &self.name.clone());
-                        if u.borrow().is_alive() {
-                            let stun = StatusEffect::create_stun(&self.name.clone(), src_id, src_team, self.stun_duration);
-                            crate::unit::Unit::apply_status_effect(&u, stun, frame_number);
+                        let tgt_team = tgt.borrow().team;
+                        let mut last_hit = tgt;
+                        for _ in 0..bounces {
+                            current_damage *= 1.0 - effect.chain_damage_reduction;
+                            let Some(last_pos) = last_hit.borrow().position else { break };
+                            let enemies = board.borrow().get_units_by_team(tgt_team);
+                            let mut next: Option<UnitRef> = None;
+                            let mut best = f64::MAX;
+                            for u in enemies {
+                                let (alive, id, pos) = {
+                                    let b = u.borrow();
+                                    (b.is_alive(), b.id, b.position)
+                                };
+                                if !alive || hit.contains(&id) {
+                                    continue;
+                                }
+                                let Some(pos) = pos else { continue };
+                                let d = board.borrow().l1_distance(last_pos, pos);
+                                if d < best {
+                                    best = d;
+                                    next = Some(u);
+                                }
+                            }
+                            let Some(next) = next else { break };
+                            crate::unit::Unit::take_damage(
+                                &next,
+                                mk(current_damage, dmg_type, crit),
+                                Some(source),
+                                &spell_name,
+                            );
+                            hit.insert(next.borrow().id);
+                            if let Some(p) = next.borrow().position {
+                                chain.push(p);
+                            }
+                            last_hit = next;
+                        }
+                        self.last_chain_positions = chain;
+                    } else if effect.splash_ratio > 0.0 {
+                        let Some(tgt) = selected.clone() else { continue };
+                        if !tgt.borrow().is_alive() {
+                            continue;
+                        }
+                        crate::unit::Unit::take_damage(
+                            &tgt,
+                            mk(base_damage, dmg_type, crit),
+                            Some(source),
+                            &spell_name,
+                        );
+                        let tp_opt = tgt.borrow().position;
+                        if let Some(tp) = tp_opt {
+                            let (tteam, tid) = {
+                                let b = tgt.borrow();
+                                (b.team, b.id)
+                            };
+                            let adj = board.borrow().adjacent_units(tp);
+                            for u in adj {
+                                let (alive, team, id) = {
+                                    let b = u.borrow();
+                                    (b.is_alive(), b.team, b.id)
+                                };
+                                if alive && id != tid && team == tteam {
+                                    crate::unit::Unit::take_damage(
+                                        &u,
+                                        mk(base_damage * effect.splash_ratio, dmg_type, crit),
+                                        Some(source),
+                                        &spell_name,
+                                    );
+                                }
+                            }
+                        }
+                    } else {
+                        let targets = self.effect_targets(effect, source, board, selected.as_ref());
+                        for u in targets {
+                            if !u.borrow().is_alive() {
+                                continue;
+                            }
+                            crate::unit::Unit::take_damage(
+                                &u,
+                                mk(base_damage, dmg_type, crit),
+                                Some(source),
+                                &spell_name,
+                            );
                         }
                     }
                 }
-            }
-            SpellKind::single_target_magic_damage_dot => {
-                let Some(t) = self.target_unit() else { return };
-                if !t.borrow().is_alive() {
-                    return;
-                }
-                let dmg_per_tick = self.dot_damage_per_tick * self.spell_power;
-                let dot = StatusEffect::create_do_t(
-                    &self.name.clone(),
-                    src_id,
-                    src_team,
-                    dmg_per_tick,
-                    DamageType::MAGICAL,
-                    self.dot_duration,
-                    self.tick_interval,
-                    Some(source),
-                    can_crit,
-                    crit_rate,
-                    crit_dmg,
-                );
-                crate::unit::Unit::apply_status_effect(&t, dot, frame_number);
-                if let Some(orig) = self.original_target.as_ref().and_then(|w| w.upgrade()) {
-                    if orig.borrow().is_alive() {
-                        source.borrow_mut().current_target = Some(Rc::downgrade(&orig));
+                SpellEffectKind::SHIELD => {
+                    let amount = Self::scaled_f(effect.amount, effect.amount_per_level, self.level)
+                        * self.spell_power
+                        * (1.0 + source.borrow().get_heal_amp());
+                    let duration_secs = Self::scaled_f(
+                        effect.duration_secs,
+                        effect.duration_per_level_secs,
+                        self.level,
+                    );
+                    let duration = crate::params::duration_seconds_to_frames_at_fps(
+                        duration_secs,
+                        engine_fps,
+                    );
+                    let tags = self.effect_tags(&[StatusTag::Buff, StatusTag::Shield], &effect.tags);
+                    let targets = self.effect_targets(effect, source, board, selected.as_ref());
+                    for u in targets {
+                        if !u.borrow().is_alive() {
+                            continue;
+                        }
+                        let shield = StatusEffect::create_shield(
+                            &spell_name, src_id, src_team, amount, duration,
+                        )
+                        .with_tags(&tags);
+                        crate::unit::Unit::apply_status_effect(&u, shield, frame_number);
                     }
+                }
+                SpellEffectKind::HEAL => {
+                    let amount = Self::scaled_f(effect.amount, effect.amount_per_level, self.level)
+                        * self.spell_power;
+                    let targets = self.effect_targets(effect, source, board, selected.as_ref());
+                    for t in targets {
+                        if !t.borrow().is_alive() {
+                            continue;
+                        }
+                        let dmg = Damage {
+                            value: amount,
+                            frame_number,
+                            heal: true,
+                            spell_name: Some(spell_name.clone()),
+                            ..Damage::new(amount, frame_number)
+                        };
+                        crate::unit::Unit::heal(&t, dmg, Some(source), &spell_name);
+                    }
+                }
+                SpellEffectKind::STUN => {
+                    let duration_secs = Self::scaled_f(
+                        effect.duration_secs,
+                        effect.duration_per_level_secs,
+                        self.level,
+                    );
+                    let duration = crate::params::duration_seconds_to_frames_at_fps(
+                        duration_secs,
+                        engine_fps,
+                    );
+                    let tags = self.effect_tags(
+                        &[StatusTag::Debuff, StatusTag::Stun, StatusTag::CrowdControl],
+                        &effect.tags,
+                    );
+                    let targets = self.effect_targets(effect, source, board, selected.as_ref());
+                    for t in targets {
+                        if !t.borrow().is_alive() {
+                            continue;
+                        }
+                        let stun =
+                            StatusEffect::create_stun(&spell_name, src_id, src_team, duration)
+                                .with_tags(&tags);
+                        crate::unit::Unit::apply_status_effect(&t, stun, frame_number);
+                    }
+                }
+                SpellEffectKind::STAT_BUFF => {
+                    let amount = Self::scaled_f(effect.amount, effect.amount_per_level, self.level);
+                    let duration_secs = Self::scaled_f(
+                        effect.duration_secs,
+                        effect.duration_per_level_secs,
+                        self.level,
+                    );
+                    let duration = crate::params::duration_seconds_to_frames_at_fps(
+                        duration_secs,
+                        engine_fps,
+                    );
+                    let stat = effect.stat.unwrap_or(StatType::ATTACK_SPEED);
+                    let tags =
+                        self.effect_tags(&[StatusTag::Buff, StatusTag::StatBuff], &effect.tags);
+                    let targets = self.effect_targets(effect, source, board, selected.as_ref());
+                    for t in targets {
+                        if !t.borrow().is_alive() {
+                            continue;
+                        }
+                        let mut u = t.borrow_mut();
+                        if effect.stacking {
+                            if let Some(existing) = u.active_status_effects.iter_mut().find(|e| {
+                                e.effect_type == StatusEffectType::STAT_BUFF
+                                    && e.name == spell_name
+                                    && e.buff_stat == stat
+                                    && e.source_unit_id == src_id
+                            }) {
+                                existing.stack_count += 1;
+                                existing.buff_value += amount;
+                                existing.set_duration(duration);
+                                existing.add_tags(&tags);
+                                continue;
+                            }
+                        }
+                        let mut e = StatusEffect::create_stat_buff(
+                            &spell_name,
+                            src_id,
+                            src_team,
+                            stat,
+                            amount,
+                            duration,
+                            effect.is_multiplicative,
+                            false,
+                        )
+                        .with_tags(&tags);
+                        e.stack_count = 1;
+                        u.active_status_effects.push(e);
+                    }
+                }
+                SpellEffectKind::DOT => {
+                    let dmg_type = effect.damage_type.unwrap_or(DamageType::MAGICAL);
+                    let dmg_per_tick =
+                        Self::scaled_f(effect.damage_per_tick, effect.damage_per_tick_per_level, self.level)
+                            * self.spell_power;
+                    let duration_secs = Self::scaled_f(
+                        effect.duration_secs,
+                        effect.duration_per_level_secs,
+                        self.level,
+                    );
+                    let duration = crate::params::duration_seconds_to_frames_at_fps(
+                        duration_secs,
+                        engine_fps,
+                    );
+                    let tick_interval =
+                        crate::params::seconds_to_frames_at_fps(effect.tick_interval_secs, engine_fps)
+                            .max(1);
+                    let tags = self.effect_tags(&[StatusTag::Debuff, StatusTag::Dot], &effect.tags);
+                    let targets = self.effect_targets(effect, source, board, selected.as_ref());
+                    for t in targets {
+                        if !t.borrow().is_alive() {
+                            continue;
+                        }
+                        let dot = StatusEffect::create_do_t(
+                            &spell_name,
+                            src_id,
+                            src_team,
+                            dmg_per_tick,
+                            dmg_type,
+                            duration,
+                            tick_interval,
+                            Some(source),
+                            can_crit && effect.can_crit,
+                            crit_rate,
+                            crit_dmg,
+                        )
+                        .with_tags(&tags);
+                        crate::unit::Unit::apply_status_effect(&t, dot, frame_number);
+                    }
+                }
+                SpellEffectKind::BLINK_TO_TARGET => {
+                    let Some(tgt) = selected.clone() else { continue };
+                    let tp = tgt.borrow().position;
+                    if let (Some(sp), Some(tp)) = (src_pos, tp) {
+                        let mut valid: Vec<Pos> = board
+                            .borrow()
+                            .adjacent_positions(tp)
+                            .into_iter()
+                            .filter(|p| {
+                                let b = board.borrow();
+                                (b.is_empty_cell(*p) && !b.is_planned_cell(*p)) || *p == sp
+                            })
+                            .collect();
+                        valid.sort_by(|a, b| {
+                            let bb = board.borrow();
+                            bb.l1_distance(sp, *a).partial_cmp(&bb.l1_distance(sp, *b)).unwrap()
+                        });
+                        if let Some(&dest) = valid.first() {
+                            board.borrow_mut().move_unit(sp, dest);
+                        }
+                    }
+                }
+                SpellEffectKind::SET_CASTER_TARGET => {
+                    let targets = self.effect_targets(effect, source, board, selected.as_ref());
+                    if let Some(t) = targets.first() {
+                        source.borrow_mut().current_target = Some(Rc::downgrade(t));
+                    }
+                }
+                SpellEffectKind::GRANT_CAUSE_EFFECTS => {
+                    if effect.special_effects.is_empty() {
+                        continue;
+                    }
+                    let duration_secs = Self::scaled_f(
+                        effect.duration_secs,
+                        effect.duration_per_level_secs,
+                        self.level,
+                    );
+                    let duration = crate::params::duration_seconds_to_frames_at_fps(
+                        duration_secs,
+                        engine_fps,
+                    );
+                    let tags = self.effect_tags(&[], &effect.tags);
+                    let targets = self.effect_targets(effect, source, board, selected.as_ref());
+                    for special in &effect.special_effects {
+                        let fx_idx = grant_fx_cursor;
+                        grant_fx_cursor += 1;
+                        let listener_name = format!("Spell:{spell_name}:grant:{fx_idx}");
+                        for u in &targets {
+                            if !u.borrow().is_alive() {
+                                continue;
+                            }
+                            let mut listener = StatusEffect::create_cause_effects(
+                                &listener_name,
+                                src_id,
+                                src_team,
+                                format!("Spell:{spell_name}"),
+                                StatusTag::Spell,
+                                fx_idx,
+                                vec![special.clone()],
+                                duration,
+                            )
+                            .with_tags(&tags);
+                            listener.source_unit = Some(Rc::downgrade(source));
+                            crate::unit::Unit::upsert_cause_effect(u, listener, frame_number);
+                        }
+                    }
+                }
+            }
+        }
+
+        if self.definition.target.range_increase_per_cast != 0 {
+            self.target_range += self.definition.target.range_increase_per_cast;
+        }
+        if self.definition.target.restore_target {
+            if let Some(orig) = self.original_target.as_ref().and_then(|w| w.upgrade()) {
+                if orig.borrow().is_alive() {
+                    source.borrow_mut().current_target = Some(Rc::downgrade(&orig));
                 }
             }
         }
     }
 }
 
-pub fn create_spell(name: &str, gp: Option<&GameParams>) -> Option<SpellRef> {
-    let kind = spell_kind_by_name(name)?;
-    let mut s = Spell::base(kind);
-    if let Some(gp) = gp {
-        if let Some(cfg) = gp.spell_params.get(name) {
-            s.config = Some(cfg.clone());
-            s.init_from_config();
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::{StatusTag, Team};
+
+    #[test]
+    fn spell_effects_use_unified_tags_and_configured_tags() {
+        let gp = GameParams::default();
+        let def = gp.spell_params.values().next().expect("default spells").clone();
+        let mut s = Spell::from_definition("Test Spell", def);
+        s.definition.tags = vec![StatusTag::Burn];
+        let tags = s.effect_tags(&[StatusTag::Buff, StatusTag::Shield], &[]);
+        assert!(tags.contains(&StatusTag::Spell));
+        assert!(tags.contains(&StatusTag::Shield));
+        assert!(tags.contains(&StatusTag::Burn));
+        let eff = StatusEffect::create_shield("test", 1, Team::TEAM_1, 10.0, 10)
+            .with_tags(&tags);
+        assert!(
+            eff.has_tag(StatusTag::Spell)
+                && eff.has_tag(StatusTag::Buff)
+                && eff.has_tag(StatusTag::Shield)
+        );
     }
-    Some(Rc::new(RefCell::new(s)))
+
+    #[test]
+    fn base_spell_is_a_config_defined_noop() {
+        use crate::board::{Board, BoardKind};
+        use crate::types::{UnitRarity, UnitType};
+
+        let gp = GameParams::default();
+        gp.validate().unwrap();
+        let def = gp.spell_params.get("noop_mana_consume").expect("noop_mana_consume config entry");
+        assert!(def.effects.is_empty(), "noop_mana_consume has no effects");
+        let params = Rc::new(gp);
+        let board: BoardRef = Rc::new(RefCell::new(Board::new(BoardKind::Hex, params.board_size)));
+        let caster = crate::unit::Unit::new(
+            UnitType::new("MAGE"),
+            UnitRarity::COMMON,
+            Team::TEAM_1,
+            params.clone(),
+        );
+        let spell = create_spell("noop_mana_consume", Some(&params)).expect("noop_mana_consume creates");
+        assert_eq!(spell.borrow().description(), "Consumes mana with no additional effect.");
+        assert!(spell.borrow_mut().prepare(&caster, &board));
+        let (hp, effects) = {
+            let b = caster.borrow();
+            (b.current_health, b.active_status_effects.len())
+        };
+        spell.borrow_mut().execute(&caster, &board, 1, 0.0, 1.5, false, 0.0);
+        let b = caster.borrow();
+        assert_eq!(b.current_health, hp);
+        assert_eq!(b.active_status_effects.len(), effects);
+    }
+
+    #[test]
+    fn config_defined_custom_spell_roundtrips_and_executes() {
+        use crate::board::{Board, BoardKind};
+        use crate::types::{UnitRarity, UnitType};
+
+        let mut gp = GameParams::default();
+        let def = SpellDefinition {
+            name: "Test Bolt".into(),
+            description: "Deals {damage} physical damage and stuns for {stun_duration} seconds.".into(),
+            spell_delay_secs: 0.4,
+            range: 4.5,
+            ranged: true,
+            tags: vec![StatusTag::Spell],
+            target: crate::params::SpellTargetConfig {
+                kind: SpellTargetKind::CURRENT_TARGET,
+                ..Default::default()
+            },
+            effects: vec![
+                SpellEffectConfig {
+                    kind: SpellEffectKind::DAMAGE,
+                    target: SpellEffectTarget::TARGET,
+                    damage_type: Some(DamageType::PHYSICAL),
+                    base_damage: 120.0,
+                    damage_per_level: 60.0,
+                    ..Default::default()
+                },
+                SpellEffectConfig {
+                    kind: SpellEffectKind::STUN,
+                    target: SpellEffectTarget::TARGET,
+                    duration_secs: 1.2,
+                    duration_per_level_secs: 0.2,
+                    ..Default::default()
+                },
+            ],
+            visual: crate::params::SpellVisualConfig {
+                projectile: true,
+                color: [12, 34, 56],
+                ..Default::default()
+            },
+        };
+        gp.spell_params.insert("Test Bolt".into(), def);
+        gp.validate().unwrap();
+        let reloaded = GameParams::load_from_json_str(&gp.to_json()).unwrap();
+        assert_eq!(reloaded.spell_params["Test Bolt"].visual.color, [12, 34, 56]);
+
+        let params = Rc::new(reloaded);
+        let board: BoardRef = Rc::new(RefCell::new(Board::new(BoardKind::Hex, params.board_size)));
+        let caster = crate::unit::Unit::new(
+            UnitType::new("MAGE"),
+            UnitRarity::COMMON,
+            Team::TEAM_1,
+            params.clone(),
+        );
+        let target = crate::unit::Unit::new(
+            UnitType::new("TANK"),
+            UnitRarity::COMMON,
+            Team::TEAM_2,
+            params.clone(),
+        );
+        caster.borrow_mut().current_target = Some(Rc::downgrade(&target));
+
+        let spell = create_spell("Test Bolt", Some(&params)).expect("config-defined spell");
+        spell.borrow_mut().update_level(2);
+        assert_eq!(spell.borrow().name, "Test Bolt");
+        assert_eq!(
+            spell.borrow().description(),
+            "Deals 180 physical damage and stuns for 1.4 seconds."
+        );
+        assert_eq!(spell.borrow().spell_delay_secs, 0.4);
+        assert!(spell.borrow_mut().prepare(&caster, &board));
+
+        let hp_before = target.borrow().current_health;
+        spell.borrow_mut().execute(&caster, &board, 1, 0.0, 1.5, false, 0.0);
+        assert!(target.borrow().current_health < hp_before);
+        assert!(target.borrow().is_stunned());
+        assert!(target
+            .borrow()
+            .active_status_effects
+            .iter()
+            .any(|e| e.name == "Test Bolt" && e.remaining_duration == 14));
+    }
+}
+
+pub fn create_spell(name: &str, gp: Option<&GameParams>) -> Option<SpellRef> {
+    let fallback;
+    let gp = match gp {
+        Some(gp) => gp,
+        None => {
+            fallback = crate::params::default_params();
+            &fallback
+        }
+    };
+    let def = gp.spell_params.get(name)?.clone();
+    Some(Rc::new(RefCell::new(Spell::from_definition(name, def))))
 }

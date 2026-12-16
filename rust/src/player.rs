@@ -18,6 +18,8 @@ pub struct Player {
     pub level: i32,
     pub experience: i32,
     pub max_units_on_board: i32,
+    pub win_streak: i32,
+    pub loss_streak: i32,
     pub shop_units: Vec<Option<UnitRef>>,
     pub rerolls_this_turn: i32,
     pub params: Rc<GameParams>,
@@ -47,6 +49,8 @@ impl Player {
             level: params.initial_player_level,
             experience: 0,
             max_units_on_board: params.initial_player_level,
+            win_streak: 0,
+            loss_streak: 0,
             shop_units: vec![None; 5],
             rerolls_this_turn: 0,
             bench,
@@ -220,13 +224,15 @@ impl Player {
                     p.level,
                     p.experience,
                     p.max_units_on_board,
+                    p.win_streak,
+                    p.loss_streak,
                     p.rerolls_this_turn,
                     p.params.clone(),
                 ),
             )
         };
         crate::unit::Unit::clone_set(&owned, unit_map, item_map);
-        let (pid, team, health, gold, level, xp, max_units, rerolls, params) = scalars;
+        let (pid, team, health, gold, level, xp, max_units, win_streak, loss_streak, rerolls, params) = scalars;
         let bench_size = params.bench_size;
         let mut bench = BTreeMap::new();
         for i in 0..bench_size {
@@ -240,6 +246,8 @@ impl Player {
             level,
             experience: xp,
             max_units_on_board: max_units,
+            win_streak,
+            loss_streak,
             shop_units: Vec::new(),
             rerolls_this_turn: rerolls,
             params,

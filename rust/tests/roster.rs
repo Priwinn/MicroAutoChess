@@ -322,6 +322,37 @@ fn bench_full_starup_buys() {
 }
 
 #[test]
+fn manager_initial_boards_have_expected_layout_and_players() {
+    let mut gp = GameParams::default();
+    gp.board_type = "square".to_string();
+    gp.board_size = (5, 6);
+    gp.bench_size = 7;
+    let gp = Rc::new(gp);
+    let mgr = PvPGameManager::new(4, Some(gp.clone()), Some(7));
+    let expected_kind = BoardKind::from_name(&gp.board_type);
+    for pid in 1..=4 {
+        let player = mgr.get_player(pid);
+        let team = player.borrow().team;
+        let board = mgr.get_board(pid);
+        let b = board.borrow();
+        assert_eq!(b.kind, expected_kind);
+        assert_eq!(b.kind, BoardKind::Square);
+        assert_eq!(b.width, gp.board_size.0);
+        assert_eq!(b.height, gp.board_size.1);
+        assert_eq!(b.size, gp.board_size);
+        assert_eq!(b.bench_size, gp.bench_size);
+        assert_eq!(b.range_offset, expected_kind.range_offset());
+        assert_eq!(b.cells.len(), (gp.board_size.0 * gp.board_size.1) as usize);
+        assert!(b.cells.values().all(|cell| cell.is_empty()));
+        assert!(Rc::ptr_eq(&b.players[&team], &player));
+        let dummy = b.players[&team.opposite()].borrow();
+        assert_eq!(dummy.player_id, 0);
+        assert_eq!(dummy.team, team.opposite());
+        assert_eq!(dummy.bench.len() as i32, gp.bench_size);
+    }
+}
+
+#[test]
 fn star_up_merge_preserves_items_from_all_three_copies() {
     use microautochess::items::{Item, ItemType as ItemT};
     let gp = params();

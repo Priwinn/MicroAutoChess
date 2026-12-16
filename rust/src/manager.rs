@@ -1,12 +1,12 @@
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
 use crate::bag::{MatchPairing, PvPMatchmaker, SharedUnitBag};
-use crate::board::Board;
+use crate::board::{Board, BoardCell, BoardKind};
 use crate::combat::CombatEngine;
 use crate::dto::{CombatResult, PlayerAction, PlayerActionResult, PlayerActionType, PlayerGameState};
 use crate::items::{basic_item_types, Item, ItemType};
@@ -152,6 +152,31 @@ pub fn pve_monster_formation(
 }
 
 impl PvPGameManager {
+    /// Empty board built directly from the manager's params. Avoids
+    /// `Board::new`'s throwaway default-config dummy players: every seat here
+    /// immediately replaces both team entries, so `Board::new`'s per-seat
+    /// `default_params().clone_params()` JSON/YAML round-trip is wasted.
+    fn empty_board(params: &GameParams) -> Board {
+        let kind = BoardKind::from_name(&params.board_type);
+        let (w, h) = params.board_size;
+        let mut cells = BTreeMap::new();
+        for x in 0..w {
+            for y in 0..h {
+                cells.insert((x, y), BoardCell::new((x, y)));
+            }
+        }
+        Board {
+            kind,
+            width: w,
+            height: h,
+            size: params.board_size,
+            bench_size: params.bench_size,
+            cells,
+            range_offset: kind.range_offset(),
+            players: HashMap::new(),
+        }
+    }
+
     pub fn new(player_count: i32, game_params: Option<Rc<GameParams>>, master_seed: Option<i32>) -> Self {
         assert!(player_count >= 2, "Need at least 2 players");
         let params = game_params.unwrap_or_else(crate::params::default_params);
@@ -173,11 +198,7 @@ impl PvPGameManager {
             players.insert(i, player.clone());
             alive_players.insert(i);
 
-            let mut board = crate::board::Board::new(
-                crate::board::BoardKind::from_name(&params.board_type),
-                params.board_size,
-            );
-            board.bench_size = params.bench_size;
+            let mut board = Self::empty_board(&params);
             let opposite = team.opposite();
             board.players.insert(team, player.clone());
             board.players.insert(opposite, Player::new(0, opposite, params.clone()));
@@ -1117,15 +1138,6 @@ impl PvPGameManager {
     }
 
     // ── Helpers ──
-
-    fn create_board(&self) -> BoardRef {
-        let mut b = Board::new(
-            crate::board::BoardKind::from_name(&self.params.board_type),
-            self.params.board_size,
-        );
-        b.bench_size = self.params.bench_size;
-        Rc::new(RefCell::new(b))
-    }
 
     fn generate_shop_for_player(&mut self, player_id: i32) {
         let player = self.get_player(player_id);

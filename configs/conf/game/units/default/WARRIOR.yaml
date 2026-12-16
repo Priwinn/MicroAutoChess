@@ -19,6 +19,6 @@ baseStats:
   initialMana: 0
   spellName: adjacent_physical_damage
 traits:
-  - Bulwark
-  - Quickblade
+  - BULWARK
+  - QUICKBLADE
 rarity: COMMON

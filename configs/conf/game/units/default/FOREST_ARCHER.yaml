@@ -19,6 +19,6 @@ baseStats:
   initialMana: 0
   spellName: single_target_magic_damage_dot
 traits:
-  - Farshot
-  - Vitality
+  - FARSHOT
+  - VITALITY
 rarity: UNCOMMON

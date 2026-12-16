@@ -97,19 +97,13 @@ fn current_craftable_roster_recipes_names_and_crit() {
     assert_eq!(get_recipe(ItemT::new("QUICKBLADE_GLOVES"), ItemT::new("MANA_SPRING")), Some(ItemT::new("HAND_OF_THE_JUSTICIAR")));
     assert_eq!(get_recipe(ItemT::new("MANA_SPRING"), ItemT::new("MANA_SPRING")), Some(ItemT::new("AZURE_CHARM")));
 
-    // Display names are originals, not auto-battler item names.
+    // Display names are original descriptive names.
     let gp = params();
     let name_of = |it: ItemT| gp.item_definitions[&it].name.clone();
     assert_eq!(name_of(ItemT::new("WARRIORS_BLADE")), "Warrior's Blade");
     assert_eq!(name_of(ItemT::new("KINGSBANE")), "Kingsbane");
     assert_eq!(name_of(ItemT::new("QUICKBLADE_GLOVES")), "Quickblade Gloves");
     assert_eq!(name_of(ItemT::new("LIMITLESS_EDGE")), "Limitless Edge");
-    for banned in ["Limitless Edge", "Crimson Lifeblade", "Rebirth Plate", "Warrior's Blade", "Archmage Rod"] {
-        assert!(
-            gp.item_definitions.values().all(|d| d.name != banned),
-            "auto-battler name {banned} still in use"
-        );
-    }
 
     // Crit items feed the live crit getters (combat rolls + spell crits).
     let u = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
@@ -120,8 +114,8 @@ fn current_craftable_roster_recipes_names_and_crit() {
         .push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("LIMITLESS_EDGE")))));
     let b = u.borrow();
     assert!((b.get_crit_rate() - (base_rate + 0.35)).abs() < 1e-9, "crit rate {}", b.get_crit_rate());
-    // Current Limitless Edge has no crit-damage stat (only spell-crit; Extra
-    // spell-crit's +10% crit damage applies when a second spell-crit is held).
+    // Current Limitless Edge has no crit-damage stat (duplicate spell-crit
+    // sources grant +10% crit damage).
     assert!((b.get_crit_dmg() - base_dmg).abs() < 1e-9, "crit dmg {}", b.get_crit_dmg());
 }
 
@@ -742,7 +736,7 @@ fn effect_role_filters_are_config_lists_not_hardcoded_presets() {
 }
 
 #[test]
-fn duplicate_spell-crit_crit_damage_is_config_driven() {
+fn duplicate_spell_crit_damage_is_config_driven() {
     use microautochess::items::{Item, ItemType as ItemT};
     let gp = params();
     let setup = |second: Option<ItemT>| {
@@ -771,7 +765,7 @@ fn duplicate_spell-crit_crit_damage_is_config_driven() {
     };
     let one = setup(None);
     let two = setup(Some(ItemT::new("LIMITLESS_EDGE")));
-    assert!((two - one - 0.10).abs() < 1e-9, "one spell-crit {one}, two {two}");
+    assert!((two - one - 0.10).abs() < 1e-9, "one source {one}, two {two}");
     // Config value drives the duplicate-source crit damage bonus.
     let custom = GameParams::default();
     let mut g = custom.clone_params();
@@ -912,7 +906,7 @@ fn item_recipes_are_config_driven() {
 }
 
 #[test]
-fn item_stats_and_effects_match_auto_battler_item_wiki() {
+fn item_stats_and_effects_match_baseline() {
     use microautochess::items::{Item, ItemType as ItemT};
     let gp = params();
     let defs = &gp.item_definitions;

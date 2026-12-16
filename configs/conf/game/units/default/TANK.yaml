@@ -19,6 +19,6 @@ baseStats:
   initialMana: 0
   spellName: self_shield
 traits:
-  - Bulwark
-  - Aegis Aura
+  - BULWARK
+  - AEGIS_AURA
 rarity: COMMON

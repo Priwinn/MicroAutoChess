@@ -11,7 +11,7 @@ use crate::{PlayerRef, UnitRef};
 /// registry is a valid trait type; no trait names are compiled into the
 /// engine. Strings are interned to `&'static str` so `TraitType` stays cheap
 /// (`Copy`) and debug/logging formats match the old enum names
-/// (`Bulwark`, `Quickblade`, ...).
+/// (`BULWARK`, `QUICKBLADE`, ...).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TraitType(&'static str);
 

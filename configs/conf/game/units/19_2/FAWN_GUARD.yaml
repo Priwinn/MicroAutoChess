@@ -20,5 +20,5 @@ baseStats:
   spellName: self_heal_aoe_magic_damage_amp_debuff
 traits:
   - STAR_IDOLS
-  - Guard Core
+  - GUARD_CORE
 rarity: COMMON

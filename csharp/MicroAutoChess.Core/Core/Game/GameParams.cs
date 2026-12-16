@@ -155,15 +155,15 @@ namespace MicroAutoChess.Core
         // ── Unit traits per type ──
         public Dictionary<UnitType, TraitType[]> UnitTraits { get; set; } = new()
         {
-            { UnitType.WARRIOR, new[] { TraitType.Bulwark, TraitType.Quickblade } },
-            { UnitType.ARCHER, new[] { TraitType.Farshot, TraitType.Quickblade } },
-            { UnitType.MAGE, new[] { TraitType.Spellweave, TraitType.Aegis Aura } },
-            { UnitType.TANK, new[] { TraitType.Bulwark, TraitType.Aegis Aura } },
-            { UnitType.ASSASSIN, new[] { TraitType.Quickblade, TraitType.Vitality } },
-            { UnitType.LIGHTNING_MAGE, new[] { TraitType.Spellweave, TraitType.Aegis Aura } },
-            { UnitType.ICE_TANK, new[] { TraitType.Bulwark, TraitType.Aegis Aura } },
-            { UnitType.EARTH_TANK, new[] { TraitType.Bulwark, TraitType.Vitality } },
-            { UnitType.FOREST_ARCHER, new[] { TraitType.Farshot, TraitType.Vitality } },
+            { UnitType.WARRIOR, new[] { TraitType.BULWARK, TraitType.QUICKBLADE } },
+            { UnitType.ARCHER, new[] { TraitType.FARSHOT, TraitType.QUICKBLADE } },
+            { UnitType.MAGE, new[] { TraitType.SPELLWEAVE, TraitType.AEGIS_AURA } },
+            { UnitType.TANK, new[] { TraitType.BULWARK, TraitType.AEGIS_AURA } },
+            { UnitType.ASSASSIN, new[] { TraitType.QUICKBLADE, TraitType.VITALITY } },
+            { UnitType.LIGHTNING_MAGE, new[] { TraitType.SPELLWEAVE, TraitType.AEGIS_AURA } },
+            { UnitType.ICE_TANK, new[] { TraitType.BULWARK, TraitType.AEGIS_AURA } },
+            { UnitType.EARTH_TANK, new[] { TraitType.BULWARK, TraitType.VITALITY } },
+            { UnitType.FOREST_ARCHER, new[] { TraitType.FARSHOT, TraitType.VITALITY } },
         };
 
         // ── Spell parameters per spell name ──
@@ -184,30 +184,30 @@ namespace MicroAutoChess.Core
         // ── Trait definitions ──
         public Dictionary<TraitType, TraitDefinition> TraitDefinitions { get; set; } = new()
         {
-            { TraitType.Bulwark, new TraitDefinition { TraitType = TraitType.Bulwark, Name = "Bulwark", Breakpoints = new List<TraitBreakpoint>
+            { TraitType.BULWARK, new TraitDefinition { TraitType = TraitType.BULWARK, Name = "Bulwark", Breakpoints = new List<TraitBreakpoint>
             {
                 new() { RequiredCount = 2, Bonuses = new() { new() { Stat = TraitBonusStat.DEFENSE, Value = 15 }, new() { Stat = TraitBonusStat.RESISTANCE, Value = 15 } } },
                 new() { RequiredCount = 4, Bonuses = new() { new() { Stat = TraitBonusStat.DEFENSE, Value = 35 }, new() { Stat = TraitBonusStat.RESISTANCE, Value = 35 } } },
             }}},
-            { TraitType.Quickblade, new TraitDefinition { TraitType = TraitType.Quickblade, Name = "Quickblade", Breakpoints = new List<TraitBreakpoint>
+            { TraitType.QUICKBLADE, new TraitDefinition { TraitType = TraitType.QUICKBLADE, Name = "Quickblade", Breakpoints = new List<TraitBreakpoint>
             {
                 new() { RequiredCount = 2, Bonuses = new() { new() { Stat = TraitBonusStat.ATTACK_SPEED, Value = 0.15 } } },
                 new() { RequiredCount = 3, Bonuses = new() { new() { Stat = TraitBonusStat.ATTACK_SPEED, Value = 0.30 } } },
             }}},
-            { TraitType.Farshot, new TraitDefinition { TraitType = TraitType.Farshot, Name = "Farshot", Breakpoints = new List<TraitBreakpoint>
+            { TraitType.FARSHOT, new TraitDefinition { TraitType = TraitType.FARSHOT, Name = "Farshot", Breakpoints = new List<TraitBreakpoint>
             {
                 new() { RequiredCount = 2, Bonuses = new() { new() { Stat = TraitBonusStat.ATTACK, Value = 20 } } },
             }}},
-            { TraitType.Spellweave, new TraitDefinition { TraitType = TraitType.Spellweave, Name = "Spellweave", Breakpoints = new List<TraitBreakpoint>
+            { TraitType.SPELLWEAVE, new TraitDefinition { TraitType = TraitType.SPELLWEAVE, Name = "Spellweave", Breakpoints = new List<TraitBreakpoint>
             {
                 new() { RequiredCount = 2, Bonuses = new() { new() { Stat = TraitBonusStat.SPELL_POWER, Value = 0.30, Scope = TraitBonusScope.ALL_TEAM } } },
             }}},
-            { TraitType.Vitality, new TraitDefinition { TraitType = TraitType.Vitality, Name = "Vitality", Breakpoints = new List<TraitBreakpoint>
+            { TraitType.VITALITY, new TraitDefinition { TraitType = TraitType.VITALITY, Name = "Vitality", Breakpoints = new List<TraitBreakpoint>
             {
                 new() { RequiredCount = 2, Bonuses = new() { new() { Stat = TraitBonusStat.HEALTH, Value = 150, Scope = TraitBonusScope.ALL_TEAM } } },
                 new() { RequiredCount = 3, Bonuses = new() { new() { Stat = TraitBonusStat.HEALTH, Value = 300, Scope = TraitBonusScope.ALL_TEAM } } },
             }}},
-            { TraitType.Aegis Aura, new TraitDefinition { TraitType = TraitType.Aegis Aura, Name = "Aegis Aura", Breakpoints = new List<TraitBreakpoint>
+            { TraitType.AEGIS_AURA, new TraitDefinition { TraitType = TraitType.AEGIS_AURA, Name = "Aegis Aura", Breakpoints = new List<TraitBreakpoint>
             {
                 new() { RequiredCount = 2, Bonuses = new() { new() { Stat = TraitBonusStat.RESISTANCE, Value = 15, Scope = TraitBonusScope.ALL_TEAM } } },
                 new() { RequiredCount = 3, Bonuses = new() { new() { Stat = TraitBonusStat.RESISTANCE, Value = 25, Scope = TraitBonusScope.ALL_TEAM } } },

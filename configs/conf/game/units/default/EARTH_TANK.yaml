@@ -19,6 +19,6 @@ baseStats:
   initialMana: 0
   spellName: aoe_magic_damage_stun
 traits:
-  - Bulwark
-  - Vitality
+  - BULWARK
+  - VITALITY
 rarity: UNCOMMON

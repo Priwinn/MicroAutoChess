@@ -4,12 +4,12 @@ namespace MicroAutoChess.Core.Traits
 {
     public enum TraitType
     {
-        Bulwark,
-        Quickblade,
-        Farshot,
-        Spellweave,
-        Vitality,
-        Aegis Aura,
+        BULWARK,
+        QUICKBLADE,
+        FARSHOT,
+        SPELLWEAVE,
+        VITALITY,
+        AEGIS_AURA,
     }
 
     public enum TraitBonusStat

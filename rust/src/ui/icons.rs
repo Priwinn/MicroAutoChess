@@ -81,12 +81,12 @@ fn poly(p: &egui::Painter, pts: &[egui::Pos2], fill: egui::Color32) {
 /// trait keys receive a deterministic palette color derived from the key.
 pub fn trait_color(t: TraitType) -> egui::Color32 {
     match t.as_str() {
-        "Bulwark" => egui::Color32::from_rgb(180, 140, 60),
-        "Quickblade" => egui::Color32::from_rgb(200, 80, 80),
-        "Farshot" => egui::Color32::from_rgb(100, 180, 60),
-        "Spellweave" => egui::Color32::from_rgb(140, 100, 220),
-        "Vitality" => egui::Color32::from_rgb(80, 170, 80),
-        "Aegis Aura" => egui::Color32::from_rgb(80, 160, 200),
+        "BULWARK" => egui::Color32::from_rgb(180, 140, 60),
+        "QUICKBLADE" => egui::Color32::from_rgb(200, 80, 80),
+        "FARSHOT" => egui::Color32::from_rgb(100, 180, 60),
+        "SPELLWEAVE" => egui::Color32::from_rgb(140, 100, 220),
+        "VITALITY" => egui::Color32::from_rgb(80, 170, 80),
+        "AEGIS_AURA" => egui::Color32::from_rgb(80, 160, 200),
         _ => {
             let palette = [
                 egui::Color32::from_rgb(180, 120, 80),
@@ -115,7 +115,7 @@ pub fn draw_trait_icon(p: &egui::Painter, rect: egui::Rect, t: TraitType, active
     let s = rect.width().min(rect.height());
     let w = (s * 0.11).max(1.5);
     match t.as_str() {
-        "Bulwark" => {
+        "BULWARK" => {
             // Shield: rimmed outline, shaded inner plate, centre ridge.
             poly(
                 p,
@@ -141,7 +141,7 @@ pub fn draw_trait_icon(p: &egui::Painter, rect: egui::Rect, t: TraitType, active
             );
             line(p, rel(rect, 0.5, 0.24), rel(rect, 0.5, 0.72), w * 0.8, lighten(c, 0.4));
         }
-        "Quickblade" => {
+        "QUICKBLADE" => {
             // Crossed blades with guards and pommel dots.
             line(p, rel(rect, 0.16, 0.12), rel(rect, 0.70, 0.66), w * 1.3, c);
             line(p, rel(rect, 0.84, 0.12), rel(rect, 0.30, 0.66), w * 1.3, c);
@@ -152,7 +152,7 @@ pub fn draw_trait_icon(p: &egui::Painter, rect: egui::Rect, t: TraitType, active
             p.circle_filled(rel(rect, 0.79, 0.84), s * 0.06, c);
             p.circle_filled(rel(rect, 0.21, 0.84), s * 0.06, c);
         }
-        "Farshot" => {
+        "FARSHOT" => {
             // Target rings with an arrow through the middle.
             let ctr = rel(rect, 0.44, 0.44);
             p.circle_stroke(ctr, s * 0.34, egui::Stroke::new(w, c));
@@ -167,7 +167,7 @@ pub fn draw_trait_icon(p: &egui::Painter, rect: egui::Rect, t: TraitType, active
             line(p, rel(rect, 0.14, 0.88), rel(rect, 0.12, 0.68), w, c);
             line(p, rel(rect, 0.14, 0.88), rel(rect, 0.34, 0.89), w, c);
         }
-        "Spellweave" => {
+        "SPELLWEAVE" => {
             // Rune diamond: outer lozenge, filled inner lozenge, hub dot.
             poly(
                 p,
@@ -201,7 +201,7 @@ pub fn draw_trait_icon(p: &egui::Painter, rect: egui::Rect, t: TraitType, active
             );
             p.circle_filled(rel(rect, 0.5, 0.5), s * 0.05, egui::Color32::from_rgb(30, 30, 35));
         }
-        "Vitality" => {
+        "VITALITY" => {
             // Three claw slashes.
             let slashes: [(f32, f32, f32); 3] =
                 [(0.18, 0.14, 0.82), (0.38, 0.22, 0.86), (0.58, 0.30, 0.78)];
@@ -213,7 +213,7 @@ pub fn draw_trait_icon(p: &egui::Painter, rect: egui::Rect, t: TraitType, active
                 line(p, mid, bot, w * 1.3, c);
             }
         }
-        "Aegis Aura" => {
+        "AEGIS_AURA" => {
             // Flame teardrop with a lighter inner flame.
             poly(
                 p,

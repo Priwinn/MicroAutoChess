@@ -19,6 +19,6 @@ baseStats:
   initialMana: 0
   spellName: single_target_magic_damage_splash
 traits:
-  - Spellweave
-  - Aegis Aura
+  - SPELLWEAVE
+  - AEGIS_AURA
 rarity: COMMON

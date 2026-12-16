@@ -347,7 +347,7 @@ fn pve_unit_detail_and_trait_summaries() {
     // applies via status effects at combat start, as in C#).
     warrior.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(Item::new(ItemKind::new("WARRIORS_BLADE")))));
     let d = game.unit_detail(&warrior);
-    assert_eq!(d.spell_name, "adjacent_physical_damage");
+    assert_eq!(d.spell_name, "Whirl Slash");
     assert!(d.spell_description.contains("adjacent"), "desc: {}", d.spell_description);
     assert!(d.trait_names.iter().any(|t| t == "Bulwark"), "traits: {:?}", d.trait_names);
     assert_eq!(d.items.len(), 1);

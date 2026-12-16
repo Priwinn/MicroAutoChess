@@ -19,6 +19,6 @@ baseStats:
   initialMana: 0
   spellName: chain_magic_damage
 traits:
-  - Spellweave
-  - Aegis Aura
+  - SPELLWEAVE
+  - AEGIS_AURA
 rarity: UNCOMMON

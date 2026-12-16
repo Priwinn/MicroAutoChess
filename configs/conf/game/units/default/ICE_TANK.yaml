@@ -19,6 +19,6 @@ baseStats:
   initialMana: 0
   spellName: single_target_physical_damage_stun
 traits:
-  - Bulwark
-  - Aegis Aura
+  - BULWARK
+  - AEGIS_AURA
 rarity: UNCOMMON

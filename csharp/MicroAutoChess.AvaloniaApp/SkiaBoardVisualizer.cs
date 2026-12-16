@@ -2744,12 +2744,12 @@ namespace MicroAutoChess.AvaloniaApp
 
 		private static readonly Dictionary<TraitType, SKColor> TraitColors = new()
 		{
-			{ TraitType.Bulwark,  new SKColor(180, 140, 60) },
-			{ TraitType.Quickblade,   new SKColor(200, 80, 80) },
-			{ TraitType.Farshot,    new SKColor(100, 180, 60) },
-			{ TraitType.Spellweave,    new SKColor(140, 100, 220) },
-			{ TraitType.Vitality,      new SKColor(80, 170, 80) },
-			{ TraitType.Aegis Aura, new SKColor(80, 160, 200) },
+			{ TraitType.BULWARK,  new SKColor(180, 140, 60) },
+			{ TraitType.QUICKBLADE,   new SKColor(200, 80, 80) },
+			{ TraitType.FARSHOT,    new SKColor(100, 180, 60) },
+			{ TraitType.SPELLWEAVE,    new SKColor(140, 100, 220) },
+			{ TraitType.VITALITY,      new SKColor(80, 170, 80) },
+			{ TraitType.AEGIS_AURA, new SKColor(80, 160, 200) },
 		};
 
 		public void DrawTraitPanel(SKCanvas canvas, CombatEngine? engine, Player? viewedPlayer, int mouseX, int mouseY)

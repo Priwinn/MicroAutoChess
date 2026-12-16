@@ -19,6 +19,6 @@ baseStats:
   initialMana: 0
   spellName: self_attack_speed_buff
 traits:
-  - Farshot
-  - Quickblade
+  - FARSHOT
+  - QUICKBLADE
 rarity: COMMON

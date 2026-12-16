@@ -19,6 +19,6 @@ baseStats:
   initialMana: 0
   spellName: blink_lowest_health_physical_damage
 traits:
-  - Quickblade
-  - Vitality
+  - QUICKBLADE
+  - VITALITY
 rarity: COMMON

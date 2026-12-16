@@ -314,7 +314,7 @@ fn observation_exposes_opponent_bench_inventory_traits_and_equip_legals() {
 
     // Own bench unit: traits exposed.
     let mine = obs.bench[0].clone().expect("P1 bench warrior");
-    assert_eq!(mine.traits, vec!["Bulwark".to_string(), "Quickblade".to_string()]);
+    assert_eq!(mine.traits, vec!["BULWARK".to_string(), "QUICKBLADE".to_string()]);
     assert_eq!(mine.max_health, 1200.0);
     assert_eq!(mine.items, vec!["WARRIORS_BLADE".to_string()]);
 
@@ -322,7 +322,7 @@ fn observation_exposes_opponent_bench_inventory_traits_and_equip_legals() {
     let opp = obs.opponents.iter().find(|o| o.player_id == 2).expect("opponent P2");
     let opp_bench = opp.bench[0].clone().expect("P2 bench warrior");
     assert_eq!(opp_bench.unit_type, "WARRIOR");
-    assert_eq!(opp_bench.traits, vec!["Bulwark".to_string(), "Quickblade".to_string()]);
+    assert_eq!(opp_bench.traits, vec!["BULWARK".to_string(), "QUICKBLADE".to_string()]);
     assert_eq!(opp.item_inventory, vec!["WARRIORS_BLADE".to_string()]);
 
     // Legal actions include item usage: equip inventory[0] onto the warrior.

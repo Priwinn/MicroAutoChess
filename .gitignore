@@ -170,3 +170,5 @@ cython_debug/
 # RL training runs / sweep output (regenerable)
 rl/runs/
 sweep-results.csv
+# Local working docs (not tracked)
+/docs/

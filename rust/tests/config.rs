@@ -215,14 +215,14 @@ fn hydra_yaml_config_loads_and_overrides() {
 }
 
 #[test]
-fn staged_roster_configurable_traits_and_spells_load() {
+fn staged_trait_and_spell_configs_load() {
     use microautochess::items::EffectKind;
     use microautochess::params::SpellEffectTarget;
     use microautochess::traits::TraitType;
     use microautochess::types::StatType;
 
     let gp = GameParams::default();
-    for key in ["Spell Focus", "Spell Critical", "Strike Tempo", "Guard Core"] {
+    for key in ["SPELL_FOCUS", "SPELL_CRIT", "STRIKE_TEMPO", "GUARD_CORE"] {
         let t = TraitType::new(key);
         assert!(gp.trait_definitions.contains_key(&t), "missing trait {key}");
     }
@@ -237,7 +237,7 @@ fn staged_roster_configurable_traits_and_spells_load() {
         assert!(gp.spell_params.contains_key(name), "missing spell {name}");
     }
 
-    let spell_crit = &gp.trait_definitions[&TraitType::new("Spell Critical")].breakpoints[0];
+    let spell_crit = &gp.trait_definitions[&TraitType::new("SPELL_CRIT")].breakpoints[0];
     let fx = &spell_crit.special_effects[0].effect.effects;
     assert!(fx.iter().any(|e| e.kind == EffectKind::ENABLE_SPELL_CRIT));
     assert!(fx.iter().any(|e| e.kind == EffectKind::GAIN_STAT
@@ -347,19 +347,19 @@ fn traits_are_config_backed_registry_entries() {
     );
 
     let mut bad = GameParams::default();
-    let mut mismatched = bad.trait_definitions[&TraitType::new("Quickblade")].clone();
+    let mut mismatched = bad.trait_definitions[&TraitType::new("QUICKBLADE")].clone();
     mismatched.trait_type = TraitType::new("SOMETHING_ELSE");
     bad.trait_definitions.insert(TraitType::new("MISMATCH"), mismatched);
     let err = bad.validate().unwrap_err();
     assert!(err.contains("traitType"), "unexpected error: {err}");
     let mut bad = GameParams::default();
-    let blank_key_def = bad.trait_definitions[&TraitType::new("Quickblade")].clone();
+    let blank_key_def = bad.trait_definitions[&TraitType::new("QUICKBLADE")].clone();
     bad.trait_definitions.insert(TraitType::new("   "), blank_key_def);
     assert!(bad.validate().unwrap_err().contains("trait type key"));
 }
 
 #[test]
-fn set_19_staged_unit_roster_is_config_complete_and_isolated() {
+fn staged_19_2_unit_roster_is_config_complete_and_isolated() {
     use microautochess::params::UnitRegistryEntry;
     use std::path::PathBuf;
 
@@ -379,8 +379,8 @@ fn set_19_staged_unit_roster_is_config_complete_and_isolated() {
         stems,
         vec![
             "BEACH_CROC",
-            "FRONTIER_LARIAT",
             "FAWN_GUARD",
+            "FRONTIER_LARIAT",
             "GEM_GUARDIAN",
             "STAR_IDOL_ARCHER",
             "UMBRA"
@@ -390,8 +390,8 @@ fn set_19_staged_unit_roster_is_config_complete_and_isolated() {
     let gp = GameParams::default();
     let expected = [
         ("BEACH_CROC", "Beach Croc", "self_max_health_buff_adjacent_physical_damage", UnitRarity::UNCOMMON),
-        ("FRONTIER_LARIAT", "Frontier Lariat", "self_heal_missing_health_aoe_magic_damage_stun", UnitRarity::EPIC),
         ("FAWN_GUARD", "Fawn Guard", "self_heal_aoe_magic_damage_amp_debuff", UnitRarity::COMMON),
+        ("FRONTIER_LARIAT", "Frontier Lariat", "self_heal_missing_health_aoe_magic_damage_stun", UnitRarity::EPIC),
         ("GEM_GUARDIAN", "Gem Guardian", "self_and_lowest_health_ally_shield", UnitRarity::COMMON),
         ("STAR_IDOL_ARCHER", "Star Idol Archer", "single_target_physical_damage_splash_attack_speed_slow", UnitRarity::COMMON),
         ("UMBRA", "Umbra", "self_shield_max_health_sp_aoe_magic_damage_stun", UnitRarity::RARE),

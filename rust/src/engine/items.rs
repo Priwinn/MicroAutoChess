@@ -6,8 +6,8 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::types::{DamageType, StatType, StatusTag};
 
-/// Config-backed item identifier. Item type keys and filenames use the
-/// current auto-battler item names (uppercased underscore form, e.g. `WARRIORS_BLADE`,
+/// Config-backed item identifier. Item type keys and recipes are fully
+/// config-defined (uppercased underscore form, e.g. `WARRIORS_BLADE`,
 /// `KINGSBANE`, `DOOMSPIRE_CROWN`). No item names or recipes are compiled
 /// into the engine.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

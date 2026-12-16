@@ -20,7 +20,7 @@ public class ConfigTests
         Assert.Equal(gp.UnitBaseStats[UnitType.WARRIOR].Health, loaded.UnitBaseStats[UnitType.WARRIOR].Health);
         Assert.Equal(gp.UnitBaseStats[UnitType.ASSASSIN].SpellName, loaded.UnitBaseStats[UnitType.ASSASSIN].SpellName);
         Assert.Equal(gp.SpellParams["single_target_magic_damage_splash"].BaseDamage, loaded.SpellParams["single_target_magic_damage_splash"].BaseDamage);
-        Assert.Equal(2, loaded.TraitDefinitions[TraitType.Bulwark].Breakpoints[0].RequiredCount);
+        Assert.Equal(2, loaded.TraitDefinitions[TraitType.BULWARK].Breakpoints[0].RequiredCount);
         Assert.Equal(gp.UnitTraits[UnitType.MAGE], loaded.UnitTraits[UnitType.MAGE]);
         Assert.Equal(gp.ItemDefinitions[ItemType.WARRIORS_BLADE].Name, loaded.ItemDefinitions[ItemType.WARRIORS_BLADE].Name);
         Assert.Equal(gp.RarityProbabilities.Select(r => r.ToList()), loaded.RarityProbabilities.Select(r => r.ToList()));

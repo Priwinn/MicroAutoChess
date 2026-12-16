@@ -124,7 +124,7 @@ fn listener_count(unit: &UnitRef) -> usize {
 }
 
 fn set_quickblade_special_effects(gp: &mut GameParams, specials: Vec<TraitSpecialEffect>) {
-    let def = gp.trait_definitions.get_mut(&TraitType::new("Quickblade")).unwrap();
+    let def = gp.trait_definitions.get_mut(&TraitType::new("QUICKBLADE")).unwrap();
     def.breakpoints = vec![TraitBreakpoint {
         required_count: 1,
         bonuses: Vec::new(),
@@ -210,7 +210,7 @@ fn trait_special_effect_grants_permanent_listener_and_fires() {
         )],
     );
     let gp = Rc::new(gp);
-    // WARRIOR owns Quickblade; MAGE (team 1) does not, so TRAIT_OWNERS skips it.
+    // WARRIOR owns QUICKBLADE; MAGE (team 1) does not, so TRAIT_OWNERS skips it.
     let mut sc = scenario(
         gp.clone(),
         &[("WARRIOR", (3, 3)), ("MAGE", (2, 3))],
@@ -1059,7 +1059,7 @@ fn trait_and_spell_cause_effect_validation_and_roundtrip() {
 
     let json = gp.to_json();
     let reloaded = GameParams::load_from_json_str(&json).unwrap();
-    let trait_special_fx = &reloaded.trait_definitions[&TraitType::new("Quickblade")].breakpoints[0].special_effects[0];
+    let trait_special_fx = &reloaded.trait_definitions[&TraitType::new("QUICKBLADE")].breakpoints[0].special_effects[0];
     assert_eq!(trait_special_fx.scope, TraitBonusScope::ALL_TEAM);
     assert!((trait_special_fx.grant_duration_secs - 2.5).abs() < 1e-9);
     assert_eq!(trait_special_fx.effect.cause.kind, CauseKind::TAKE_DAMAGE);

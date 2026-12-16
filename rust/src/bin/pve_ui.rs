@@ -7,7 +7,7 @@
 //! clear the last level for the victory screen.
 
 use eframe::egui;
-use microautochess::pve_game::{PvEGame, PvEPhase, Selection, SPAWN_TYPES};
+use microautochess::pve_game::{spell_power_bonus_percent, PvEGame, PvEPhase, Selection};
 use microautochess::types::Team;
 use microautochess::Pos;
 
@@ -16,6 +16,13 @@ struct UiApp {
     /// Cell radius (px) from the previous frame's board layout; sizes the
     /// shop buttons like the C# visualizer (2.5R × 2.0R per spawn button).
     cell_radius: f32,
+    /// Local animation clock for the finished engine: (engine frame at
+    /// finish, local offset) so in-flight actions play out gracefully.
+    anim_clock: Option<(i32, f64)>,
+    last_dt: f64,
+    /// Screen x of the board centre from last frame's layout, used to align
+    /// the shop row under the board (C# centers the spawn row there).
+    board_center_x: f32,
     drag: Option<DragState>,
     /// Screen rect of the bottom shop panel from the previous frame
     /// (drag-to-sell drop zone, like the C# shop area).
@@ -95,18 +102,13 @@ fn draw_trait_section(
             4.0,
             bar_col,
         );
-        let name_color = if s.is_active {
-            egui::Color32::from_rgb(240, 240, 240)
-        } else {
-            egui::Color32::from_gray(140)
-        };
-        painter.text(
-            egui::pos2(rect.min.x + bar_w + 4.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            &s.name,
-            egui::FontId::proportional(13.0),
-            name_color,
+        // Trait glyph replaces the name text; the name lives in the hover
+        // tooltip below.
+        let icon_rect = egui::Rect::from_center_size(
+            egui::pos2(rect.min.x + bar_w + 12.0, rect.center().y),
+            egui::vec2(20.0, 20.0),
         );
+        microautochess::icons::draw_trait_icon(&painter, icon_rect, s.trait_type, s.is_active);
         // Breakpoint pips, right-to-left (C# DrawTraitPanel).
         let pip_size = 11.0f32;
         let pip_gap = 3.0f32;
@@ -140,24 +142,65 @@ fn draw_trait_section(
             egui::FontId::proportional(13.0),
             count_color,
         );
-        let mut tooltip = format!("{} ({})", s.name, s.current_count);
-        for line in microautochess::traits::trait_tooltip_lines(s, Some(params)) {
-            tooltip.push('\n');
-            tooltip.push_str(&line);
+        // C# BuildTraitTooltip: immediate custom box at the pointer (title in
+        // trait color, active breakpoints green, inactive gray), flipped at
+        // screen edges — instead of egui's delayed plain hover text.
+        if response.hovered() {
+            let ctx = ui.ctx();
+            if let Some(mouse) = ctx.input(|i| i.pointer.interact_pos()) {
+                let mut lines: Vec<(String, egui::Color32)> =
+                    vec![(format!("{} ({})", s.name, s.current_count), trait_color(s.trait_type))];
+                for (line, req) in microautochess::traits::trait_tooltip_lines(s, Some(params)).iter().zip(s.breakpoints.iter()) {
+                    let col = if s.current_count >= *req {
+                        egui::Color32::from_rgb(200, 255, 200)
+                    } else {
+                        egui::Color32::from_rgb(160, 160, 170)
+                    };
+                    lines.push((line.clone(), col));
+                }
+                let font = egui::FontId::proportional(12.0);
+                let fg = ctx.layer_painter(egui::LayerId::new(
+                    egui::Order::Foreground,
+                    egui::Id::new("pve_trait_tip"),
+                ));
+                let pad = 8.0f32;
+                let line_h = 16.0f32;
+                let max_w = lines
+                    .iter()
+                    .map(|(t, _)| fg.layout_no_wrap(t.clone(), font.clone(), egui::Color32::WHITE).size().x)
+                    .fold(0.0f32, f32::max);
+                let box_w = max_w + pad * 2.0;
+                let box_h = pad * 2.0 + lines.len() as f32 * line_h;
+                let screen = ctx.input(|i| i.screen_rect);
+                let mut bx = mouse.x + 12.0;
+                if bx + box_w > screen.max.x - 4.0 {
+                    bx = mouse.x - box_w - 12.0;
+                }
+                let mut by = mouse.y + 12.0;
+                if by + box_h > screen.max.y - 4.0 {
+                    by = mouse.y - box_h - 12.0;
+                }
+                let brect = egui::Rect::from_min_size(egui::pos2(bx, by), egui::vec2(box_w, box_h));
+                fg.rect_filled(brect, 6.0, egui::Color32::from_rgba_unmultiplied(30, 30, 30, 220));
+                fg.rect(
+                    brect,
+                    6.0,
+                    egui::Color32::TRANSPARENT,
+                    egui::Stroke::new(1.0f32, egui::Color32::from_gray(120)),
+                    egui::StrokeKind::Middle,
+                );
+                for (i, (t, c)) in lines.iter().enumerate() {
+                    fg.text(
+                        egui::pos2(bx + pad, by + pad + i as f32 * line_h + line_h / 2.0),
+                        egui::Align2::LEFT_CENTER,
+                        t,
+                        font.clone(),
+                        *c,
+                    );
+                }
+            }
         }
-        response.on_hover_text(tooltip);
         ui.add_space(2.0);
-    }
-}
-
-fn display_name(ut: microautochess::types::UnitType) -> &'static str {
-    match ut {
-        microautochess::types::UnitType::WARRIOR => "Warrior",
-        microautochess::types::UnitType::ARCHER => "Archer",
-        microautochess::types::UnitType::MAGE => "Mage",
-        microautochess::types::UnitType::TANK => "Tank",
-        microautochess::types::UnitType::ASSASSIN => "Assassin",
-        _ => "?",
     }
 }
 
@@ -432,11 +475,143 @@ fn team_color(team: Team) -> egui::Color32 {
     }
 }
 
+/// Immediate custom tooltip box at the pointer (flipped at screen edges).
+fn draw_pointer_tooltip(ctx: &egui::Context, id: &str, lines: Vec<(String, egui::Color32)>) {
+    let Some(mouse) = ctx.input(|i| i.pointer.interact_pos()) else { return };
+    let font = egui::FontId::proportional(12.0);
+    let fg = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new(id.to_string()),
+    ));
+    let pad = 8.0f32;
+    let line_h = 16.0f32;
+    let max_w = lines
+        .iter()
+        .map(|(t, _)| fg.layout_no_wrap(t.clone(), font.clone(), egui::Color32::WHITE).size().x)
+        .fold(0.0f32, f32::max);
+    let box_w = max_w + pad * 2.0;
+    let box_h = pad * 2.0 + lines.len() as f32 * line_h;
+    let screen = ctx.input(|i| i.screen_rect);
+    let mut bx = mouse.x + 12.0;
+    if bx + box_w > screen.max.x - 4.0 {
+        bx = mouse.x - box_w - 12.0;
+    }
+    let mut by = mouse.y + 12.0;
+    if by + box_h > screen.max.y - 4.0 {
+        by = mouse.y - box_h - 12.0;
+    }
+    let brect = egui::Rect::from_min_size(egui::pos2(bx, by), egui::vec2(box_w, box_h));
+    fg.rect_filled(brect, 6.0, egui::Color32::from_rgba_unmultiplied(30, 30, 30, 220));
+    fg.rect(
+        brect,
+        6.0,
+        egui::Color32::TRANSPARENT,
+        egui::Stroke::new(1.0f32, egui::Color32::from_gray(120)),
+        egui::StrokeKind::Middle,
+    );
+    for (i, (t, c)) in lines.iter().enumerate() {
+        fg.text(
+            egui::pos2(bx + pad, by + pad + i as f32 * line_h + line_h / 2.0),
+            egui::Align2::LEFT_CENTER,
+            t,
+            font.clone(),
+            *c,
+        );
+    }
+}
+
+/// Size (px) of the item icons drawn under a unit circle.
+fn item_icon_size(cell_radius: f32) -> f32 {
+    (cell_radius * 0.42).clamp(12.0, 22.0)
+}
+
+/// Screen rects of the item icons under a unit at `center` (count items).
+fn unit_item_icon_rects(center: egui::Pos2, cell_radius: f32, count: usize) -> Vec<egui::Rect> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let s = item_icon_size(cell_radius);
+    let gap = 2.0f32;
+    let r = cell_radius * 0.45;
+    let total_w = count as f32 * s + (count - 1) as f32 * gap;
+    let start_x = center.x - total_w / 2.0 + s / 2.0;
+    let y = center.y + r + 2.0 + s / 2.0;
+    (0..count)
+        .map(|i| {
+            egui::Rect::from_center_size(
+                egui::pos2(start_x + i as f32 * (s + gap), y),
+                egui::vec2(s, s),
+            )
+        })
+        .collect()
+}
+
+fn equipped_item_types(unit: &microautochess::UnitRef) -> Vec<microautochess::items::ItemType> {
+    unit.borrow()
+        .equipped_items
+        .iter()
+        .map(|i| i.borrow().item_type)
+        .collect()
+}
+
+/// If `pointer` is over one of `unit`'s displayed item icons, return that
+/// item type. Center is located by searching the layout (board, bench,
+/// enemy bench) for the unit.
+fn unit_item_hover(
+    layout: &Layout,
+    u: &microautochess::UnitRef,
+    board: &microautochess::BoardRef,
+    player: &microautochess::PlayerRef,
+    enemy: &microautochess::PlayerRef,
+    pointer: egui::Pos2,
+) -> Option<microautochess::items::ItemType> {
+    let items = equipped_item_types(u);
+    if items.is_empty() {
+        return None;
+    }
+    let same = |a: &microautochess::UnitRef| std::rc::Rc::ptr_eq(a, u);
+    let center = layout
+        .centers
+        .iter()
+        .find(|(cell, _, _)| board.borrow().cell_unit(*cell).map(|f| same(&f)).unwrap_or(false))
+        .map(|(_, c, _)| *c)
+        .or_else(|| {
+            layout.bench_rects.iter().find_map(|(idx, rect)| {
+                let found = player.borrow().bench.get(idx).cloned().flatten();
+                if found.map(|f| same(&f)).unwrap_or(false) {
+                    Some(rect.center())
+                } else {
+                    None
+                }
+            })
+        })
+        .or_else(|| {
+            layout.enemy_bench_rects.iter().find_map(|(idx, rect)| {
+                let found = enemy.borrow().bench.get(idx).cloned().flatten();
+                if found.map(|f| same(&f)).unwrap_or(false) {
+                    Some(rect.center())
+                } else {
+                    None
+                }
+            })
+        })?;
+    unit_item_icon_rects(center, layout.cell_radius, items.len())
+        .iter()
+        .zip(items.iter())
+        .find(|(rect, _)| rect.contains(pointer))
+        .map(|(_, it)| *it)
+}
+
 fn draw_unit_circle(painter: &egui::Painter, center: egui::Pos2, cell_radius: f32, unit: &microautochess::UnitRef) {
     let r = cell_radius * 0.45;
-    let (team, level, ut, item_count) = {
+    let (team, level, sym, items) = {
         let b = unit.borrow();
-        (b.team, b.level, b.unit_type, b.equipped_items.len())
+        (
+            b.team,
+            b.level,
+            b.symbol().to_string(),
+            b.equipped_items.iter().map(|i| i.borrow().item_type).collect::<Vec<_>>(),
+        )
     };
     painter.circle_filled(center, r, team_color(team));
     let border_t = (cell_radius * 0.08).max(2.0);
@@ -444,25 +619,60 @@ fn draw_unit_circle(painter: &egui::Painter, center: egui::Pos2, cell_radius: f3
     painter.text(
         center,
         egui::Align2::CENTER_CENTER,
-        microautochess::unit::Unit::get_symbol(ut).to_string(),
+        sym,
         egui::FontId::proportional((r * 1.1).max(9.0)),
         egui::Color32::WHITE,
     );
-    // Item dots below the circle (C# DrawUnitWithLevelBorder).
-    if item_count > 0 {
-        let dot_r = (cell_radius * 0.08).max(2.0);
-        let spacing = dot_r * 3.0;
-        let total_w = item_count as f32 * spacing - spacing;
-        let start_x = center.x - total_w / 2.0;
-        let dot_y = center.y + r + dot_r + 2.0;
-        for i in 0..item_count {
-            painter.circle_filled(
-                egui::pos2(start_x + i as f32 * spacing, dot_y),
-                dot_r,
-                egui::Color32::from_rgb(255, 215, 0),
-            );
-        }
+    // Item icons below the circle (hoverable — see unit_item_hover).
+    for (rect, it) in unit_item_icon_rects(center, cell_radius, items.len()).iter().zip(items.iter()) {
+        microautochess::icons::draw_item_icon(painter, *rect, *it);
     }
+    draw_item_stack_badge(painter, center, cell_radius, unit);
+}
+
+/// Largest active item stack count on a unit; None when no item has stacked.
+fn item_stack_count(unit: &microautochess::UnitRef) -> Option<i32> {
+    let b = unit.borrow();
+    let max = b
+        .active_status_effects
+        .iter()
+        .filter(|e| {
+            e.has_tag(microautochess::types::StatusTag::Item) && !e.is_expired()
+        })
+        .map(|e| e.stack_count)
+        .max()
+        .unwrap_or(0);
+    if max > 1 {
+        Some(max)
+    } else {
+        None
+    }
+}
+
+/// Stack count badge at the bottom-right corner of the unit circle.
+fn draw_item_stack_badge(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    cell_radius: f32,
+    unit: &microautochess::UnitRef,
+) {
+    let Some(n) = item_stack_count(unit) else { return };
+    let r = cell_radius * 0.45;
+    let pos = center + egui::vec2(r * 0.74, r * 0.74);
+    let br = (cell_radius * 0.22).max(7.0);
+    painter.circle_filled(pos, br, egui::Color32::from_rgb(20, 22, 28));
+    painter.circle_stroke(
+        pos,
+        br,
+        egui::Stroke::new(1.5f32, egui::Color32::from_rgb(255, 215, 0)),
+    );
+    painter.text(
+        pos,
+        egui::Align2::CENTER_CENTER,
+        n.to_string(),
+        egui::FontId::proportional((br * 1.05).max(9.0)),
+        egui::Color32::from_rgb(255, 235, 160),
+    );
 }
 
 fn draw_unit_bars(
@@ -472,10 +682,16 @@ fn draw_unit_bars(
     unit: &microautochess::UnitRef,
 ) {
     let b = unit.borrow();
+    // Bars shift down below the item icons when the unit holds items.
+    let y_off = if b.equipped_items.is_empty() {
+        0.0
+    } else {
+        item_icon_size(cell_radius) + 4.0
+    };
     let frac = (b.current_health / b.get_max_health()).clamp(0.0f64, 1.0) as f32;
     let bar_w = cell_radius * 1.2;
     let bar = egui::Rect::from_center_size(
-        center + egui::vec2(0.0, cell_radius * 0.58),
+        center + egui::vec2(0.0, cell_radius * 0.58 + y_off),
         egui::vec2(bar_w, 4.0),
     );
     painter.rect_filled(bar, 1.0, egui::Color32::from_gray(60));
@@ -484,13 +700,22 @@ fn draw_unit_bars(
     painter.rect_filled(filled, 1.0, egui::Color32::GREEN);
     let mana_frac = (b.current_mana / b.base_stats.max_mana.max(1.0)).clamp(0.0f64, 1.0) as f32;
     let mbar = egui::Rect::from_center_size(
-        center + egui::vec2(0.0, cell_radius * 0.74),
+        center + egui::vec2(0.0, cell_radius * 0.74 + y_off),
         egui::vec2(bar_w, 3.0),
     );
     painter.rect_filled(mbar, 1.0, egui::Color32::from_gray(60));
     let mut mfilled = mbar;
     mfilled.max.x = mbar.min.x + bar_w * mana_frac;
     painter.rect_filled(mfilled, 1.0, egui::Color32::from_rgb(80, 140, 255));
+}
+
+/// True while planned renderable actions are still in flight at `frame`.
+fn pending_renderable_anims(engine: &microautochess::combat::CombatEngine, frame: f64) -> bool {
+    use microautochess::types::CombatAction;
+    engine.action_queue.iter().any(|a| {
+        (a.resolution_frame as f64) > frame
+            && matches!(a.action_type, CombatAction::MOVE | CombatAction::ATTACK | CombatAction::CAST_SPELL)
+    })
 }
 
 impl UiApp {
@@ -508,6 +733,7 @@ impl UiApp {
                 self.consumed_log = 0;
                 return;
             };
+            let params = self.game.params().clone();
             let log = engine.combat_log.borrow();
             if log.len() < self.consumed_log {
                 self.consumed_log = 0;
@@ -515,17 +741,32 @@ impl UiApp {
             let mut out = Vec::new();
             let mut aoe_out: Vec<(Pos, f32, f64, (u8, u8, u8))> = Vec::new();
             for ev in &log[self.consumed_log..] {
-                // AoE rings on spell resolution (C# OnHitRenderCallback aoe).
+                // AoE rings on spell resolution (configured per spell visual).
                 if ev.event_type == microautochess::types::CombatEventType::SPELL_EXECUTED {
                     let src_pos = ev.source.as_ref().and_then(|s| s.borrow().position);
                     let tgt_pos = ev.target.as_ref().and_then(|t| t.borrow().position);
-                    let spec: Option<(Pos, f32, f64, (u8, u8, u8))> = match ev.spell_name.as_deref() {
-                        Some("single_target_magic_damage_splash") => tgt_pos.or(ev.position).map(|c| (c, 1.0, 0.6, (200, 40, 40))),
-                        Some("aoe_magic_damage_stun") => src_pos.map(|c| (c, 1.0, 0.5, (255, 220, 50))),
-                        Some("adjacent_physical_damage") => src_pos.map(|c| (c, 1.0, 0.45, (255, 200, 80))),
-                        Some("self_shield") => src_pos.map(|c| (c, 0.5, 0.5, (80, 180, 255))),
-                        _ => None,
-                    };
+                    let spec: Option<(Pos, f32, f64, (u8, u8, u8))> = ev
+                        .spell_name
+                        .as_deref()
+                        .and_then(|name| params.spell_params.get(name))
+                        .and_then(|def| {
+                            let v = &def.visual;
+                            if !v.show_burst {
+                                return None;
+                            }
+                            let anchor = match v.burst_anchor {
+                                microautochess::params::SpellVisualAnchor::TARGET => tgt_pos.or(ev.position),
+                                microautochess::params::SpellVisualAnchor::SOURCE => src_pos,
+                            };
+                            anchor.map(|c| {
+                                (
+                                    c,
+                                    v.burst_radius as f32,
+                                    v.burst_alpha,
+                                    (v.color[0], v.color[1], v.color[2]),
+                                )
+                            })
+                        });
                     if let Some(s) = spec {
                         aoe_out.push(s);
                     }
@@ -593,23 +834,51 @@ impl UiApp {
     /// Collect per-frame animations from the engine's planned-action queue
     /// (C# CollectAnimationsFromEngine): moving units (interpolated), basic
     /// attacks (tip travelling attacker→target), spell projectiles
-    /// (single_target_magic_damage_splash/chain_magic_damage only, like C# ProjectileRenderCallback).
+    /// (configured per spell `visual.projectile`, like C# ProjectileRenderCallback).
+    /// Animation frame: live interpolation while running; once the engine
+    /// is over, a local clock keeps advancing so in-flight actions play out
+    /// instead of freezing/flickering on the static engine frame.
+    fn anim_frame_for(&mut self, engine_frame: i32, is_over: bool) -> f64 {
+        let entry = self.anim_clock.get_or_insert((engine_frame, 0.0));
+        if entry.0 != engine_frame {
+            *entry = (engine_frame, 0.0);
+        }
+        if is_over {
+            entry.1 += self.last_dt * self.game.fps;
+            engine_frame as f64 + entry.1
+        } else {
+            engine_frame as f64 + self.game.sim_progress()
+        }
+    }
+
+    fn finishing_pending(&self) -> bool {
+        let Some(engine) = &self.game.engine else { return false };
+        if !engine.is_over() {
+            return false;
+        }
+        let frame = match &self.anim_clock {
+            Some((f, o)) if *f == engine.frame_number => engine.frame_number as f64 + o,
+            _ => engine.frame_number as f64,
+        };
+        pending_renderable_anims(engine, frame)
+    }
+
     fn collect_animations(
         &self,
         layout: &Layout,
+        frame: f64,
     ) -> (
         std::collections::HashMap<usize, (microautochess::UnitRef, egui::Pos2)>,
         Vec<(egui::Pos2, egui::Pos2, f64, Team)>,
-        Vec<(egui::Pos2, egui::Pos2, f64, String)>,
+        Vec<(egui::Pos2, egui::Pos2, f64, [u8; 3])>,
     ) {
         use microautochess::types::CombatAction;
         let mut moves = std::collections::HashMap::new();
         let mut attacks: Vec<(egui::Pos2, egui::Pos2, f64, Team)> = Vec::new();
-        let mut spells: Vec<(egui::Pos2, egui::Pos2, f64, String)> = Vec::new();
+        let mut spells: Vec<(egui::Pos2, egui::Pos2, f64, [u8; 3])> = Vec::new();
         let Some(engine) = &self.game.engine else {
             return (moves, attacks, spells);
         };
-        let frame = engine.frame_number as f64 + self.game.sim_progress();
         let center_of = |pos: Pos| {
             layout
                 .centers
@@ -618,7 +887,7 @@ impl UiApp {
                 .map(|(_, c, _)| *c)
         };
         for a in &engine.action_queue {
-            if a.resolution_frame <= engine.frame_number {
+            if (a.resolution_frame as f64) <= frame {
                 continue;
             }
             let denom = (a.resolution_frame - a.planned_frame).max(1) as f64;
@@ -644,21 +913,22 @@ impl UiApp {
                     }
                 }
                 CombatAction::CAST_SPELL => {
-                    let name = a
-                        .spell
-                        .as_ref()
-                        .map(|sp| sp.borrow().name.clone())
-                        .unwrap_or_default();
-                    if name == "single_target_magic_damage_splash" || name == "chain_magic_damage" {
-                        if let Some(s) = a.start_position {
-                            let tp = a
-                                .target
-                                .as_ref()
-                                .and_then(|tg| tg.borrow().position)
-                                .or(a.target_position);
-                            if let (Some(sc), Some(tp)) = (center_of(s), tp) {
-                                if let Some(ec) = center_of(tp) {
-                                    spells.push((sc, ec, t, name));
+                    if let Some(sp) = &a.spell {
+                        let (projectile, color) = {
+                            let b = sp.borrow();
+                            (b.definition.visual.projectile, b.definition.visual.color)
+                        };
+                        if projectile {
+                            if let Some(s) = a.start_position {
+                                let tp = a
+                                    .target
+                                    .as_ref()
+                                    .and_then(|tg| tg.borrow().position)
+                                    .or(a.target_position);
+                                if let (Some(sc), Some(tp)) = (center_of(s), tp) {
+                                    if let Some(ec) = center_of(tp) {
+                                        spells.push((sc, ec, t, color));
+                                    }
                                 }
                             }
                         }
@@ -765,6 +1035,7 @@ impl UiApp {
 impl eframe::App for UiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let dt = ctx.input(|i| i.predicted_dt);
+        self.last_dt = dt as f64;
         self.game.update(dt as f64);
         for f in &mut self.floaters {
             f.age += dt as f64;
@@ -774,6 +1045,23 @@ impl eframe::App for UiApp {
             f.age += dt as f64;
         }
         self.aoe_fx.retain(|f| f.age < f.duration);
+        // Combat finished (possibly inside game.update this frame): let
+        // in-flight planned animations play out on the local clock first;
+        // only clear transient effects once drained.
+        if self.game.phase != PvEPhase::Combat {
+            if self.finishing_pending() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            } else {
+                self.floaters.clear();
+                self.aoe_fx.clear();
+                // Saturate (don't reset to None): recreating the clock next
+                // render would replay the finishing animations in a loop
+                // (visible on the GameWon path where the engine stays over).
+                if let Some(entry) = &mut self.anim_clock {
+                    entry.1 = f64::INFINITY;
+                }
+            }
+        }
         // C#: left-click while a tooltip is pinned closes it and consumes
         // the click (action buttons stay locked for that click).
         let (left_pressed_now, secondary_now) = ctx.input(|i| {
@@ -795,7 +1083,10 @@ impl eframe::App for UiApp {
         // level texts live in the bottom shop stack and Start/Pause +
         // speed controls at the bottom-right, as in C#.
 
-        egui::TopBottomPanel::bottom("shop_bar").show(ctx, |ui| {
+        egui::TopBottomPanel::bottom("shop_bar")
+            .exact_height(160.0)
+            .resizable(false)
+            .show(ctx, |ui| {
             self.shop_rect = Some(ui.available_rect_before_wrap());
             ui.horizontal(|ui| {
                 // C# DrawShopPanel texts left of the spawn row: Gold (here the
@@ -820,15 +1111,20 @@ impl eframe::App for UiApp {
                     // C# spawn buttons are CellRadius*2.5 wide × CellRadius*2.0
                     // high (GetSpawnButtonRect) with name/cost/trait lines.
                     let btn_size = egui::vec2(self.cell_radius * 2.5, self.cell_radius * 2.0);
-                    // Centre the shop group under the board (C# centres the
-                    // spawn row on the board area).
+                    // Align the shop group centred on the board (C# centres
+                    // the spawn row on the board area).
                     let spacing = ui.spacing().item_spacing.x;
-                    let total_w = btn_size.x * 5.0 + spacing * 5.0 + btn_size.x * 0.7;
-                    let avail_w = ui.available_width();
-                    if avail_w > total_w {
-                        ui.add_space((avail_w - total_w) / 2.0);
+                    let spawn_types = self.game.spawn_types();
+                    let spawn_count = spawn_types.len().max(1) as f32;
+                    let total_w = btn_size.x * spawn_count
+                        + spacing * spawn_count
+                        + btn_size.x * 0.7;
+                    let desired_left = self.board_center_x - total_w / 2.0;
+                    let cur_x = ui.cursor().min.x;
+                    if desired_left > cur_x {
+                        ui.add_space(desired_left - cur_x);
                     }
-                    for ut in SPAWN_TYPES {
+                    for ut in spawn_types {
                         let cost = self.game.spawn_cost(ut);
                         let enabled = self.game.can_buy(ut);
                         let traits: Vec<String> = microautochess::unit::Unit::get_traits(
@@ -847,7 +1143,7 @@ impl eframe::App for UiApp {
                         .collect();
                         let label = format!(
                             "{}\n{}g\n{}",
-                            display_name(ut),
+                            self.game.params().unit_name(&ut),
                             cost,
                             traits.join("\n")
                         );
@@ -929,8 +1225,8 @@ impl eframe::App for UiApp {
         // Left trait panel (C# DrawTraitPanel position): enemy snapshot
         // during combat, your traits during preparation.
         egui::SidePanel::left("traits")
-            .default_width(165.0)
-            .resizable(true)
+            .exact_width(165.0)
+            .resizable(false)
             .show(ctx, |ui| {
                 let params = self.game.params().clone();
                 if self.game.phase == PvEPhase::Combat {
@@ -945,21 +1241,37 @@ impl eframe::App for UiApp {
         // Right inspector panel: pinned unit detail (replaces the damage
         // meters while pinned, like C# DrawPinnedTooltipInPanel) or meters.
         egui::SidePanel::right("inspector")
-            .default_width(300.0)
-            .resizable(true)
+            .exact_width(300.0)
+            .resizable(false)
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     if let Some(unit) = self.pinned.clone() {
                         let d = self.game.unit_detail(&unit);
                         ui.horizontal(|ui| {
-                            ui.heading(display_name(d.unit_type));
+                            ui.heading(self.game.params().unit_name(&d.unit_type).to_string());
                             ui.label(format!("Lv{} {:?}", d.level, d.rarity));
                         });
                         if !d.trait_names.is_empty() {
-                            ui.label(
-                                egui::RichText::new(d.trait_names.join(", "))
-                                    .color(egui::Color32::from_rgb(180, 200, 220)),
-                            );
+                            // Trait glyphs replace the name list; hover a
+                            // glyph for its name.
+                            ui.horizontal(|ui| {
+                                for (t, n) in microautochess::unit::Unit::get_traits(d.unit_type, Some(self.game.params()))
+                                    .into_iter()
+                                    .zip(d.trait_names.iter())
+                                {
+                                    let (irec, iresp) = ui.allocate_exact_size(
+                                        egui::vec2(20.0, 20.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    microautochess::icons::draw_trait_icon(
+                                        ui.painter(),
+                                        irec,
+                                        t,
+                                        true,
+                                    );
+                                    iresp.on_hover_text(n.clone());
+                                }
+                            });
                         }
                         ui.add_space(4.0);
                         let hp_ref = d.max_health.max(d.current_health + d.shield_total).max(1.0);
@@ -990,7 +1302,7 @@ impl eframe::App for UiApp {
                         ui.add_space(4.0);
                         egui::Grid::new("unit_stats").num_columns(4).show(ui, |ui| {
                             ui.label(format!("ATK: {}", d.attack as i32));
-                            ui.label(format!("SP: {}", d.spell_power_base as i32));
+                            ui.label(format!("SP: {}", spell_power_bonus_percent(d.spell_power)));
                             ui.label(format!("DEF: {}", d.defense as i32));
                             ui.label(format!("CR: {:.0}%", d.crit_rate * 100.0));
                             ui.end_row();
@@ -1007,10 +1319,40 @@ impl eframe::App for UiApp {
                         ui.label(&d.spell_description);
                         if !d.items.is_empty() {
                             ui.add_space(4.0);
-                            ui.label(egui::RichText::new("Items:").color(egui::Color32::from_rgb(255, 215, 0)));
-                            for it in &d.items {
-                                ui.label(format!("  [{}] {} — {}", it.symbol, it.name, it.description));
-                            }
+                            // Only the item icons (bigger, hoverable) — no
+                            // description rows.
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                                for it in &d.items {
+                                    let (irec, iresp) = ui.allocate_exact_size(
+                                        egui::vec2(44.0, 44.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    microautochess::icons::draw_item_icon(
+                                        ui.painter(),
+                                        irec,
+                                        it.item_type,
+                                    );
+                                    if iresp.hovered() {
+                                        let def = microautochess::items::Item::new(it.item_type)
+                                            .get_definition(Some(&self.game.params()));
+                                        let mut lines = vec![(
+                                            it.name.clone(),
+                                            egui::Color32::from_rgb(255, 215, 0),
+                                        )];
+                                        if !it.description.is_empty() {
+                                            lines.push((
+                                                it.description.clone(),
+                                                egui::Color32::from_rgb(220, 220, 220),
+                                            ));
+                                        }
+                                        for l in microautochess::items::describe_special_effects(&def) {
+                                            lines.push((l, egui::Color32::from_rgb(170, 200, 230)));
+                                        }
+                                        draw_pointer_tooltip(ui.ctx(), "pve_pinned_item_tip", lines);
+                                    }
+                                }
+                            });
                         }
                         ui.add_space(6.0);
                         if ui.button("Close (or left-click board)").clicked() {
@@ -1026,12 +1368,27 @@ impl eframe::App for UiApp {
             let avail = ui.available_rect_before_wrap();
             let layout = compute_layout(avail, board_size, bench_size);
             self.cell_radius = layout.cell_radius;
+            {
+                let min_cx = layout.centers.iter().map(|c| c.1.x).fold(f32::INFINITY, f32::min);
+                let max_cx = layout.centers.iter().map(|c| c.1.x).fold(f32::NEG_INFINITY, f32::max);
+                self.board_center_x = (min_cx + max_cx) / 2.0;
+            }
             self.handle_pointer(&layout, ctx);
             self.consume_combat_events(&layout);
 
             let painter = ui.painter();
-            // Planned-action animations for this frame (C# CollectAnimationsFromEngine).
-            let (anim_moves, attack_anims, spell_projectiles) = self.collect_animations(&layout);
+            // Planned-action animations for this frame (C# CollectAnimationsFromEngine),
+            // kept playing on the local clock after the engine finishes until drained.
+            let (anim_moves, attack_anims, spell_projectiles) = {
+                let engine_state = self.game.engine.as_ref().map(|e| (e.frame_number, e.is_over()));
+                match engine_state {
+                    Some((ef, over)) if self.game.phase == PvEPhase::Combat || over => {
+                        let frame = self.anim_frame_for(ef, over);
+                        self.collect_animations(&layout, frame)
+                    }
+                    _ => Default::default(),
+                }
+            };
             // While dragging, tint the player's initial zone (C#
             // HighlightPlayerInitialZone) so valid drops are visible.
             let drag_zone: std::collections::HashSet<Pos> =
@@ -1040,11 +1397,8 @@ impl eframe::App for UiApp {
                 } else {
                     Default::default()
                 };
-            // Board cells.
+            // Pass 1: all board cells.
             for (pos, center, radius) in &layout.centers {
-                let board = self.game.board.borrow();
-                let unit = board.cell_unit(*pos);
-                drop(board);
                 // No planned-destination highlight: cells stay uniform while
                 // units move (C# never lights planned cells either). The unit
                 // itself is drawn as a circle in the cell centre (below).
@@ -1070,6 +1424,13 @@ impl eframe::App for UiApp {
                         egui::Stroke::NONE,
                     ));
                 }
+            }
+            // Pass 2: units (with their hoverable item icons) on top of all
+            // board cells, so icons are never covered by neighbouring cells.
+            for (pos, center, radius) in &layout.centers {
+                let board = self.game.board.borrow();
+                let unit = board.cell_unit(*pos);
+                drop(board);
                 if let Some(u) = &unit {
                     let is_moving = anim_moves.contains_key(&(std::rc::Rc::as_ptr(u) as usize));
                     if !is_moving {
@@ -1097,14 +1458,10 @@ impl eframe::App for UiApp {
                     egui::Color32::WHITE,
                 );
             }
-            // Spell projectiles with glow (single_target_magic_damage_splash/chain_magic_damage, C# descriptors).
-            for (from, to, t, spell_name) in &spell_projectiles {
+            // Spell projectiles with glow (colors configured per spell visual).
+            for (from, to, t, color) in &spell_projectiles {
                 let cur = from.lerp(*to, *t as f32);
-                let (r, g, b) = if spell_name == "single_target_magic_damage_splash" {
-                    (200, 40, 40)
-                } else {
-                    (100, 180, 255)
-                };
+                let (r, g, b) = (color[0], color[1], color[2]);
                 let proj_r = (layout.cell_radius * 0.18).max(6.0);
                 let glow_a = ((180.0 * (1.0 - *t)) as i32).max(40) as u8;
                 painter.circle_filled(
@@ -1197,8 +1554,30 @@ impl eframe::App for UiApp {
                         None
                     };
                     if let Some(u) = hover_unit {
+                        // Hovering an item icon under the unit shows that
+                        // item instead of the condensed unit tooltip.
+                        let item_hover = unit_item_hover(
+                            &layout,
+                            &u,
+                            &self.game.board,
+                            &self.game.player,
+                            &self.game.enemy,
+                            pointer,
+                        );
+                        if let Some(it) = item_hover {
+                            let params = u.borrow().params.clone();
+                            let def = microautochess::items::Item::new(it).get_definition(Some(&*params));
+                            let mut lines = vec![(def.name.clone(), egui::Color32::from_rgb(255, 215, 0))];
+                            if !def.description.is_empty() {
+                                lines.push((def.description.clone(), egui::Color32::from_rgb(220, 220, 220)));
+                            }
+                            for l in microautochess::items::describe_special_effects(&def) {
+                                lines.push((l, egui::Color32::from_rgb(170, 200, 230)));
+                            }
+                            draw_pointer_tooltip(ctx, "pve_unit_item_tip", lines);
+                        } else {
                         let d = self.game.unit_detail(&u);
-                        let mut lines: Vec<String> = vec![display_name(d.unit_type).to_string()];
+                        let mut lines: Vec<String> = vec![self.game.params().unit_name(&d.unit_type).to_string()];
                         if !d.trait_names.is_empty() {
                             lines.push(d.trait_names.join(", "));
                         }
@@ -1208,7 +1587,7 @@ impl eframe::App for UiApp {
                         ));
                         lines.push(format!(
                             "ATK {}  AS {:.2}  SP {}  RNG {}",
-                            d.attack as i32, d.attack_speed, d.spell_power_base as i32, d.range_base as i32
+                            d.attack as i32, d.attack_speed, spell_power_bonus_percent(d.spell_power), d.range_base as i32
                         ));
                         lines.push(format!(
                             "DEF {}  RES {}  CR {:.0}%  CD {:.1}x",
@@ -1264,6 +1643,7 @@ impl eframe::App for UiApp {
                                 egui::FontId::proportional(size),
                                 color,
                             );
+                        }
                         }
                     }
                 }
@@ -1321,6 +1701,44 @@ impl eframe::App for UiApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pve_units_return_after_lost_combat() {
+        // Regression: after a lost combat, player units were re-placed at
+        // combat-end positions colliding with the freshly placed enemy
+        // formation and silently lost. They must return to prep placements.
+        let mut game = PvEGame::new();
+        // Mixed types so star-up merging doesn't confound the restore check.
+        for (ut, pos) in [
+            (microautochess::types::UnitType::new("WARRIOR"), (1, 4)),
+            (microautochess::types::UnitType::new("ARCHER"), (3, 5)),
+            (microautochess::types::UnitType::new("TANK"), (5, 4)),
+        ] {
+            let u = microautochess::unit::Unit::new(
+                ut,
+                microautochess::types::UnitRarity::COMMON,
+                Team::TEAM_2,
+                game.params().clone(),
+            );
+            u.borrow_mut().position = Some(pos);
+            game.player.borrow_mut().units_on_board.insert(pos, Some(u.clone()));
+            game.board.borrow_mut().place_board_unit(&u, pos);
+        }
+        game.start_combat();
+        let mut iters = 0;
+        while game.phase == PvEPhase::Combat && iters < 10000 {
+            game.update(0.1);
+            iters += 1;
+        }
+        assert_eq!(game.phase, PvEPhase::Preparation, "lost level 1 retries in prep: {}", game.last_message);
+        let (roster_n, bench_n, board_team2) = {
+            let pb = game.player.borrow();
+            let board_team2 = game.board.borrow().get_units_by_team(Team::TEAM_2).len();
+            (pb.units_on_board.values().flatten().count(), pb.bench.values().filter(|u| u.is_some()).count(), board_team2)
+        };
+        assert_eq!(roster_n + bench_n, 3, "all 3 player units must survive the round transition");
+        assert_eq!(board_team2, 3, "all 3 player units must be back on the board in prep");
+    }
 
     #[test]
     fn layout_centers_spread_across_board_area() {
@@ -1409,6 +1827,9 @@ fn main() -> eframe::Result {
             Ok(Box::new(UiApp {
                 game: PvEGame::new(),
                 cell_radius: 36.0,
+                anim_clock: None,
+                last_dt: 0.0,
+                board_center_x: 0.0,
                 drag: None,
                 shop_rect: None,
                 pinned: None,

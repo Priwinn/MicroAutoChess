@@ -10,7 +10,7 @@ use crate::params::GameParams;
 use crate::player::Player;
 use crate::pve::{levels, LevelConfig, PvERoundManager};
 use crate::types::{Team, UnitType};
-use crate::{BoardRef, PlayerRef, Pos};
+use crate::{BoardRef, PlayerRef, Pos, UnitRef};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PvEPhase {
@@ -27,6 +27,7 @@ pub enum Selection {
 
 #[derive(Clone, Debug)]
 pub struct UnitItemDetail {
+    pub item_type: crate::items::ItemType,
     pub symbol: String,
     pub name: String,
     pub description: String,
@@ -47,7 +48,8 @@ pub struct UnitDetail {
     pub max_mana: f64,
     pub attack: f64,
     pub attack_speed: f64,
-    pub spell_power_base: f64,
+    /// Effective spell power multiplier (1.0 = 100%), incl. buffs/items.
+    pub spell_power: f64,
     pub range_base: f64,
     pub defense: f64,
     pub resistance: f64,
@@ -56,6 +58,12 @@ pub struct UnitDetail {
     pub spell_name: String,
     pub spell_description: String,
     pub items: Vec<UnitItemDetail>,
+}
+
+/// Spell power bonus as a percentage-point difference from baseline 100%
+/// (1.0 -> 0, 1.2 -> 20, 0.8 -> -20), for tooltip display (`SP: 20`).
+pub fn spell_power_bonus_percent(spell_power: f64) -> i32 {
+    (spell_power * 100.0).round() as i32 - 100
 }
 
 #[derive(Clone, Debug, Default)]
@@ -103,7 +111,7 @@ impl DamageStats {
             if let Some(src) = &ev.source {
                 let (sid, sym, team) = {
                     let b = src.borrow();
-                    (b.id, crate::unit::Unit::get_symbol(b.unit_type).to_string(), b.team)
+                    (b.id, b.params.unit_symbol(&b.unit_type).to_string(), b.team)
                 };
                 stats.info.insert(sid, (sym, team));
                 stats.done.entry(sid).or_default().add(ev.dmg_type, ev.damage);
@@ -111,7 +119,7 @@ impl DamageStats {
             if let Some(tgt) = &ev.target {
                 let (tid, sym, team) = {
                     let b = tgt.borrow();
-                    (b.id, crate::unit::Unit::get_symbol(b.unit_type).to_string(), b.team)
+                    (b.id, b.params.unit_symbol(&b.unit_type).to_string(), b.team)
                 };
                 stats.info.insert(tid, (sym, team));
                 stats.taken.entry(tid).or_default().add(ev.dmg_type, ev.damage);
@@ -130,28 +138,30 @@ impl DamageStats {
     }
 }
 
-pub fn display_name_for(ut: UnitType) -> &'static str {
-    match ut {
-        UnitType::WARRIOR => "Warrior",
-        UnitType::ARCHER => "Archer",
-        UnitType::MAGE => "Mage",
-        UnitType::TANK => "Tank",
-        UnitType::ASSASSIN => "Assassin",
-        UnitType::LIGHTNING_MAGE => "chain_magic_damage Mage",
-        UnitType::ICE_TANK => "Ice Tank",
-        UnitType::EARTH_TANK => "Earth Tank",
-        UnitType::FOREST_ARCHER => "Forest Archer",
-        UnitType::NONE => "?",
-    }
+pub fn display_name_for(ut: UnitType, params: &GameParams) -> &str {
+    params.unit_name(&ut)
 }
 
-pub const SPAWN_TYPES: [UnitType; 5] = [
-    UnitType::WARRIOR,
-    UnitType::ARCHER,
-    UnitType::MAGE,
-    UnitType::TANK,
-    UnitType::ASSASSIN,
-];
+/// PvE spawn-button roster derived from config: shop-eligible units of the
+/// COMMON rarity in shop order (falls back to all shoppable/all configured
+/// units when a custom config has no COMMON entries).
+pub fn spawn_types(params: &GameParams) -> Vec<UnitType> {
+    let all = params.shoppable_unit_types();
+    let mut common: Vec<UnitType> = all
+        .iter()
+        .copied()
+        .filter(|ut| {
+            params.units.get(ut).and_then(|e| e.rarity) == Some(crate::types::UnitRarity::COMMON)
+        })
+        .collect();
+    if common.is_empty() {
+        common = all;
+    }
+    if common.is_empty() {
+        common = params.unit_types();
+    }
+    common
+}
 
 pub struct PvEGame {
     pub manager: PvERoundManager,
@@ -179,6 +189,7 @@ impl PvEGame {
 
     pub fn new_with_levels(levels: Vec<LevelConfig>, gp: GameParams) -> Self {
         let params = Rc::new(gp);
+        let engine_fps = params.engine_fps;
         let mut game = PvEGame {
             manager: PvERoundManager::from_levels(levels, 0, Some(params.clone())),
             board: Rc::new(std::cell::RefCell::new(crate::board::Board::new(
@@ -191,7 +202,7 @@ impl PvEGame {
             phase: PvEPhase::Preparation,
             selected: None,
             paused: true,
-            fps: 10.0,
+            fps: engine_fps,
             accum: 0.0,
             combat_seed: 42,
             last_message: String::new(),
@@ -238,12 +249,16 @@ impl PvEGame {
         &self.params
     }
 
+    pub fn spawn_types(&self) -> Vec<UnitType> {
+        spawn_types(&self.params)
+    }
+
     pub fn spawn_cost(&self, ut: UnitType) -> i32 {
         let rarity = self
             .params
-            .unit_type_rarities
+            .units
             .get(&ut)
-            .copied()
+            .and_then(|u| u.rarity)
             .unwrap_or(crate::types::UnitRarity::COMMON);
         rarity as i32
     }
@@ -273,9 +288,9 @@ impl PvEGame {
         }
         let rarity = self
             .params
-            .unit_type_rarities
+            .units
             .get(&ut)
-            .copied()
+            .and_then(|u| u.rarity)
             .unwrap_or(crate::types::UnitRarity::COMMON);
         let unit = crate::unit::Unit::new(ut, rarity, Team::TEAM_2, self.params.clone());
         let placed = self.board.borrow_mut().add_bench_unit(Team::TEAM_2, &unit, -1);
@@ -448,34 +463,34 @@ pub fn unit_detail_for(params: &Rc<GameParams>, unit: &crate::UnitRef) -> UnitDe
                 b.get_resistance(),
             )
         };
-        let (max_mana, spell_power_base, range_base, crit_rate, crit_dmg, spell_name, spell_desc) = {
+        let (max_mana, spell_power, range_base, crit_rate, crit_dmg, spell_name, spell_desc) = {
             let b = unit.borrow();
             match &b.base_stats.spell {
                 Some(s) => {
                     let sb = s.borrow();
                     (
                         b.base_stats.max_mana,
-                        b.base_stats.spell_power,
+                        b.get_spell_power(),
                         b.base_stats.range,
-                        b.base_stats.crit_rate,
-                        b.base_stats.crit_dmg,
+                        b.get_crit_rate(),
+                        b.get_crit_dmg(),
                         sb.name.clone(),
                         sb.description(),
                     )
                 }
                 None => (
                     b.base_stats.max_mana,
-                    b.base_stats.spell_power,
+                    b.get_spell_power(),
                     b.base_stats.range,
-                    b.base_stats.crit_rate,
-                    b.base_stats.crit_dmg,
+                    b.get_crit_rate(),
+                    b.get_crit_dmg(),
                     "No Spell".to_string(),
                     "No description available.".to_string(),
                 ),
             }
         };
-        let defs = crate::traits::get_definitions(None);
-        let trait_names: Vec<String> = crate::unit::Unit::get_traits(ut, None)
+        let defs = crate::traits::get_definitions(Some(params));
+        let trait_names: Vec<String> = crate::unit::Unit::get_traits(ut, Some(params))
             .iter()
             .filter_map(|t| defs.get(t).map(|d| d.name.clone()))
             .collect();
@@ -484,6 +499,7 @@ pub fn unit_detail_for(params: &Rc<GameParams>, unit: &crate::UnitRef) -> UnitDe
             .map(|it| {
                 let def = it.borrow().get_definition(Some(params));
                 UnitItemDetail {
+                    item_type: def.item_type,
                     symbol: def.symbol.clone(),
                     name: def.name.clone(),
                     description: def.description.clone(),
@@ -503,7 +519,7 @@ pub fn unit_detail_for(params: &Rc<GameParams>, unit: &crate::UnitRef) -> UnitDe
             max_mana,
             attack,
             attack_speed,
-            spell_power_base,
+            spell_power,
             range_base,
             defense,
             resistance,
@@ -574,6 +590,15 @@ impl PvEGame {
         if self.phase != PvEPhase::Preparation {
             return;
         }
+        // Snapshot prep placements so post-combat restore can return units
+        // to their own-half cells instead of combat-end positions.
+        {
+            let units: Vec<UnitRef> = self.player.borrow().units_on_board.values().flatten().cloned().collect();
+            for u in &units {
+                let pos = u.borrow().position;
+                u.borrow_mut().initial_position = pos;
+            }
+        }
         let engine = CombatEngine::new(
             self.board.clone(),
             self.enemy.clone(),
@@ -639,7 +664,9 @@ impl PvEGame {
         if let Some(engine) = &self.engine {
             self.last_damage_stats = Some(DamageStats::from_events(&engine.combat_log.borrow()));
         }
-        self.engine = None;
+        // Engine intentionally retained after finish so the UI can play out
+        // in-flight planned animations on a local clock; replaced by the
+        // next start_combat.
         if player_alive && !enemy_alive {
             if self.manager.advance_round() {
                 self.manager.apply_round_to_board(&self.board, &self.enemy, &self.player);
@@ -681,17 +708,22 @@ impl PvEGame {
     }
 
     pub fn cycle_speed(&mut self) {
-        self.fps = match self.fps as i32 {
-            5 => 10.0,
-            10 => 20.0,
-            20 => 40.0,
-            _ => 5.0,
+        let base = self.params.engine_fps.max(1.0);
+        self.fps = if (self.fps - base * 0.5).abs() < 1e-6 {
+            base
+        } else if (self.fps - base).abs() < 1e-6 {
+            base * 2.0
+        } else if (self.fps - base * 2.0).abs() < 1e-6 {
+            base * 4.0
+        } else {
+            base * 0.5
         };
     }
 
-    /// C# speed buttons: double/halve engine fps, clamped to [1, 80].
+    /// C# speed buttons: double/halve engine fps, clamped to [1, max(80, 8x base)].
     pub fn speed_up(&mut self) {
-        self.fps = (self.fps * 2.0).min(80.0);
+        let max_fps = (self.params.engine_fps.max(1.0) * 8.0).max(80.0);
+        self.fps = (self.fps * 2.0).min(max_fps);
     }
 
     pub fn speed_down(&mut self) {

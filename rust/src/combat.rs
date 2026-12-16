@@ -350,7 +350,10 @@ impl CombatEngine {
             if !t2_alive {
                 return 1;
             }
-            self.execute_delayed_frame();
+            // We just verified both sides are alive and the frame cap is not
+            // reached, so `is_over()` would be false; reuse the alive list we
+            // already collected instead of rescanning both teams.
+            self.execute_frame_with_units(all);
         }
         let h1: f64 = units_of(&self.player1)
             .iter()
@@ -394,9 +397,13 @@ impl CombatEngine {
         if self.is_over() {
             return;
         }
+        let all_units = self.all_alive_units();
+        self.execute_frame_with_units(all_units);
+    }
+
+    fn execute_frame_with_units(&mut self, mut all_units: Vec<UnitRef>) {
         self.frame_number += 1;
         let height = self.board.borrow().height;
-        let mut all_units = self.all_alive_units();
         all_units.sort_by_key(|u| {
             u.borrow()
                 .position
@@ -413,19 +420,25 @@ impl CombatEngine {
 
     fn execute_queued_actions(&mut self) {
         let frame = self.frame_number;
-        let due: Vec<PlannedAction> = self
-            .action_queue
-            .iter()
-            .filter(|a| a.resolution_frame <= frame)
-            .cloned()
-            .collect();
-        self.action_queue.retain(|a| a.resolution_frame > frame);
-        if due.is_empty() {
-            return;
+        let mut attacks: Vec<PlannedAction> = Vec::new();
+        let mut spells: Vec<PlannedAction> = Vec::new();
+        let mut moves: Vec<PlannedAction> = Vec::new();
+        // Move due actions out in place: keeps the pending queue allocation
+        // and order, and avoids cloning `PlannedAction` (description String/Rc).
+        let mut i = 0usize;
+        while i < self.action_queue.len() {
+            if self.action_queue[i].resolution_frame > frame {
+                i += 1;
+                continue;
+            }
+            let action = self.action_queue.remove(i);
+            match action.action_type {
+                CombatAction::ATTACK => attacks.push(action),
+                CombatAction::CAST_SPELL => spells.push(action),
+                CombatAction::MOVE => moves.push(action),
+                _ => {}
+            }
         }
-        let attacks: Vec<PlannedAction> = due.iter().filter(|a| a.action_type == CombatAction::ATTACK).cloned().collect();
-        let spells: Vec<PlannedAction> = due.iter().filter(|a| a.action_type == CombatAction::CAST_SPELL).cloned().collect();
-        let moves: Vec<PlannedAction> = due.iter().filter(|a| a.action_type == CombatAction::MOVE).cloned().collect();
         if !attacks.is_empty() {
             self.execute_attacks(&attacks);
         }
@@ -473,21 +486,21 @@ impl CombatEngine {
         // the deterministic position order). Each unit reserves its MOVE target
         // immediately, so lower-priority movers pathfind around claimed hexes
         // and automatically reroute instead of needing a conflict/WAIT pass.
-        let mut order: Vec<UnitRef> = all_units.to_vec();
+        // Precompute each unit's sort keys once per frame instead of reevaluating
+        // the (status/item-scanning) stat getters in every O(n log n) comparison.
+        let mut order: Vec<(UnitRef, f64, f64)> = all_units
+            .iter()
+            .map(|u| {
+                let b = u.borrow();
+                (u.clone(), b.get_movement_priority(), b.get_attack_speed())
+            })
+            .collect();
         order.sort_by(|a, b| {
-            let (pa, sa) = {
-                let x = a.borrow();
-                (x.get_movement_priority(), x.get_attack_speed())
-            };
-            let (pb, sb) = {
-                let y = b.borrow();
-                (y.get_movement_priority(), y.get_attack_speed())
-            };
-            pb.partial_cmp(&pa)
+            b.1.partial_cmp(&a.1)
                 .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| sb.partial_cmp(&sa).unwrap_or(std::cmp::Ordering::Equal))
+                .then_with(|| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal))
         });
-        for unit in &order {
+        for (unit, _, _) in &order {
             let (alive, stunned, uid, upos) = {
                 let b = unit.borrow();
                 (b.is_alive(), b.is_stunned(), b.id, b.position)
@@ -841,32 +854,15 @@ impl CombatEngine {
             }
         }
 
-        let mut sorted: Vec<UnitRef> = enemies.to_vec();
+        let mut sorted: Vec<&UnitRef> = enemies.iter().collect();
         {
             let board = self.board.borrow();
             sorted.sort_by(|a, b| {
-                let pa = a.borrow().position.unwrap();
-                let pb = b.borrow().position.unwrap();
+                let pa = (*a).borrow().position.unwrap();
+                let pb = (*b).borrow().position.unwrap();
                 board.l2_distance(upos, pa).partial_cmp(&board.l2_distance(upos, pb)).unwrap()
             });
         }
-        let candidates: Vec<(UnitRef, f64, f64, f64)> = {
-            let board = self.board.borrow();
-            let mut out = Vec::new();
-            for enemy in &sorted {
-                let b = enemy.borrow();
-                let Some(ep) = b.position else { continue };
-                let distance = board.pathfind_distance_to_range(upos, ep, eff_range);
-                if distance.is_infinite() {
-                    continue;
-                }
-                let l2 = board.l2_distance(upos, ep);
-                let priority = b.get_targeting_priority();
-                drop(b);
-                out.push((enemy.clone(), distance, l2, priority));
-            }
-            out
-        };
         let eps = 1e-9;
         // Targeting order: closest by path distance first; equal path-distance
         // candidates prefer higher role targetingPriority (Tanks > others >
@@ -876,28 +872,41 @@ impl CombatEngine {
         let mut min_l2 = f64::INFINITY;
         let mut best_priority = f64::NEG_INFINITY;
         let mut best_count = 0i32;
-        for (enemy, distance, l2, priority) in candidates {
+        for enemy in sorted {
+            let (ep, priority) = {
+                let b = enemy.borrow();
+                let Some(ep) = b.position else { continue };
+                (ep, b.get_targeting_priority())
+            };
+            let (distance, l2) = {
+                let board = self.board.borrow();
+                let distance = board.pathfind_distance_to_range(upos, ep, eff_range);
+                if distance.is_infinite() {
+                    continue;
+                }
+                (distance, board.l2_distance(upos, ep))
+            };
             if closest.is_none() || distance < min_distance - eps {
                 min_distance = distance;
                 min_l2 = l2;
                 best_priority = priority;
                 best_count = 1;
-                closest = Some(enemy);
+                closest = Some(Rc::clone(enemy));
             } else if (distance - min_distance).abs() <= eps {
                 if priority > best_priority + eps {
                     best_priority = priority;
                     min_l2 = l2;
                     best_count = 1;
-                    closest = Some(enemy);
+                    closest = Some(Rc::clone(enemy));
                 } else if (priority - best_priority).abs() <= eps {
                     if l2 < min_l2 - eps {
                         min_l2 = l2;
                         best_count = 1;
-                        closest = Some(enemy);
+                        closest = Some(Rc::clone(enemy));
                     } else if (l2 - min_l2).abs() <= eps {
                         best_count += 1;
                         if self.rng.next_double() < 1.0 / best_count as f64 {
-                            closest = Some(enemy);
+                            closest = Some(Rc::clone(enemy));
                         }
                     }
                 }
@@ -1094,7 +1103,7 @@ impl CombatEngine {
     }
 
     fn cleanup_dead_units(&mut self, all_units: &mut Vec<UnitRef>) {
-        for unit in all_units.clone() {
+        for unit in all_units.iter() {
             let (alive, pos, planned) = {
                 let b = unit.borrow();
                 (b.is_alive(), b.position, b.planned_position)
@@ -1109,7 +1118,7 @@ impl CombatEngine {
                     if let Some(pp) = planned {
                         self.board.borrow_mut().remove_unit_from_cell(pp);
                     }
-                    self.action_queue.retain(|a| !Rc::ptr_eq(&a.unit, &unit));
+                    self.action_queue.retain(|a| !Rc::ptr_eq(&a.unit, unit));
                 }
             }
         }
@@ -2496,5 +2505,66 @@ mod tests {
         assert!(engine.action_queue.is_empty(), "queued attack on untargetable target cancelled");
         let new_target = attacker.borrow().current_target().expect("retargeted");
         assert!(Rc::ptr_eq(&new_target, &ally), "attacker should retarget to the ally");
+    }
+
+    #[test]
+    fn simulate_combat_max_matches_manual_delayed_frames() {
+        use crate::types::UnitRarity;
+        fn make_engine(gp: Rc<GameParams>) -> CombatEngine {
+            let board = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+            let p1 = Player::new(1, Team::TEAM_1, gp.clone());
+            let p2 = Player::new(2, Team::TEAM_2, gp.clone());
+            board.borrow_mut().players.insert(Team::TEAM_1, p1.clone());
+            board.borrow_mut().players.insert(Team::TEAM_2, p2.clone());
+            for (ut, team, pos, owner) in [
+                (UnitType::new("WARRIOR"), Team::TEAM_1, (3, 3), &p1),
+                (UnitType::new("ARCHER"), Team::TEAM_1, (2, 2), &p1),
+                (UnitType::new("WARRIOR"), Team::TEAM_2, (3, 4), &p2),
+                (UnitType::new("TANK"), Team::TEAM_2, (4, 4), &p2),
+            ] {
+                let u = crate::unit::Unit::new(ut, UnitRarity::COMMON, team, gp.clone());
+                owner.borrow_mut().units_on_board.insert(pos, Some(u.clone()));
+                board.borrow_mut().place_board_unit(&u, pos);
+            }
+            CombatEngine::new(board, p1, p2, Some(11), None, Some(gp))
+        }
+        let gp = Rc::new(GameParams::default());
+        let mut simulated = make_engine(gp.clone());
+        let winner = simulated.simulate_combat_max(2000);
+        let mut manual = make_engine(gp);
+        while !manual.is_over() {
+            manual.execute_delayed_frame();
+        }
+        assert_eq!(simulated.frame_number, manual.frame_number);
+        assert_eq!(
+            simulated.combat_log.borrow().len(),
+            manual.combat_log.borrow().len()
+        );
+        let h1: f64 = units_of(&manual.player1)
+            .iter()
+            .filter(|u| u.borrow().is_alive())
+            .map(|u| u.borrow().current_health)
+            .sum();
+        let h2: f64 = units_of(&manual.player2)
+            .iter()
+            .filter(|u| u.borrow().is_alive())
+            .map(|u| u.borrow().current_health)
+            .sum();
+        let p1_alive = manual.team_has_alive_units(&manual.player1);
+        let p2_alive = manual.team_has_alive_units(&manual.player2);
+        let manual_winner = if !p1_alive && !p2_alive {
+            0
+        } else if !p1_alive {
+            2
+        } else if !p2_alive {
+            1
+        } else if h1 > h2 {
+            1
+        } else if h2 > h1 {
+            2
+        } else {
+            0
+        };
+        assert_eq!(winner, manual_winner);
     }
 }

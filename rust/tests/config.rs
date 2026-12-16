@@ -359,6 +359,54 @@ fn traits_are_config_backed_registry_entries() {
 }
 
 #[test]
+fn set_19_staged_unit_roster_is_config_complete_and_isolated() {
+    use microautochess::params::UnitRegistryEntry;
+    use std::path::PathBuf;
+
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../configs/conf/game/units/19_2");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().map(|x| x == "yaml" || x == "yml").unwrap_or(false))
+        .collect();
+    files.sort();
+    let stems: Vec<String> = files
+        .iter()
+        .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        stems,
+        vec!["FRONTIER_LARIAT", "UMBRA", "FAWN_GUARD", "BEACH_CROC", "GEM_GUARDIAN", "STAR_IDOL_ARCHER"]
+    );
+
+    let gp = GameParams::default();
+    let expected = [
+        ("FRONTIER_LARIAT", "Frontier Lariat", "self_heal_missing_health_aoe_magic_damage_stun", UnitRarity::EPIC),
+        ("UMBRA", "Umbra", "self_shield_max_health_sp_aoe_magic_damage_stun", UnitRarity::RARE),
+        ("FAWN_GUARD", "Fawn Guard", "self_heal_aoe_magic_damage_amp_debuff", UnitRarity::COMMON),
+        ("BEACH_CROC", "Beach Croc", "self_max_health_buff_adjacent_physical_damage", UnitRarity::UNCOMMON),
+        ("GEM_GUARDIAN", "Gem Guardian", "self_and_lowest_health_ally_shield", UnitRarity::COMMON),
+        ("STAR_IDOL_ARCHER", "Star Idol Archer", "single_target_physical_damage_splash_attack_speed_slow", UnitRarity::COMMON),
+    ];
+    for (stem, (key, name, spell, rarity)) in stems.iter().zip(expected) {
+        let text = std::fs::read_to_string(dir.join(format!("{key}.yaml"))).unwrap();
+        let value = microautochess::yaml::parse_yaml_value(&text).unwrap();
+        let entry: UnitRegistryEntry = serde_json::from_value(value).unwrap();
+        assert_eq!(stem, key);
+        assert_eq!(entry.name, name);
+        assert_eq!(entry.base_stats.spell_name, spell);
+        assert!(gp.spell_params.contains_key(spell), "{key}: missing spell {spell}");
+        assert_eq!(entry.rarity, Some(rarity));
+        assert!(entry.base_stats.health > 0.0 && entry.base_stats.base_attack_speed > 0.0);
+        assert!(
+            !gp.units.contains_key(&UnitType::new(key)),
+            "staged 19_2 roster must not be auto-loaded into default units"
+        );
+    }
+}
+
+#[test]
 fn component_bag_initial_count_configures_every_component() {
     let gp = GameParams::default();
     assert_eq!(gp.initial_component_bag_count, 2);

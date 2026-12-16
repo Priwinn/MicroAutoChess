@@ -339,8 +339,8 @@ pub struct PveRoundConfig {
 }
 
 /// Mirrors the C# `GameParams` config schema (camelCase JSON keys, enum
-/// names as strings, `boardSize: [width, height]`). Defaults are the repo's
-/// `configs/default.json` (embedded), so numbers cannot drift from C#.
+/// names as strings, `boardSize: [width, height]`). Defaults are composed at
+/// build time from the canonical Hydra YAML under `configs/conf/game/**`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameParams {

@@ -3,10 +3,10 @@
 Behavioral-parity port of the C# engine (`csharp/MicroAutoChess.Core`) plus
 the RL bridge host and headless/replay infrastructure. Same mechanics,
 numbers, Hydra YAML config schema (`configs/conf/config.yaml` + split
-`configs/conf/game/**` groups, with `configs/default.json` kept as a
-compatibility export), and host JSON-lines
-protocol as the C# implementation; seeded traces are **not** bit-identical
-(agents use the owned `DeterministicRandom` here vs `System.Random` in C#).
+`configs/conf/game/**` groups), and host JSON-lines protocol as the C#
+implementation; seeded traces are **not** bit-identical (agents use the owned
+`DeterministicRandom` here vs `System.Random` in C#). Legacy C# JSON config
+snapshots are frozen under `csharp/configs/` and are not read by Rust.
 
 ## Layout
 

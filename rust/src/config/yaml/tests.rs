@@ -133,10 +133,3 @@ fn registry_folders_are_auto_discovered() {
     assert_eq!(composed["roleDefinitions"].as_object().unwrap().len(), file_stems("roles/default").len());
     assert_eq!(composed["spellParams"].as_object().unwrap().len(), file_stems("spells/default").len());
 }
-
-#[test]
-fn embedded_hydra_registry_fragments_match_json_export() {
-    let composed = crate::params::embedded_default_value();
-    let json_v: Value = serde_json::from_str(include_str!("../../../../configs/default.json")).unwrap();
-    assert_eq!(composed, json_v, "configs/conf/game/** must stay synced with configs/default.json");
-}

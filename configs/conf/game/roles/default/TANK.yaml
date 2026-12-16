@@ -1,0 +1,11 @@
+name: Tank
+description: Frontline damage sponge; 5 mana per attack, gains mana from taking damage, and wins equal-distance targeting ties.
+manaPerAttack: 5
+manaRegenPerSecond: 0
+manaFromDamageTaken: true
+preMitigationManaRate: 0.01
+postMitigationManaRate: 0.03
+damageTakenManaCap: 42.5
+targetingPriority: 1
+movementPriority: 0
+omnivamp: 0

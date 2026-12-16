@@ -1,0 +1,21 @@
+defaults:
+  - game/base@game: default
+  - game/economy@game: default
+  - game/combat@game: default
+  - game/units@game: default
+  - game/pve@game: default
+  - variant@game: default
+  - env@env: default
+  - train@train: default
+  - eval@eval: default
+  - _self_
+
+# Registry entries are auto-discovered from every YAML file in:
+#   configs/conf/game/items/default/
+#   configs/conf/game/traits/default/
+#   configs/conf/game/units/default/
+#   configs/conf/game/spells/default/
+# by rust/build.rs; adding a file to a folder is enough (no defaults entries).
+hydra:
+  job:
+    chdir: false

@@ -1,0 +1,23 @@
+traitType: BULWARK
+name: Bulwark
+breakpoints:
+  - requiredCount: 2
+    bonuses:
+      - stat: DEFENSE
+        value: 15
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+      - stat: RESISTANCE
+        value: 15
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+  - requiredCount: 4
+    bonuses:
+      - stat: DEFENSE
+        value: 35
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+      - stat: RESISTANCE
+        value: 35
+        isMultiplicative: false
+        scope: TRAIT_OWNERS

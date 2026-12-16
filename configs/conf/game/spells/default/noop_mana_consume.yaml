@@ -1,0 +1,8 @@
+name: Empty Cast
+description: Consumes mana with no additional effect.
+spellDelaySecs: 0.1
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects: []

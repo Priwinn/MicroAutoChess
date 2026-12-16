@@ -1,0 +1,11 @@
+itemType: QUICKBLADE_GLOVES
+name: Quickblade Gloves
+symbol: DG
+description: "+20% Crit Chance"
+bonuses:
+  - stat: CRIT_RATE
+    value: 0.2
+    isMultiplicative: false
+isCombined: false
+order: 6
+glyph: GLOVES

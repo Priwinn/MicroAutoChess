@@ -1,0 +1,26 @@
+itemType: AZURE_CHARM
+name: Azure Charm
+symbol: AC
+description: "+15% Attack, +15 Spell Power, +6 Mana Regen"
+bonuses:
+  - stat: ATTACK
+    value: 0.15
+    isMultiplicative: false
+  - stat: SPELL_POWER
+    value: 0.15
+    isMultiplicative: false
+  - stat: MANA_REGEN
+    value: 6
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - MANA_SPRING
+  - MANA_SPRING
+order: 30
+specialEffects:
+  -
+    cause:
+      kind: COMBAT_START
+    effects:
+      - kind: GAIN_MANA
+        value: 10

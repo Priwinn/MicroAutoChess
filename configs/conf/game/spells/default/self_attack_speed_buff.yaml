@@ -1,0 +1,16 @@
+name: Haste
+description: Increases the caster's attack speed by {buff_pct}%. Stacks with multiple casts.
+spellDelaySecs: 0.1
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: STAT_BUFF
+    target: CASTER
+    stat: ATTACK_SPEED
+    amount: 0.25
+    amountPerLevel: 0.025
+    durationSecs: 0
+    stacking: true
+    isMultiplicative: true

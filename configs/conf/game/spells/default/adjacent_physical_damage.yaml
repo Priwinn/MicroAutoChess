@@ -1,0 +1,22 @@
+name: Whirl Slash
+description: Deals {damage} physical damage to all adjacent enemy units.
+spellDelaySecs: 0.2
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: DAMAGE
+    target: ENEMIES_ADJACENT_TO_CASTER
+    damageType: PHYSICAL
+    baseDamage: 100
+    damagePerLevel: 50
+visual:
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1
+  burstAlpha: 0.45
+  color:
+    - 255
+    - 200
+    - 80

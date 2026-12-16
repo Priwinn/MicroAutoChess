@@ -1,0 +1,23 @@
+name: Tank
+symbol: T
+roles:
+  - TANK
+shopOrder: 3
+baseStats:
+  health: 1500
+  attack: 50
+  spellPower: 1
+  defense: 60
+  resistance: 60
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 100
+  baseAttackSpeed: 0.8
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: self_shield
+traits:
+  - Bulwark
+  - Aegis Aura
+rarity: COMMON

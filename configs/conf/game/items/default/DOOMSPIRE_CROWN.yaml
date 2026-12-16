@@ -1,0 +1,16 @@
+itemType: DOOMSPIRE_CROWN
+name: Doomspire Crown
+symbol: DS
+description: "+60 Spell Power, +15% additional Spell Power from all sources"
+bonuses:
+  - stat: SPELL_POWER
+    value: 0.6
+    isMultiplicative: false
+  - stat: SPELL_POWER
+    value: 0.15
+    isMultiplicative: true
+isCombined: true
+recipe:
+  - ARCHMAGE_ROD
+  - ARCHMAGE_ROD
+order: 28

@@ -1,0 +1,34 @@
+itemType: BLIGHT_TOME
+name: Blight Tome
+symbol: BT
+description: "+150 Health, +20 Spell Power, +1 Mana Regen"
+bonuses:
+  - stat: HEALTH
+    value: 150
+    isMultiplicative: false
+  - stat: SPELL_POWER
+    value: 0.2
+    isMultiplicative: false
+  - stat: MANA_REGEN
+    value: 1
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - OGRE_BELT
+  - ARCHMAGE_ROD
+order: 25
+specialEffects:
+  -
+    cause:
+      kind: DEAL_DAMAGE
+    effects:
+      - kind: APPLY_STATUS
+        status: burn
+        valuePct: 0.01
+        durationSecs: 10
+        target: TARGET
+      - kind: APPLY_STATUS
+        status: wound
+        valuePct: 0.33
+        durationSecs: 10
+        target: TARGET

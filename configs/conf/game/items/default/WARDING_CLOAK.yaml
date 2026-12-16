@@ -1,0 +1,11 @@
+itemType: WARDING_CLOAK
+name: Warding Cloak
+symbol: WD
+description: "+20 Resistance"
+bonuses:
+  - stat: RESISTANCE
+    value: 20
+    isMultiplicative: false
+isCombined: false
+order: 2
+glyph: CLOAK

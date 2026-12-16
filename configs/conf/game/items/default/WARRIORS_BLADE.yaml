@@ -1,0 +1,11 @@
+itemType: WARRIORS_BLADE
+name: Warrior's Blade
+symbol: WB
+description: "+10% Attack"
+bonuses:
+  - stat: ATTACK
+    value: 0.1
+    isMultiplicative: false
+isCombined: false
+order: 0
+glyph: SWORD

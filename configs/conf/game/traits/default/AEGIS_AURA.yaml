@@ -1,0 +1,21 @@
+traitType: AEGIS_AURA
+name: Aegis Aura
+breakpoints:
+  - requiredCount: 2
+    bonuses:
+      - stat: RESISTANCE
+        value: 15
+        isMultiplicative: false
+        scope: ALL_TEAM
+  - requiredCount: 3
+    bonuses:
+      - stat: RESISTANCE
+        value: 25
+        isMultiplicative: false
+        scope: ALL_TEAM
+  - requiredCount: 4
+    bonuses:
+      - stat: RESISTANCE
+        value: 40
+        isMultiplicative: false
+        scope: ALL_TEAM

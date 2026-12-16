@@ -1,0 +1,15 @@
+version: 1
+maxRounds: 30
+initialPlayerHealth: 100
+initialPlayerGold: 5
+initialPlayerLevel: 3
+boardType: hex
+boardSize:
+  - 7
+  - 8
+benchSize: 9
+unitLevelUp: true
+playerCount: 8
+shopSize: 5
+maxItemSlots: 3
+maxItemInventory: 10

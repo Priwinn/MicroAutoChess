@@ -1,0 +1,22 @@
+name: Arc Bolt
+description: Deals {damage} magical damage to a target, then bounces to {bounces} nearby enemies with {damage_reduction_pct}% reduced damage each bounce.
+spellDelaySecs: 0.2
+range: 5
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    baseDamage: 200
+    damagePerLevel: 100
+    chainBounces: 3
+    chainBouncesPerLevel: 1
+    chainDamageReduction: 0.25
+visual:
+  projectile: true
+  color:
+    - 100
+    - 180
+    - 255

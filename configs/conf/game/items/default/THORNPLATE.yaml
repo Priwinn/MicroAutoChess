@@ -1,0 +1,36 @@
+itemType: THORNPLATE
+name: Thornplate
+symbol: TP
+description: "+50 Defense, takes 5% reduced damage from attacks"
+bonuses:
+  - stat: DEFENSE
+    value: 50
+    isMultiplicative: false
+  - stat: ATTACK_DAMAGE_REDUCTION
+    value: 0.05
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - LINKED_MAIL
+  - LINKED_MAIL
+order: 14
+specialEffects:
+  -
+    cause:
+      kind: PASSIVE
+    effects:
+      - kind: GAIN_STAT
+        stat: HEALTH
+        value: 0
+        maxStacks: 1
+        valuePct: 0.06
+  -
+    cause:
+      kind: STRUCK_BY_ATTACK
+    effects:
+      - kind: DAMAGE_TARGET
+        target: ENEMIES_IN_AURA
+        value: 100
+        auraRange: 1
+        damageType: MAGICAL
+    cooldownSecs: 2

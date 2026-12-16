@@ -1,0 +1,12 @@
+name: Mend
+description: Heals the caster for {heal_amount} health.
+spellDelaySecs: 0.1
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: HEAL
+    target: CASTER
+    amount: 100
+    amountPerLevel: 50

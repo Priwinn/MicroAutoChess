@@ -1,0 +1,11 @@
+engineFps: 10.0
+preMitigationManaRate: 0.01
+postMitigationManaRate: 0.03
+defaultBasicAttackMana: 10
+manaRegenTickIntervalSecs: 1.0
+preparationTimerSeconds: 30
+combatTimerSeconds: 60
+maxCombatSeconds: 200.0
+waitDelaySecs: 0.2
+armorConstant: 100
+minMitigatedDamage: 1

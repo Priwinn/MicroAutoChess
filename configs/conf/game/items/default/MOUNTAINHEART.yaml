@@ -1,0 +1,23 @@
+itemType: MOUNTAINHEART
+name: Mountainheart
+symbol: MH
+description: "+500 Health"
+bonuses:
+  - stat: HEALTH
+    value: 500
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - OGRE_BELT
+  - OGRE_BELT
+order: 23
+specialEffects:
+  -
+    cause:
+      kind: PASSIVE
+    effects:
+      - kind: GAIN_STAT
+        stat: HEALTH
+        value: 0
+        maxStacks: 1
+        valuePct: 0.18

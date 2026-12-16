@@ -1,0 +1,19 @@
+name: Stone Golem
+symbol: KR
+roles: []
+baseStats:
+  health: 900
+  attack: 15
+  spellPower: 1
+  defense: 10
+  resistance: 10
+  range: 1
+  critRate: 0
+  critDmg: 1.4
+  maxMana: 100
+  baseAttackSpeed: 0.6
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: single_target_physical_damage_stun
+traits: []
+rarity: null

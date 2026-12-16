@@ -1,0 +1,35 @@
+itemType: SOVEREIGN_GUARD
+name: Sovereign Guard
+symbol: SG
+description: "+20 Defense, +150 Health, +10 Spell Power"
+bonuses:
+  - stat: DEFENSE
+    value: 20
+    isMultiplicative: false
+  - stat: HEALTH
+    value: 150
+    isMultiplicative: false
+  - stat: SPELL_POWER
+    value: 0.1
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - LINKED_MAIL
+  - ARCHMAGE_ROD
+order: 18
+specialEffects:
+  -
+    cause:
+      kind: PASSIVE
+    effects:
+      - kind: GAIN_STAT
+        stat: HEAL_AMP
+        value: 0.2
+        maxStacks: 1
+  -
+    cause:
+      kind: COMBAT_START
+    effects:
+      - kind: SHIELD_SELF
+        valuePct: 0.25
+        durationSecs: 8.0

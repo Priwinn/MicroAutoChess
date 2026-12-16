@@ -1,0 +1,24 @@
+name: Cinder Orb
+description: Deals {damage} magical damage to a target and {splash_damage} to adjacent enemies.
+spellDelaySecs: 0.2
+range: 5
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    baseDamage: 250
+    damagePerLevel: 125
+    splashRatio: 0.5
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1
+  burstAlpha: 0.6
+  color:
+    - 200
+    - 40
+    - 40

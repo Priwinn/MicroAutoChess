@@ -1,0 +1,11 @@
+itemType: HUNTSMAN_BOW
+name: Huntsman Bow
+symbol: HB
+description: "+10% Attack Speed"
+bonuses:
+  - stat: ATTACK_SPEED
+    value: 0.1
+    isMultiplicative: false
+isCombined: false
+order: 4
+glyph: BOW

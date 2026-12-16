@@ -1,0 +1,11 @@
+itemType: OGRE_BELT
+name: Ogre Belt
+symbol: OG
+description: "+150 Health"
+bonuses:
+  - stat: HEALTH
+    value: 150
+    isMultiplicative: false
+isCombined: false
+order: 3
+glyph: BELT

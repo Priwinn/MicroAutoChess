@@ -1,0 +1,11 @@
+name: Caster
+description: Spell damage dealer; 7 mana per attack and 2 mana per second.
+manaPerAttack: 7
+manaRegenPerSecond: 2
+manaFromDamageTaken: false
+preMitigationManaRate: 0
+postMitigationManaRate: 0
+damageTakenManaCap: 0
+targetingPriority: 0
+movementPriority: 0
+omnivamp: 0

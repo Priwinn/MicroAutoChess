@@ -1,0 +1,22 @@
+name: Aegis Ward
+description: Grants the caster a shield that absorbs {shield_amount} damage for {shield_duration} seconds.
+spellDelaySecs: 0.1
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: SHIELD
+    target: CASTER
+    amount: 300
+    amountPerLevel: 150
+    durationSecs: 6.0
+visual:
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 0.5
+  burstAlpha: 0.5
+  color:
+    - 80
+    - 180
+    - 255

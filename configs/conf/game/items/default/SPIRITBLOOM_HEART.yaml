@@ -1,0 +1,28 @@
+itemType: SPIRITBLOOM_HEART
+name: Spiritbloom Heart
+symbol: SB
+description: "+300 Health, +8% Damage Reduction, +2 Mana Regen"
+bonuses:
+  - stat: HEALTH
+    value: 300
+    isMultiplicative: false
+  - stat: DAMAGE_REDUCTION
+    value: 0.08
+    isMultiplicative: false
+  - stat: MANA_REGEN
+    value: 2
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - MANA_SPRING
+  - OGRE_BELT
+order: 38
+specialEffects:
+  -
+    cause:
+      kind: EVERY_N_SECONDS
+      intervalSecs: 1.0
+    effects:
+      - kind: HEAL_SELF
+        valuePct: 0.02
+        useMissingHp: true

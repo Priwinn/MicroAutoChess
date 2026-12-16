@@ -1,0 +1,9 @@
+traitType: FARSHOT
+name: Farshot
+breakpoints:
+  - requiredCount: 2
+    bonuses:
+      - stat: ATTACK
+        value: 0.2
+        isMultiplicative: false
+        scope: TRAIT_OWNERS

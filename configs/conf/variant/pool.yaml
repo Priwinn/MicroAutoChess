@@ -1,0 +1,8 @@
+version: 1
+interestCap: 8
+poolSizes:
+  COMMON: 45
+  UNCOMMON: 35
+  RARE: 18
+  EPIC: 10
+  LEGENDARY: 9

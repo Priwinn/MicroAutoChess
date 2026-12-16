@@ -1,0 +1,23 @@
+name: Warrior
+symbol: W
+roles:
+  - FIGHTER
+shopOrder: 0
+baseStats:
+  health: 1200
+  attack: 65
+  spellPower: 1
+  defense: 40
+  resistance: 40
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 100
+  baseAttackSpeed: 1
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: adjacent_physical_damage
+traits:
+  - Bulwark
+  - Quickblade
+rarity: COMMON

@@ -1,0 +1,76 @@
+rerollCost: 2
+baseGoldIncome: 5
+interestPerGold: 10
+interestCap: 5
+xpPerRound: 2
+buyXpCost: 4
+buyXpAmount: 4
+roundsPerStage: 7
+stage1Rounds: 4
+playerDamageByStage:
+  - 0
+  - 2
+  - 6
+  - 7
+  - 10
+  - 12
+  - 17
+  - 150
+survivorDamagePerUnit: 1
+winBonusGold: 1
+streakBonuses:
+  -
+    - 2
+    - 1
+  -
+    - 5
+    - 2
+  -
+    - 6
+    - 3
+starHealthMultipliers:
+  - 1.0
+  - 1.8
+  - 3.24
+starAttackMultipliers:
+  - 1.0
+  - 1.5
+  - 2.25
+starCostMultiplier: 3
+sellbackPenalty: 1
+xpPerLevel:
+  - 0
+  - 2
+  - 2
+  - 6
+  - 10
+  - 20
+  - 36
+  - 60
+  - 68
+  - 68
+  - 0
+carouselCostRanges:
+  -
+    - 1
+    - 2
+  -
+    - 1
+    - 2
+  -
+    - 2
+    - 3
+  -
+    - 3
+    - 4
+  -
+    - 4
+    - 5
+  -
+    - 5
+    - 5
+  -
+    - 5
+    - 5
+carouselFullItemChance: 0.15
+carouselTimerSeconds: 0

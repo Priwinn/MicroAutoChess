@@ -1,0 +1,29 @@
+itemType: IRONHEART_AMULET
+name: Ironheart Amulet
+symbol: IA
+description: "+250 Health, +20 Defense, +20% Crit Chance, 5% Durability (15% while above 50% Health)"
+bonuses:
+  - stat: HEALTH
+    value: 250
+    isMultiplicative: false
+  - stat: DEFENSE
+    value: 20
+    isMultiplicative: false
+  - stat: CRIT_RATE
+    value: 0.2
+    isMultiplicative: false
+  - stat: DAMAGE_REDUCTION
+    value: 0.05
+    isMultiplicative: false
+conditionalBonuses:
+  - stat: DAMAGE_REDUCTION
+    value: 0.1
+    isMultiplicative: false
+    above:
+      stat: HEALTH
+      pct: 0.5
+isCombined: true
+recipe:
+  - QUICKBLADE_GLOVES
+  - LINKED_MAIL
+order: 39

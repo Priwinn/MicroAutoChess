@@ -1,0 +1,11 @@
+name: Fighter
+description: Balanced frontline role between Carry/Caster and Tank; 10 mana per attack and 10% built-in omnivamp.
+manaPerAttack: 10
+manaRegenPerSecond: 0
+manaFromDamageTaken: false
+preMitigationManaRate: 0
+postMitigationManaRate: 0
+damageTakenManaCap: 0
+targetingPriority: 0
+movementPriority: 1
+omnivamp: 0.1

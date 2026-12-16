@@ -1,0 +1,14 @@
+seed: 1
+timesteps: 30000
+out: rl/runs/smoke1
+eval_every: 7500
+eval_episodes: 10
+envs: 1
+policy:
+  net_arch:
+    - 256
+    - 256
+  learning_rate: 0.0003
+  batch_size: 256
+  n_steps: 1024
+  gamma: 0.99

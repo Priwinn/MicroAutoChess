@@ -1,0 +1,11 @@
+name: Specialist
+description: Versatile unit that uses resources in a unique way; configure mana generation per role or per unit, with no generic mana generation by default.
+manaPerAttack: 0
+manaRegenPerSecond: 0
+manaFromDamageTaken: false
+preMitigationManaRate: 0
+postMitigationManaRate: 0
+damageTakenManaCap: 0
+targetingPriority: 0
+movementPriority: 0
+omnivamp: 0

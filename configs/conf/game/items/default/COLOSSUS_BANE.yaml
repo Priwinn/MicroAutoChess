@@ -1,0 +1,25 @@
+itemType: COLOSSUS_BANE
+name: Colossus Bane
+symbol: CB
+description: "+15% Attack, +15 Spell Power, +15% Attack Speed, +15% Damage Amp, +15% additional Damage Amp against Tanks"
+bonuses:
+  - stat: ATTACK
+    value: 0.15
+    isMultiplicative: false
+  - stat: SPELL_POWER
+    value: 0.15
+    isMultiplicative: false
+  - stat: ATTACK_SPEED
+    value: 0.15
+    isMultiplicative: false
+  - stat: DAMAGE_AMP
+    value: 0.15
+    isMultiplicative: false
+  - stat: DAMAGE_AMP_VS_TANK
+    value: 0.15
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - WARRIORS_BLADE
+  - HUNTSMAN_BOW
+order: 12

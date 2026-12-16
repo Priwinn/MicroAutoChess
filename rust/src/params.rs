@@ -3,9 +3,45 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use crate::items::{ItemDefinition, ItemType};
+use crate::items::{ItemDefinition, ItemSpecialEffect, ItemType};
+use crate::roles::RoleDefinition;
 use crate::traits::{TraitDefinition, TraitType};
-use crate::types::{UnitRarity, UnitType};
+use crate::types::{
+    DamageType, StatType, StatusEffectType, StatusTag, UnitRarity, UnitType,
+};
+
+/// Base combat simulation rate used by default and as a fallback when no
+/// `GameParams` are supplied. Configurable through `engineFps`.
+pub const DEFAULT_ENGINE_FPS: f64 = 10.0;
+
+/// Convert a duration/delay in seconds to whole engine frames at `engine_fps`.
+/// Positive values round to at least one frame; zero or negative values map
+/// to 0 frames.
+pub fn seconds_to_frames_at_fps(seconds: f64, engine_fps: f64) -> i32 {
+    if !seconds.is_finite()
+        || seconds <= 0.0
+        || !engine_fps.is_finite()
+        || engine_fps <= 0.0
+    {
+        return 0;
+    }
+    let frames = (seconds * engine_fps).round();
+    if frames.is_finite() && frames >= 1.0 {
+        frames.min(i32::MAX as f64) as i32
+    } else {
+        1
+    }
+}
+
+/// Convert an authored duration in seconds to frames using the engine
+/// convention that non-positive durations mean permanent.
+pub fn duration_seconds_to_frames_at_fps(seconds: f64, engine_fps: f64) -> i32 {
+    if seconds > 0.0 {
+        seconds_to_frames_at_fps(seconds, engine_fps)
+    } else {
+        crate::status::StatusEffect::PERMANENT_DURATION
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -19,7 +55,12 @@ pub struct UnitBaseStatsConfig {
     pub crit_rate: f64,
     pub crit_dmg: f64,
     pub max_mana: f64,
-    pub attack_speed: f64,
+    /// Base basic-attack rate in attacks per second (before item/status bonuses).
+    #[serde(alias = "attackSpeed")]
+    pub base_attack_speed: f64,
+    /// Base movement rate in cells per second.
+    #[serde(alias = "moveSpeed")]
+    pub base_move_speed: f64,
     pub initial_mana: f64,
     pub spell_name: String,
 }
@@ -36,75 +77,265 @@ impl Default for UnitBaseStatsConfig {
             crit_rate: 0.25,
             crit_dmg: 1.5,
             max_mana: 100.0,
-            attack_speed: 1.0,
+            base_attack_speed: 1.0,
+            base_move_speed: 2.5,
             initial_mana: 0.0,
             spell_name: String::new(),
         }
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// One entry of the unified unit registry (`units.<UNIT_TYPE>.yaml`):
+/// base stats, traits, shop rarity, display name/symbol, gameplay roles, and
+/// optional shop ordering in a single per-unit config file.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-pub struct SpellParamsConfig {
-    pub base_damage: f64,
-    pub damage_per_level: f64,
-    pub spell_delay: i32,
-    pub range: f64,
-    pub ranged: bool,
-    pub aoe_splash_ratio: f64,
-    pub bounces: i32,
-    pub bounces_per_level: i32,
-    pub damage_reduction: f64,
-    pub stun_duration: i32,
-    pub stun_duration_per_level: i32,
-    pub radius: i32,
-    pub shield_amount: f64,
-    pub shield_per_level: f64,
-    pub shield_duration: i32,
-    pub heal_amount: f64,
-    pub heal_per_level: f64,
-    pub buff_amount: f64,
-    pub buff_per_level: f64,
-    pub dot_damage_per_tick: f64,
-    pub dot_damage_per_level: f64,
-    pub dot_duration: i32,
-    pub dot_duration_per_level: i32,
-    pub tick_interval: i32,
-    pub initial_range: i32,
-    pub range_increase_per_cast: i32,
+pub struct UnitRegistryEntry {
+    /// Display name shown in UIs (falls back to the unit key when empty).
+    pub name: String,
+    /// Short glyph shown on board/bench tokens (falls back to the unit key).
+    pub symbol: String,
+    /// Gameplay roles (auto-battler wiki team roles, e.g. TANK, FIGHTER, CARRY,
+    /// REAPER) used for primary combat mechanics and item/ability gates.
+    pub roles: Vec<String>,
+    /// Optional deterministic shop ordering; unordered units sort after
+    /// ordered ones by unit key.
+    pub shop_order: Option<i32>,
+    pub base_stats: UnitBaseStatsConfig,
+    pub traits: Vec<TraitType>,
+    pub rarity: Option<UnitRarity>,
 }
 
-impl Default for SpellParamsConfig {
+/// How a spell chooses its primary target at cast time (prepare).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SpellTargetKind {
+    #[default]
+    SELF,
+    CURRENT_TARGET,
+    LOWEST_HEALTH_ENEMY_IN_RANGE,
+    FIRST_ENEMY_WITHOUT_EFFECT,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SpellTargetConfig {
+    pub kind: SpellTargetKind,
+    /// Initial range (hex cells) for in-range target kinds.
+    pub initial_range: i32,
+    /// Added to the dynamic target range after each cast (reset per round).
+    pub range_increase_per_cast: i32,
+    /// Restore the caster's previous current target after casting.
+    pub restore_target: bool,
+    /// For FIRST_ENEMY_WITHOUT_EFFECT: prefer enemies lacking this status effect.
+    pub avoid_status_effect: Option<StatusEffectType>,
+}
+
+impl Default for SpellTargetConfig {
     fn default() -> Self {
         Self {
-            base_damage: 0.0,
-            damage_per_level: 0.0,
-            spell_delay: 2,
-            range: 1.0,
-            ranged: false,
-            aoe_splash_ratio: 0.5,
-            bounces: 3,
-            bounces_per_level: 1,
-            damage_reduction: 0.25,
-            stun_duration: 0,
-            stun_duration_per_level: 3,
-            radius: 1,
-            shield_amount: 0.0,
-            shield_per_level: 0.0,
-            shield_duration: 60,
-            heal_amount: 0.0,
-            heal_per_level: 0.0,
-            buff_amount: 0.0,
-            buff_per_level: 0.0,
-            dot_damage_per_tick: 0.0,
-            dot_damage_per_level: 0.0,
-            dot_duration: 0,
-            dot_duration_per_level: 0,
-            tick_interval: 5,
+            kind: SpellTargetKind::SELF,
             initial_range: 3,
-            range_increase_per_cast: 1,
+            range_increase_per_cast: 0,
+            restore_target: false,
+            avoid_status_effect: None,
         }
     }
+}
+
+/// Which units an individual spell effect applies to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SpellEffectTarget {
+    #[default]
+    TARGET,
+    CASTER,
+    ENEMIES_ADJACENT_TO_CASTER,
+    ENEMIES_ADJACENT_TO_TARGET,
+    ENEMIES_IN_RANGE_OF_CASTER,
+}
+
+/// Configurable spell effect primitives (no spell names in code).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SpellEffectKind {
+    #[default]
+    DAMAGE,
+    SHIELD,
+    HEAL,
+    STUN,
+    STAT_BUFF,
+    DOT,
+    BLINK_TO_TARGET,
+    SET_CASTER_TARGET,
+    /// Grant cause/effect trigger listeners (status effects that tick down
+    /// like buffs; `durationSecs`/`durationPerLevelSecs` seconds, 0 = permanent).
+    GRANT_CAUSE_EFFECTS,
+}
+
+/// One configurable effect in a spell definition.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SpellEffectConfig {
+    pub kind: SpellEffectKind,
+    pub target: SpellEffectTarget,
+    pub damage_type: Option<DamageType>,
+    // DAMAGE
+    pub base_damage: f64,
+    pub damage_per_level: f64,
+    /// Adjacent enemies of the primary target take damage × this ratio.
+    pub splash_ratio: f64,
+    /// Chain bounces to nearby enemies after the primary hit (0 = no chain).
+    pub chain_bounces: i32,
+    pub chain_bounces_per_level: i32,
+    pub chain_damage_reduction: f64,
+    /// Whether this effect can critically strike.
+    pub can_crit: bool,
+    // SHIELD / HEAL / STAT_BUFF
+    pub amount: f64,
+    pub amount_per_level: f64,
+    // SHIELD / STUN / STAT_BUFF / DOT / GRANT_CAUSE_EFFECTS (seconds; 0 = permanent)
+    pub duration_secs: f64,
+    pub duration_per_level_secs: f64,
+    // DOT
+    pub damage_per_tick: f64,
+    pub damage_per_tick_per_level: f64,
+    pub tick_interval_secs: f64,
+    // STAT_BUFF
+    pub stat: Option<StatType>,
+    pub stacking: bool,
+    pub is_multiplicative: bool,
+    // ENEMIES_IN_RANGE_OF_CASTER
+    pub radius: i32,
+    /// GRANT_CAUSE_EFFECTS: cause/effect listener definitions granted to
+    /// each resolved target (shared schema with item special effects).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub special_effects: Vec<ItemSpecialEffect>,
+    /// Extra tags merged into status effects created by this effect.
+    pub tags: Vec<StatusTag>,
+}
+
+impl Default for SpellEffectConfig {
+    fn default() -> Self {
+        Self {
+            kind: SpellEffectKind::DAMAGE,
+            target: SpellEffectTarget::TARGET,
+            damage_type: None,
+            base_damage: 0.0,
+            damage_per_level: 0.0,
+            splash_ratio: 0.0,
+            chain_bounces: 0,
+            chain_bounces_per_level: 0,
+            chain_damage_reduction: 0.0,
+            can_crit: true,
+            amount: 0.0,
+            amount_per_level: 0.0,
+            duration_secs: 0.0,
+            duration_per_level_secs: 0.0,
+            damage_per_tick: 0.0,
+            damage_per_tick_per_level: 0.0,
+            tick_interval_secs: 0.5,
+            stat: None,
+            stacking: false,
+            is_multiplicative: false,
+            radius: 1,
+            special_effects: Vec::new(),
+            tags: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SpellVisualAnchor {
+    #[default]
+    SOURCE,
+    TARGET,
+}
+
+/// UI animation hints configured per spell (no spell-name checks in UI).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SpellVisualConfig {
+    pub projectile: bool,
+    pub show_burst: bool,
+    pub burst_anchor: SpellVisualAnchor,
+    pub burst_radius: f64,
+    pub burst_alpha: f64,
+    pub color: [u8; 3],
+}
+
+impl Default for SpellVisualConfig {
+    fn default() -> Self {
+        Self {
+            projectile: false,
+            show_burst: false,
+            burst_anchor: SpellVisualAnchor::SOURCE,
+            burst_radius: 1.0,
+            burst_alpha: 0.5,
+            color: [200, 200, 200],
+        }
+    }
+}
+
+/// Complete config-defined spell: targeting, effects, scaling, description,
+/// and visuals. Stored in `spellParams.<SPELL_NAME>.yaml`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SpellDefinition {
+    /// Display name; defaults to the registry key when empty.
+    pub name: String,
+    /// Description template with `{placeholder}` values expanded from the
+    /// spell's current (level-scaled) effect values.
+    pub description: String,
+    pub spell_delay_secs: f64,
+    pub range: f64,
+    pub ranged: bool,
+    /// Extra unified buff/debuff tags applied to this spell's status effects.
+    pub tags: Vec<StatusTag>,
+    pub target: SpellTargetConfig,
+    pub effects: Vec<SpellEffectConfig>,
+    pub visual: SpellVisualConfig,
+}
+
+impl Default for SpellDefinition {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            description: String::new(),
+            spell_delay_secs: 0.2,
+            range: 1.0,
+            ranged: false,
+            tags: Vec::new(),
+            target: SpellTargetConfig::default(),
+            effects: Vec::new(),
+            visual: SpellVisualConfig::default(),
+        }
+    }
+}
+
+/// Backwards-compatible alias for the former params-only spell struct.
+pub type SpellParamsConfig = SpellDefinition;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PveMonsterSpawn {
+    pub unit_type: UnitType,
+    pub count: i32,
+    pub level: i32,
+}
+
+impl Default for PveMonsterSpawn {
+    fn default() -> Self {
+        Self { unit_type: UnitType::default(), count: 0, level: 1 }
+    }
+}
+
+/// One PvE round tier (auto-battler monster rounds): formation + auto-granted loot on
+/// victory (gold + component items; no orbs in this implementation).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PveRoundConfig {
+    pub name: String,
+    pub monsters: Vec<PveMonsterSpawn>,
+    pub gold: i32,
+    pub components: i32,
 }
 
 /// Mirrors the C# `GameParams` config schema (camelCase JSON keys, enum
@@ -131,40 +362,112 @@ pub struct GameParams {
     pub xp_per_round: i32,
     pub buy_xp_cost: i32,
     pub buy_xp_amount: i32,
-    pub base_combat_damage: i32,
-    pub health_scaling_per_level: f64,
-    pub attack_scaling_per_level: f64,
+    /// Rounds per stage after stage 1 (auto-battler stages 2+ have 7 rounds).
+    pub rounds_per_stage: i32,
+    /// Rounds in stage 1 (auto-battler: 1-1..1-4).
+    pub stage1_rounds: i32,
+    /// Base player damage taken on a loss, indexed by stage-1 (auto-battler current:
+    /// 0/2/6/7/10/12/17/150 for stages 1–8; later stages clamp to the last).
+    pub player_damage_by_stage: Vec<i32>,
+    /// Extra player damage per surviving enemy unit (auto-battler current: 1).
+    pub survivor_damage_per_unit: i32,
+    /// Gold for winning a PvP round (auto-battler: 1).
+    pub win_bonus_gold: i32,
+    /// [min_streak, gold] thresholds, ascending (auto-battler: [[2,1],[5,2],[6,3]]).
+    pub streak_bonuses: Vec<[i32; 2]>,
+    /// Stat multiplier by unit star level (index = level-1): auto-battler HP
+    /// 100/180/324% and AD 100/150/225% at 1/2/3 stars.
+    pub star_health_multipliers: Vec<f64>,
+    pub star_attack_multipliers: Vec<f64>,
+    /// Cost multiplier per star above 1 (3 copies combine; auto-battler: 3).
+    pub star_cost_multiplier: i32,
+    /// Gold lost on sellback of a combined unit (auto-battler: 1).
+    pub sellback_penalty: i32,
+    /// Base combat simulation frames per second used to convert all
+    /// second-based config values into engine frames.
+    pub engine_fps: f64,
     pub pre_mitigation_mana_rate: f64,
     pub post_mitigation_mana_rate: f64,
+    /// Fallback mana per basic attack for units without a configured role.
     pub default_basic_attack_mana: f64,
-    pub mana_regen_tick_interval: i32,
+    pub mana_regen_tick_interval_secs: f64,
     pub xp_per_level: Vec<i32>,
     pub preparation_timer_seconds: f64,
     pub combat_timer_seconds: f64,
-    pub max_combat_frames: i32,
-    pub attack_delay: f64,
-    pub move_delay: f64,
-    pub combat_spell_delay: f64,
-    pub wait_delay: f64,
+    pub max_combat_seconds: f64,
+    pub wait_delay_secs: f64,
     pub armor_constant: f64,
     pub min_mitigated_damage: f64,
-    pub unit_base_stats: HashMap<UnitType, UnitBaseStatsConfig>,
-    pub unit_traits: HashMap<UnitType, Vec<TraitType>>,
-    pub spell_params: HashMap<String, SpellParamsConfig>,
+    /// Configurable role mechanics registry (`roleDefinitions.<ROLE>.yaml`).
+    #[serde(default)]
+    pub role_definitions: HashMap<String, RoleDefinition>,
+    /// Unified unit registry: base stats + traits + rarity per unit type.
+    pub units: HashMap<UnitType, UnitRegistryEntry>,
+    /// Config-defined spell registry (`spellParams.<SPELL_NAME>.yaml`).
+    pub spell_params: HashMap<String, SpellDefinition>,
     pub trait_definitions: HashMap<TraitType, TraitDefinition>,
-    pub unit_type_rarities: HashMap<UnitType, UnitRarity>,
     pub pool_sizes: HashMap<UnitRarity, i32>,
     pub rarity_probabilities: Vec<Vec<f64>>,
     pub max_item_slots: i32,
     pub max_item_inventory: i32,
-    pub item_drop_chance: f64,
+    /// PvE round tiers (stage-1 early/late, then Stone Golems/Wolves/Raptors/Drake/
+    /// Herald by stage); index via `pve_tier_for_round`.
+    pub pve_rounds: Vec<PveRoundConfig>,
+    /// Gold granted per PvE component that no longer fits the item inventory.
+    pub pve_overflow_gold_per_component: i32,
+    /// Carousel entry cost ranges [min,max] by stage-1 index (stage 1 unused;
+    /// carousel rounds are stage ≥2 position 4). Clamped to the last entry.
+    pub carousel_cost_ranges: Vec<[i32; 2]>,
+    /// Chance a stage ≥5 carousel entry holds a full (combined) item
+    /// instead of a component.
+    pub carousel_full_item_chance: f64,
+    /// Total carousel round time in seconds, split evenly across picking
+    /// turns (engine-enforced). 0 = unlimited: turns advance on claim.
+    /// Finite: each turn lasts its full slot even if the player already
+    /// picked; unpicked turns auto-pick the best entry on expiry.
+    pub carousel_timer_seconds: f64,
     pub item_definitions: HashMap<ItemType, ItemDefinition>,
 }
 
-const DEFAULT_JSON: &str = include_str!("../../configs/default.json");
+// Generated by rust/build.rs: top-level game fragments plus one YAML
+// fragment per registry entry (items, traits, units) from
+// configs/conf/game/*/default/*.yaml.
+include!(concat!(env!("OUT_DIR"), "/config_fragments.rs"));
 
-fn embedded_default_value() -> serde_json::Value {
-    serde_json::from_str(DEFAULT_JSON).expect("embedded configs/default.json must parse")
+pub(crate) fn embedded_default_value() -> serde_json::Value {
+    let mut merged = serde_json::Map::new();
+    for (path, yaml) in CONFIG_TOP_LEVEL_FRAGMENTS {
+        let v = crate::yaml::parse_yaml_value(yaml)
+            .unwrap_or_else(|e| panic!("embedded Hydra YAML fragment {path} must parse: {e}"));
+        let serde_json::Value::Object(map) = v else {
+            panic!("embedded Hydra YAML fragment {path} must be a mapping");
+        };
+        for (k, val) in map {
+            assert!(merged.insert(k.clone(), val).is_none(), "duplicate config key {k} in {path}");
+        }
+    }
+    let mut add_registry = |registry_key: &str, fragments: &[(&str, &str)]| {
+        let mut reg = serde_json::Map::new();
+        for (entry_key, yaml) in fragments.iter() {
+            let v = crate::yaml::parse_yaml_value(yaml).unwrap_or_else(|e| {
+                panic!("embedded registry fragment {registry_key}.{entry_key} must parse: {e}")
+            });
+            assert!(
+                reg.insert((*entry_key).to_string(), v).is_none(),
+                "duplicate registry key {registry_key}.{entry_key}"
+            );
+        }
+        assert!(
+            merged.insert(registry_key.to_string(), serde_json::Value::Object(reg)).is_none(),
+            "duplicate registry section {registry_key}"
+        );
+    };
+    add_registry("itemDefinitions", ITEM_DEFINITION_FRAGMENTS);
+    add_registry("traitDefinitions", TRAIT_DEFINITION_FRAGMENTS);
+    add_registry("roleDefinitions", ROLE_DEFINITION_FRAGMENTS);
+    add_registry("units", UNIT_FRAGMENTS);
+    add_registry("spellParams", SPELL_DEFINITION_FRAGMENTS);
+    serde_json::Value::Object(merged)
 }
 
 impl Default for GameParams {
@@ -182,26 +485,230 @@ pub fn default_params() -> std::rc::Rc<GameParams> {
 }
 
 impl GameParams {
+    /// All configured unit type keys, sorted lexicographically.
+    pub fn unit_types(&self) -> Vec<UnitType> {
+        let mut v: Vec<UnitType> = self.units.keys().copied().collect();
+        v.sort();
+        v
+    }
+
+    /// Units that appear in the shop/carousel (those with a rarity), ordered
+    /// by `shopOrder` then unit key. Fully config-driven: adding a unit YAML
+    /// file adds it here without code changes.
+    pub fn shoppable_unit_types(&self) -> Vec<UnitType> {
+        let mut v: Vec<UnitType> = self
+            .units
+            .iter()
+            .filter(|(_, entry)| entry.rarity.is_some())
+            .map(|(ut, _)| *ut)
+            .collect();
+        v.sort_by(|a, b| {
+            let oa = self.units.get(a).and_then(|e| e.shop_order).unwrap_or(i32::MAX);
+            let ob = self.units.get(b).and_then(|e| e.shop_order).unwrap_or(i32::MAX);
+            oa.cmp(&ob).then_with(|| a.as_str().cmp(b.as_str()))
+        });
+        v
+    }
+
+    /// All configured item types, ordered by config `order` then key.
+    pub fn item_types(&self) -> Vec<ItemType> {
+        let mut v: Vec<ItemType> = self.item_definitions.keys().copied().collect();
+        v.sort_by(|a, b| {
+            let oa = self.item_definitions.get(a).and_then(|d| d.order).unwrap_or(i32::MAX);
+            let ob = self.item_definitions.get(b).and_then(|d| d.order).unwrap_or(i32::MAX);
+            oa.cmp(&ob).then_with(|| a.as_str().cmp(b.as_str()))
+        });
+        v
+    }
+
+    /// Component item types (non-combined entries) in configured order.
+    pub fn basic_item_types(&self) -> Vec<ItemType> {
+        self.item_types()
+            .into_iter()
+            .filter(|it| self.item_definitions.get(it).map(|d| !d.is_combined).unwrap_or(false))
+            .collect()
+    }
+
+    /// Combined item types in configured order.
+    pub fn combined_item_types(&self) -> Vec<ItemType> {
+        self.item_types()
+            .into_iter()
+            .filter(|it| self.item_definitions.get(it).map(|d| d.is_combined).unwrap_or(false))
+            .collect()
+    }
+
+    /// Recipe lookup driven entirely by item definitions' `recipe` arrays
+    /// (order-insensitive pair match).
+    pub fn get_recipe(&self, a: ItemType, b: ItemType) -> Option<ItemType> {
+        for it in self.item_types() {
+            if let Some(def) = self.item_definitions.get(&it) {
+                if def.recipe.len() == 2
+                    && ((def.recipe[0] == a && def.recipe[1] == b)
+                        || (def.recipe[0] == b && def.recipe[1] == a))
+                {
+                    return Some(it);
+                }
+            }
+        }
+        None
+    }
+
+    /// Display name from the unit registry, falling back to the unit key.
+    pub fn unit_name(&self, ut: &UnitType) -> &str {
+        self.units
+            .get(ut)
+            .map(|e| e.name.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| ut.as_str())
+    }
+
+    /// Token symbol from the unit registry, falling back to the unit key.
+    pub fn unit_symbol(&self, ut: &UnitType) -> &str {
+        self.units
+            .get(ut)
+            .map(|e| e.symbol.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| ut.as_str())
+    }
+
+    /// Whether a unit registry entry lists `role` (case-insensitive).
+    pub fn unit_has_role(&self, ut: &UnitType, role: &str) -> bool {
+        self.units
+            .get(ut)
+            .map(|e| e.roles.iter().any(|r| r.eq_ignore_ascii_case(role)))
+            .unwrap_or(false)
+    }
+
+    /// Look up a configured role definition by key (case-insensitive).
+    pub fn role_definition(&self, role: &str) -> Option<&RoleDefinition> {
+        self.role_definitions
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(role))
+            .map(|(_, v)| v)
+    }
+
+    /// Primary combat role definition for a unit: the first role in its
+    /// configured `roles` list that has a `roleDefinitions` entry.
+    pub fn primary_role_definition(&self, ut: &UnitType) -> Option<&RoleDefinition> {
+        self.units
+            .get(ut)?
+            .roles
+            .iter()
+            .find_map(|r| self.role_definition(r))
+    }
+
     pub fn max_level(&self) -> i32 {
         (self.xp_per_level.len() as i32) - 1
+    }
+
+    /// auto-battler stage containing a 1-based round: stage 1 spans `stage1_rounds`
+    /// rounds, later stages span `rounds_per_stage` rounds each.
+    pub fn stage_for_round(&self, round: i32) -> i32 {
+        if round <= self.stage1_rounds {
+            1
+        } else {
+            2 + (round - self.stage1_rounds - 1) / self.rounds_per_stage.max(1)
+        }
+    }
+
+    /// Base player damage on a loss in `stage` (clamped to the table).
+    pub fn player_damage_base_for_stage(&self, stage: i32) -> i32 {
+        let idx = (stage - 1).clamp(0, self.player_damage_by_stage.len() as i32 - 1);
+        self.player_damage_by_stage[idx as usize]
+    }
+
+    /// Streak gold for a win/loss streak length (last threshold met wins).
+    pub fn streak_bonus_for(&self, streak: i32) -> i32 {
+        let mut bonus = 0;
+        for [min_streak, gold] in &self.streak_bonuses {
+            if streak >= *min_streak {
+                bonus = *gold;
+            }
+        }
+        bonus
+    }
+
+    /// 1-based position of `round` within its stage.
+    pub fn stage_round_position(&self, round: i32) -> i32 {
+        let stage = self.stage_for_round(round);
+        if stage <= 1 {
+            round
+        } else {
+            round - (self.stage1_rounds + (stage - 2) * self.rounds_per_stage)
+        }
+    }
+
+    /// auto-battler PvE rounds: all of stage 1, plus the last round of each later
+    /// stage (x-7). Other rounds (incl. carousel x-4, not implemented) are PvP.
+    pub fn is_pve_round(&self, round: i32) -> bool {
+        self.stage_for_round(round) <= 1 || self.stage_round_position(round) >= self.rounds_per_stage
+    }
+
+    /// auto-battler carousel rounds: position 4 of stages 2+ (shared draft instead
+    /// of a combat; see manager carousel state).
+    pub fn is_carousel_round(&self, round: i32) -> bool {
+        self.stage_for_round(round) >= 2 && self.stage_round_position(round) == 4
+    }
+
+    /// [min,max] champion cost for carousel entries in `stage` (clamped).
+    pub fn carousel_cost_range(&self, stage: i32) -> [i32; 2] {
+        let idx = (stage - 1).clamp(0, self.carousel_cost_ranges.len() as i32 - 1);
+        self.carousel_cost_ranges[idx as usize]
+    }
+
+    /// Index into `pve_rounds` for a PvE round: 0/1 stage-1 early/late,
+    /// then stage 2..5 tiers, clamped to the last tier for stage 6+.
+    pub fn pve_tier_for_round(&self, round: i32) -> usize {
+        let stage = self.stage_for_round(round);
+        let tier = match stage {
+            1 if round <= 2 => 0,
+            1 => 1,
+            2 => 2,
+            3 => 3,
+            4 => 4,
+            5 => 5,
+            _ => 6,
+        };
+        tier.min(self.pve_rounds.len().saturating_sub(1))
+    }
+
+    /// Star stat multiplier for a unit level (clamped to the table).
+    pub fn star_multiplier(&self, table: &[f64], level: i32) -> f64 {
+        let idx = (level - 1).clamp(0, table.len() as i32 - 1);
+        table[idx as usize]
     }
 
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("GameParams must serialize")
     }
 
-    /// Load with defaults-then-overrides merging (top-level keys present in
-    /// the JSON replace defaults wholesale, like the C# loader), then validate.
-    pub fn load_from_json_str(json: &str) -> Result<Self, String> {
-        let overlay: serde_json::Value =
-            serde_json::from_str(json).map_err(|e| format!("invalid config JSON: {e}"))?;
+    /// Convert seconds to whole frames at this config's `engineFps`.
+    pub fn seconds_to_frames(&self, seconds: f64) -> i32 {
+        seconds_to_frames_at_fps(seconds, self.engine_fps)
+    }
+
+    /// Convert an authored duration in seconds to frames; `<= 0` is permanent.
+    pub fn duration_seconds_to_frames(&self, seconds: f64) -> i32 {
+        duration_seconds_to_frames_at_fps(seconds, self.engine_fps)
+    }
+
+    /// Convert an internal frame count to seconds at this config's `engineFps`.
+    pub fn frames_to_seconds(&self, frames: f64) -> f64 {
+        if self.engine_fps > 0.0 && self.engine_fps.is_finite() {
+            frames / self.engine_fps
+        } else {
+            0.0
+        }
+    }
+
+    fn merge_overlay(overlay: serde_json::Value) -> Result<Self, String> {
         let mut merged = embedded_default_value();
         if let (serde_json::Value::Object(base), serde_json::Value::Object(over)) = (&mut merged, &overlay) {
             for (k, v) in over {
                 base.insert(k.clone(), v.clone());
             }
         } else {
-            return Err("config JSON must be an object".to_string());
+            return Err("config must be an object".to_string());
         }
         let gp: GameParams =
             serde_json::from_value(merged).map_err(|e| format!("invalid config values: {e}"))?;
@@ -209,9 +716,32 @@ impl GameParams {
         Ok(gp)
     }
 
+    /// Load with defaults-then-overrides merging (top-level keys present in
+    /// the JSON replace defaults wholesale, like the C# loader), then validate.
+    pub fn load_from_json_str(json: &str) -> Result<Self, String> {
+        let overlay: serde_json::Value =
+            serde_json::from_str(json).map_err(|e| format!("invalid config JSON: {e}"))?;
+        Self::merge_overlay(overlay)
+    }
+
+    /// Load a Hydra YAML config (same schema as JSON; supports partial
+    /// overrides merged over the embedded defaults).
+    pub fn load_from_yaml_str(yaml: &str) -> Result<Self, String> {
+        let overlay = crate::yaml::parse_yaml_value(yaml)
+            .map_err(|e| format!("invalid config YAML: {e}"))?;
+        Self::merge_overlay(overlay)
+    }
+
+    /// Load a config file; `.yaml`/`.yml` parsed as Hydra YAML, other
+    /// extensions parsed as JSON.
     pub fn load_from_file(path: &str) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
-        Self::load_from_json_str(&text)
+        let lower = path.to_lowercase();
+        if lower.ends_with(".yaml") || lower.ends_with(".yml") {
+            Self::load_from_yaml_str(&text)
+        } else {
+            Self::load_from_json_str(&text)
+        }
     }
 
     pub fn save_to_file(&self, path: &str) -> Result<(), String> {
@@ -231,6 +761,27 @@ impl GameParams {
     pub fn validate(&self) -> Result<(), String> {
         if self.version < 1 {
             return Err(format!("version: unsupported config version {}", self.version));
+        }
+        if !self.engine_fps.is_finite() || self.engine_fps <= 0.0 {
+            return Err(format!(
+                "engineFps: must be a finite number > 0, got {}",
+                self.engine_fps
+            ));
+        }
+        for (name, value) in [
+            ("manaRegenTickIntervalSecs", self.mana_regen_tick_interval_secs),
+            ("maxCombatSeconds", self.max_combat_seconds),
+            ("waitDelaySecs", self.wait_delay_secs),
+        ] {
+            if !value.is_finite() || value < 0.0 {
+                return Err(format!("{name}: must be a finite number >= 0, got {value}"));
+            }
+        }
+        if self.max_combat_seconds <= 0.0 {
+            return Err(format!(
+                "maxCombatSeconds: must be > 0, got {}",
+                self.max_combat_seconds
+            ));
         }
         if self.board_size.0 <= 0 || self.board_size.1 <= 0 {
             return Err(format!("boardSize: must be positive, got {:?}", self.board_size));
@@ -253,6 +804,45 @@ impl GameParams {
         if self.xp_per_level.iter().any(|v| *v < 0) {
             return Err("xpPerLevel: values must be >= 0".into());
         }
+        if self.rounds_per_stage <= 0 {
+            return Err(format!("roundsPerStage: must be positive, got {}", self.rounds_per_stage));
+        }
+        if self.stage1_rounds <= 0 {
+            return Err(format!("stage1Rounds: must be positive, got {}", self.stage1_rounds));
+        }
+        if self.player_damage_by_stage.is_empty() {
+            return Err("playerDamageByStage: must contain at least stage 1".into());
+        }
+        if self.player_damage_by_stage.iter().any(|v| *v < 0) {
+            return Err("playerDamageByStage: values must be >= 0".into());
+        }
+        if self.survivor_damage_per_unit < 0 {
+            return Err(format!("survivorDamagePerUnit: must be >= 0, got {}", self.survivor_damage_per_unit));
+        }
+        if self.win_bonus_gold < 0 {
+            return Err(format!("winBonusGold: must be >= 0, got {}", self.win_bonus_gold));
+        }
+        let mut last_streak_min = 0;
+        for [min_streak, gold] in &self.streak_bonuses {
+            if *min_streak <= last_streak_min || *gold < 0 {
+                return Err("streakBonuses: thresholds must be positive and strictly ascending, gold >= 0".into());
+            }
+            last_streak_min = *min_streak;
+        }
+        for (name, table) in [
+            ("starHealthMultipliers", &self.star_health_multipliers),
+            ("starAttackMultipliers", &self.star_attack_multipliers),
+        ] {
+            if table.is_empty() || (table[0] - 1.0).abs() > 1e-9 || table.iter().any(|v| *v <= 0.0) {
+                return Err(format!("{name}: must be non-empty, start at 1.0 (1-star), values > 0"));
+            }
+        }
+        if self.star_cost_multiplier < 1 {
+            return Err(format!("starCostMultiplier: must be >= 1, got {}", self.star_cost_multiplier));
+        }
+        if self.sellback_penalty < 0 {
+            return Err(format!("sellbackPenalty: must be >= 0, got {}", self.sellback_penalty));
+        }
         if self.rarity_probabilities.is_empty() {
             return Err("rarityProbabilities: must contain at least one row (higher levels clamp to the last row)".into());
         }
@@ -266,10 +856,10 @@ impl GameParams {
             }
         }
         let used_rarities: std::collections::HashSet<UnitRarity> =
-            self.unit_type_rarities.values().copied().collect();
+            self.units.values().filter_map(|u| u.rarity).collect();
         for r in used_rarities {
             if !self.pool_sizes.contains_key(&r) {
-                return Err(format!("poolSizes: missing entry for rarity {r:?} (used by UnitTypeRarities)"));
+                return Err(format!("poolSizes: missing entry for rarity {r:?} (used by units registry)"));
             }
         }
         for (k, v) in &self.pool_sizes {
@@ -277,43 +867,253 @@ impl GameParams {
                 return Err(format!("poolSizes[{k:?}]: must be >= 0, got {v}"));
             }
         }
-        for (ut, cfg) in &self.unit_base_stats {
-            if cfg.spell_name.trim().is_empty() {
-                return Err(format!("unitBaseStats[{ut:?}].spellName: must not be empty"));
+        for (role_key, role) in &self.role_definitions {
+            if role_key.trim().is_empty() {
+                return Err("roleDefinitions: role key must not be empty".into());
             }
-            if !self.spell_params.contains_key(&cfg.spell_name) {
+            for (field, value) in [
+                ("manaPerAttack", role.mana_per_attack),
+                ("manaRegenPerSecond", role.mana_regen_per_second),
+                ("preMitigationManaRate", role.pre_mitigation_mana_rate),
+                ("postMitigationManaRate", role.post_mitigation_mana_rate),
+                ("damageTakenManaCap", role.damage_taken_mana_cap),
+                ("omnivamp", role.omnivamp),
+            ] {
+                if !value.is_finite() || value < 0.0 {
+                    return Err(format!(
+                        "roleDefinitions[{role_key}].{field}: must be a finite number >= 0, got {value}"
+                    ));
+                }
+            }
+            if !role.targeting_priority.is_finite() {
                 return Err(format!(
-                    "unitBaseStats[{ut:?}].spellName: '{}' not present in spellParams",
-                    cfg.spell_name
+                    "roleDefinitions[{role_key}].targetingPriority: must be finite"
                 ));
             }
-            if crate::spells::spell_kind_by_name(&cfg.spell_name).is_none() {
+            if !role.movement_priority.is_finite() {
                 return Err(format!(
-                    "unitBaseStats[{ut:?}].spellName: '{}' has no spell implementation in SpellsFactory",
-                    cfg.spell_name
+                    "roleDefinitions[{role_key}].movementPriority: must be finite"
                 ));
             }
         }
-        for (ut, traits) in &self.unit_traits {
-            for t in traits {
+        if self.units.is_empty() {
+            return Err("units: must define at least one unit".into());
+        }
+        for (ut, entry) in &self.units {
+            if ut.as_str().trim().is_empty() {
+                return Err("units: unit type key must not be empty".into());
+            }
+            let cfg = &entry.base_stats;
+            if cfg.spell_name.trim().is_empty() {
+                return Err(format!("units[{ut:?}].baseStats.spellName: must not be empty"));
+            }
+            if !self.spell_params.contains_key(&cfg.spell_name) {
+                return Err(format!(
+                    "units[{ut:?}].baseStats.spellName: '{}' not present in spellParams",
+                    cfg.spell_name
+                ));
+            }
+            if !cfg.base_attack_speed.is_finite() || cfg.base_attack_speed <= 0.0 {
+                return Err(format!(
+                    "units[{ut:?}].baseStats.baseAttackSpeed: must be a finite number > 0, got {}",
+                    cfg.base_attack_speed
+                ));
+            }
+            if !cfg.base_move_speed.is_finite() || cfg.base_move_speed <= 0.0 {
+                return Err(format!(
+                    "units[{ut:?}].baseStats.baseMoveSpeed: must be a finite number > 0, got {}",
+                    cfg.base_move_speed
+                ));
+            }
+            for t in &entry.traits {
                 if !self.trait_definitions.contains_key(t) {
-                    return Err(format!("unitTraits[{ut:?}]: trait {t:?} has no entry in traitDefinitions"));
+                    return Err(format!("units[{ut:?}].traits: trait {t:?} has no entry in traitDefinitions"));
+                }
+            }
+        }
+        if self.spell_params.is_empty() {
+            return Err("spellParams: must define at least one spell".into());
+        }
+        for (name, def) in &self.spell_params {
+            if name.trim().is_empty() {
+                return Err("spellParams: spell name key must not be empty".into());
+            }
+            if !def.spell_delay_secs.is_finite() || def.spell_delay_secs < 0.0 {
+                return Err(format!(
+                    "spellParams[{name}].spellDelaySecs: must be a finite number >= 0"
+                ));
+            }
+            if def.range < 0.0 {
+                return Err(format!("spellParams[{name}].range: must be >= 0"));
+            }
+            for (i, eff) in def.effects.iter().enumerate() {
+                if !eff.duration_secs.is_finite() || eff.duration_secs < 0.0 {
+                    return Err(format!(
+                        "spellParams[{name}].effects[{i}]: durationSecs must be a finite number >= 0"
+                    ));
+                }
+                if !eff.duration_per_level_secs.is_finite() {
+                    return Err(format!(
+                        "spellParams[{name}].effects[{i}]: durationPerLevelSecs must be finite"
+                    ));
+                }
+                if eff.kind == SpellEffectKind::STAT_BUFF && eff.stat.is_none() {
+                    return Err(format!("spellParams[{name}].effects[{i}]: STAT_BUFF requires stat"));
+                }
+                if eff.kind == SpellEffectKind::DOT
+                    && (!eff.tick_interval_secs.is_finite() || eff.tick_interval_secs <= 0.0)
+                {
+                    return Err(format!(
+                        "spellParams[{name}].effects[{i}]: DOT tickIntervalSecs must be > 0"
+                    ));
+                }
+                if eff.kind == SpellEffectKind::GRANT_CAUSE_EFFECTS {
+                    if eff.special_effects.is_empty() {
+                        return Err(format!(
+                            "spellParams[{name}].effects[{i}]: GRANT_CAUSE_EFFECTS requires at least one specialEffects entry"
+                        ));
+                    }
+                    for (fx_idx, fx) in eff.special_effects.iter().enumerate() {
+                        crate::items::validate_special_effect(
+                            fx,
+                            &format!("spellParams[{name}].effects[{i}].specialEffects[{fx_idx}]"),
+                        )?;
+                    }
+                }
+                if def.visual.burst_radius < 0.0 || def.visual.burst_alpha < 0.0 {
+                    return Err(format!(
+                        "spellParams[{name}].visual: burstRadius/burstAlpha must be >= 0"
+                    ));
                 }
             }
         }
         for (tt, def) in &self.trait_definitions {
-            for bp in &def.breakpoints {
+            for (bp_idx, bp) in def.breakpoints.iter().enumerate() {
                 if bp.required_count <= 0 {
                     return Err(format!(
                         "traitDefinitions[{tt:?}]: breakpoint RequiredCount must be > 0, got {}",
                         bp.required_count
                     ));
                 }
+                for (fx_idx, fx) in bp.special_effects.iter().enumerate() {
+                    if fx.grant_duration_secs < 0.0 {
+                        return Err(format!(
+                            "traitDefinitions[{tt:?}].breakpoints[{bp_idx}].specialEffects[{fx_idx}]: grantDurationSecs must be >= 0 (0 = permanent)"
+                        ));
+                    }
+                    crate::items::validate_special_effect(
+                        &fx.effect,
+                        &format!(
+                            "traitDefinitions[{tt:?}].breakpoints[{bp_idx}].specialEffects[{fx_idx}]"
+                        ),
+                    )?;
+                }
             }
         }
-        for it in ItemType::all() {
-            if !self.item_definitions.contains_key(&it) {
-                return Err(format!("itemDefinitions: missing entry for item type {it:?}"));
+        if self.pve_rounds.is_empty() {
+            return Err("pveRounds: must contain at least one tier".into());
+        }
+        for (i, tier) in self.pve_rounds.iter().enumerate() {
+            if tier.name.trim().is_empty() || tier.monsters.is_empty() {
+                return Err(format!("pveRounds[{i}]: name and at least one monster spawn required"));
+            }
+            if tier.gold < 0 || tier.components < 0 {
+                return Err(format!("pveRounds[{i}]: gold/components must be >= 0"));
+            }
+            for spawn in &tier.monsters {
+                if spawn.count <= 0 || spawn.level < 1 {
+                    return Err(format!("pveRounds[{i}]: spawn count must be > 0 and level >= 1"));
+                }
+            }
+        }
+        if self.carousel_cost_ranges.is_empty()
+            || self.carousel_cost_ranges.iter().any(|[lo, hi]| *lo < 1 || *hi < *lo || *hi > 5)
+        {
+            return Err("carouselCostRanges: entries must be [min,max] within 1..=5".into());
+        }
+        if self.carousel_timer_seconds < 0.0 {
+            return Err(format!("carouselTimerSeconds: must be >= 0 (0 = unlimited), got {}", self.carousel_timer_seconds));
+        }
+        if !(0.0..=1.0).contains(&self.carousel_full_item_chance) {
+            return Err(format!("carouselFullItemChance: must be within 0..=1, got {}", self.carousel_full_item_chance));
+        }
+        if self.pve_overflow_gold_per_component < 0 {
+            return Err(format!(
+                "pveOverflowGoldPerComponent: must be >= 0, got {}",
+                self.pve_overflow_gold_per_component
+            ));
+        }
+        if self.item_definitions.is_empty() {
+            return Err("itemDefinitions: must define at least one item".into());
+        }
+        let mut recipe_pairs: std::collections::HashSet<(ItemType, ItemType)> =
+            std::collections::HashSet::new();
+        for (it, def) in &self.item_definitions {
+            if it.as_str().trim().is_empty() {
+                return Err("itemDefinitions: item type key must not be empty".into());
+            }
+            if def.is_combined && def.recipe.len() != 2 {
+                return Err(format!(
+                    "itemDefinitions[{it}].recipe: combined items need exactly 2 components"
+                ));
+            }
+            if !def.is_combined && !def.recipe.is_empty() {
+                return Err(format!(
+                    "itemDefinitions[{it}].recipe: component items must have an empty recipe"
+                ));
+            }
+            if !def.recipe.is_empty() {
+                for comp in &def.recipe {
+                    let Some(comp_def) = self.item_definitions.get(comp) else {
+                        return Err(format!(
+                            "itemDefinitions[{it}].recipe: unknown component {comp:?}"
+                        ));
+                    };
+                    if comp_def.is_combined {
+                        return Err(format!(
+                            "itemDefinitions[{it}].recipe: component {comp:?} must not be combined"
+                        ));
+                    }
+                }
+                let mut pair = (def.recipe[0], def.recipe[1]);
+                if pair.1.as_str() < pair.0.as_str() {
+                    pair = (pair.1, pair.0);
+                }
+                if !recipe_pairs.insert(pair) {
+                    return Err(format!(
+                        "itemDefinitions[{it}].recipe: duplicate recipe pair {:?}+{:?}",
+                        pair.0, pair.1
+                    ));
+                }
+            }
+            let validate_threshold = |path: &str, th: &crate::items::PercentThreshold| -> Result<(), String> {
+                if th.stat != crate::types::StatType::HEALTH {
+                    return Err(format!(
+                        "itemDefinitions[{it}].{path}: only HEALTH thresholds are supported, got {:?}",
+                        th.stat
+                    ));
+                }
+                if !(0.0..=1.0).contains(&th.pct) {
+                    return Err(format!(
+                        "itemDefinitions[{it}].{path}: pct must be within 0..=1, got {}",
+                        th.pct
+                    ));
+                }
+                Ok(())
+            };
+            for (idx, cb) in def.conditional_bonuses.iter().enumerate() {
+                if let Some(above) = &cb.above {
+                    validate_threshold(&format!("conditionalBonuses[{idx}].above"), above)?;
+                }
+                if let Some(below) = &cb.below {
+                    validate_threshold(&format!("conditionalBonuses[{idx}].below"), below)?;
+                }
+            }
+            for (fx_idx, fx) in def.special_effects.iter().enumerate() {
+                crate::items::validate_special_effect(
+                    fx,
+                    &format!("itemDefinitions[{it}].specialEffects[{fx_idx}]"),
+                )?;
             }
         }
         Ok(())

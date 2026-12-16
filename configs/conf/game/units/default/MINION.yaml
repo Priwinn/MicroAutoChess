@@ -1,0 +1,19 @@
+name: Minion
+symbol: MN
+roles: []
+baseStats:
+  health: 350
+  attack: 10
+  spellPower: 1
+  defense: 0
+  resistance: 0
+  range: 1
+  critRate: 0
+  critDmg: 1.4
+  maxMana: 50
+  baseAttackSpeed: 0.7
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: self_attack_speed_buff
+traits: []
+rarity: null

@@ -1,0 +1,19 @@
+name: Drake
+symbol: DR
+roles: []
+baseStats:
+  health: 1700
+  attack: 22
+  spellPower: 1
+  defense: 20
+  resistance: 20
+  range: 2
+  critRate: 0
+  critDmg: 1.4
+  maxMana: 100
+  baseAttackSpeed: 0.7
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: aoe_magic_damage_stun
+traits: []
+rarity: null

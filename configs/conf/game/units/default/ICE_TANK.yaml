@@ -1,0 +1,23 @@
+name: Ice Tank
+symbol: IT
+roles:
+  - TANK
+shopOrder: 6
+baseStats:
+  health: 1400
+  attack: 55
+  spellPower: 1
+  defense: 55
+  resistance: 50
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 100
+  baseAttackSpeed: 0.85
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: single_target_physical_damage_stun
+traits:
+  - Bulwark
+  - Aegis Aura
+rarity: UNCOMMON

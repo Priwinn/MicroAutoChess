@@ -1,0 +1,20 @@
+name: Shadow Step
+description: Blinks to the weakest enemy within {target_range} cells and deals {damage} physical damage. Range increases by {range_increase_per_cast} each cast.
+spellDelaySecs: 0.3
+range: 1
+ranged: true
+target:
+  kind: LOWEST_HEALTH_ENEMY_IN_RANGE
+  initialRange: 3
+  rangeIncreasePerCast: 1
+effects:
+  - kind: BLINK_TO_TARGET
+    target: TARGET
+  - kind: DAMAGE
+    target: TARGET
+    damageType: PHYSICAL
+    baseDamage: 100
+    damagePerLevel: 50
+    canCrit: false
+  - kind: SET_CASTER_TARGET
+    target: TARGET

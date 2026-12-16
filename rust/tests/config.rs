@@ -222,7 +222,6 @@ fn staged_roster_configurable_traits_and_spells_load() {
     for name in [
         "self_shield_max_health_sp_aoe_magic_damage_stun",
         "self_heal_aoe_magic_damage_amp_debuff",
-        "Pinball Wizard",
         "single_target_physical_damage_splash_attack_speed_slow",
         "self_max_health_buff_adjacent_physical_damage",
         "self_and_lowest_health_ally_shield",

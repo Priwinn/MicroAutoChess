@@ -1,6 +1,6 @@
-//! Simulation-speed bench: full headless matches, 4 AI players
-//! (standard field: Random/Focused/OneTrick/TwoTrick), mirroring the C#
-//! MicroAutoChess.Sweep loop (same seeds, default params).
+//! Simulation-speed bench: full headless matches, 8 AI players by default
+//! (standard field cycling Random/Focused/OneTrick/TwoTrick over 8 seats),
+//! mirroring the C# MicroAutoChess.Sweep loop (same seeds, default params).
 //! Usage: microautochess-bench [--seeds N] [--seed-base B] [--players P]
 
 use std::rc::Rc;
@@ -20,7 +20,7 @@ fn main() {
     };
     let seeds = get("--seeds", 100);
     let seed_base = get("--seed-base", 1000);
-    let players = get("--players", 4);
+    let players = get("--players", 8);
 
     let params = Rc::new(GameParams::default());
     let max_rounds = params.max_rounds;

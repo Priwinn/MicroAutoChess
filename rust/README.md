@@ -18,7 +18,7 @@ protocol as the C# implementation; seeded traces are **not** bit-identical
 | `src/board.rs`, `src/player.rs` | Hex/Square/DiagonalSquare boards, A* pathfinding, bench/star-up/moves; player economy/XP |
 | `src/combat.rs` | Frame-stepped combat engine (+ fork) |
 | `src/bag.rs`, `src/manager.rs`, `src/agent_api.rs` | Shared shop bag, matchmaker, PvP match flow/handlers, observation/DTO/legal-action API, manager fork |
-| `src/agents.rs`, `src/headless.rs` | 4 baseline bots + DTO agent adapter; UI-free `HeadlessMatch` driver + round history |
+| `src/agents.rs`, `src/headless.rs` | 4 baseline bots (Random/Focused/OneTrick/TwoTrick) with strategy-aware carousel picks and automatic inventory item equipping/combining + DTO agent adapter; UI-free `HeadlessMatch` driver + round history |
 | `src/pve.rs` | PvE levels + round manager |
 | `src/replay.rs` | JSONL replay write/load/verify + frame-stepped playback (same format as C#) |
 | `src/bin/rl_host.rs` | RL bridge host: stdin/stdout JSON lines (`reset`/`step`/`close`), protocol-compatible with `rl/microautochess_env.py` |

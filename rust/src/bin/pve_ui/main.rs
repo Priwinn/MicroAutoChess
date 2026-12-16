@@ -7,7 +7,7 @@
 //! clear the last level for the victory screen.
 
 use eframe::egui;
-use microautochess::pve_game::{spell_power_bonus_percent, PvEGame, PvEPhase, Selection};
+use microautochess::pve_game::{spell_power_bonus, PvEGame, PvEPhase, Selection};
 use microautochess::types::Team;
 use microautochess::Pos;
 
@@ -1293,8 +1293,8 @@ impl eframe::App for UiApp {
                         );
                         ui.add_space(4.0);
                         egui::Grid::new("unit_stats").num_columns(4).show(ui, |ui| {
-                            ui.label(format!("ATK: {}", d.attack as i32));
-                            ui.label(format!("SP: {}", spell_power_bonus_percent(d.spell_power)));
+                            ui.label(format!("AD: {}", d.attack_damage as i32));
+                            ui.label(format!("SP: {}", spell_power_bonus(d.spell_power)));
                             ui.label(format!("DEF: {}", d.defense as i32));
                             ui.label(format!("CR: {:.0}%", d.crit_rate * 100.0));
                             ui.end_row();
@@ -1578,8 +1578,8 @@ impl eframe::App for UiApp {
                             d.current_health as i32, d.max_health as i32, d.current_mana as i32, d.max_mana as i32
                         ));
                         lines.push(format!(
-                            "ATK {}  AS {:.2}  SP {}  RNG {}",
-                            d.attack as i32, d.attack_speed, spell_power_bonus_percent(d.spell_power), d.range_base as i32
+                            "AD {}  AS {:.2}  SP {}  RNG {}",
+                            d.attack_damage as i32, d.attack_speed, spell_power_bonus(d.spell_power), d.range_base as i32
                         ));
                         lines.push(format!(
                             "DEF {}  RES {}  CR {:.0}%  CD {:.1}x",

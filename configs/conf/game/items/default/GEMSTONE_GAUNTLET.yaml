@@ -1,10 +1,10 @@
 itemType: GEMSTONE_GAUNTLET
 name: Gemstone Gauntlet
 symbol: GM
-description: "+35 Spell Power, +35% Crit Chance, spells can critically strike"
+description: "+35 SP, +35% Crit Chance, spells can critically strike"
 bonuses:
   - stat: SPELL_POWER
-    value: 0.35
+    value: 35
     isMultiplicative: false
   - stat: CRIT_RATE
     value: 0.35

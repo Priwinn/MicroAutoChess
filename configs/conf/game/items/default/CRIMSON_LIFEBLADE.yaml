@@ -1,13 +1,13 @@
 itemType: CRIMSON_LIFEBLADE
 name: Crimson Lifeblade
 symbol: CL
-description: "+15% Attack, +15 Spell Power, +20 Resistance, +20% Omnivamp"
+description: "+15 AD, +15 SP, +20 Resistance, +20% Omnivamp"
 bonuses:
-  - stat: ATTACK
-    value: 0.15
+  - stat: AD
+    value: 15
     isMultiplicative: false
   - stat: SPELL_POWER
-    value: 0.15
+    value: 15
     isMultiplicative: false
   - stat: RESISTANCE
     value: 20

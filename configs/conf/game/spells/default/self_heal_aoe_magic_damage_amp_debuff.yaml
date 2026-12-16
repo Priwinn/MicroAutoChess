@@ -8,12 +8,12 @@ target:
 effects:
   - kind: HEAL
     target: CASTER
-    spellPowerRatio: [3.05, 3.75, 5.75, 7.75]
+    spellPowerBase: [305, 375, 575, 775]
   - kind: DAMAGE
     target: ENEMIES_IN_RANGE_OF_TARGET
     radius: 1
     damageType: MAGICAL
-    spellPowerRatio: [1.20, 1.80, 2.70, 4.60]
+    spellPowerBase: [120, 180, 270, 460]
   - kind: STAT_BUFF
     target: ENEMIES_IN_RANGE_OF_TARGET
     radius: 1

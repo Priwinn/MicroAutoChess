@@ -46,9 +46,13 @@ pub struct UnitDetail {
     pub shield_total: f64,
     pub current_mana: f64,
     pub max_mana: f64,
-    pub attack: f64,
+    pub basic_ad: f64,
+    /// AD stat on the 100 scale (100 = 100%), incl. buffs/items.
+    pub ad: f64,
+    /// Effective basic-attack damage (basicAD * AD / 100).
+    pub attack_damage: f64,
     pub attack_speed: f64,
-    /// Effective spell power multiplier (1.0 = 100%), incl. buffs/items.
+    /// SP stat on the 100 scale (100 = 100%), incl. buffs/items.
     pub spell_power: f64,
     pub range_base: f64,
     pub defense: f64,
@@ -60,10 +64,10 @@ pub struct UnitDetail {
     pub items: Vec<UnitItemDetail>,
 }
 
-/// Spell power bonus as a percentage-point difference from baseline 100%
-/// (1.0 -> 0, 1.2 -> 20, 0.8 -> -20), for tooltip display (`SP: 20`).
-pub fn spell_power_bonus_percent(spell_power: f64) -> i32 {
-    (spell_power * 100.0).round() as i32 - 100
+/// AD/SP bonus in percentage points over the 100 baseline
+/// (100 -> 0, 120 -> 20, 80 -> -20), for tooltip display (`SP: 20`).
+pub fn spell_power_bonus(spell_power: f64) -> i32 {
+    spell_power.round() as i32 - 100
 }
 
 #[derive(Clone, Debug, Default)]
@@ -453,11 +457,13 @@ pub fn unit_detail_for(params: &Rc<GameParams>, unit: &crate::UnitRef) -> UnitDe
                 b.equipped_items.clone(),
             )
         };
-        let (max_hp, attack, attack_speed, defense, resistance) = {
+        let (max_hp, basic_ad, ad, attack_damage, attack_speed, defense, resistance) = {
             let b = unit.borrow();
             (
                 b.get_max_health(),
-                b.get_attack(),
+                b.get_basic_ad(),
+                b.get_ad(),
+                b.get_attack_damage(),
                 b.get_attack_speed(),
                 b.get_defense(),
                 b.get_resistance(),
@@ -517,7 +523,9 @@ pub fn unit_detail_for(params: &Rc<GameParams>, unit: &crate::UnitRef) -> UnitDe
             shield_total,
             current_mana: cur_mana,
             max_mana,
-            attack,
+            basic_ad,
+            ad,
+            attack_damage,
             attack_speed,
             spell_power,
             range_base,

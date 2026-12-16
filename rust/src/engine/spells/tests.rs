@@ -51,8 +51,9 @@ fn base_spell_is_a_config_defined_noop() {
 }
 
 #[test]
-fn spell_caster_ratios_per_star_values_and_target_radius_scale_damage() {
+fn spell_caster_base_scaling_per_star_values_and_target_radius_scale_damage() {
     use crate::board::{Board, BoardKind};
+    use crate::items::{Item, ItemType as ItemT};
     use crate::params::{
         ScalingValue, SpellDefinition, SpellEffectConfig, SpellEffectKind, SpellEffectTarget,
         SpellTargetConfig, SpellTargetKind,
@@ -109,9 +110,19 @@ fn spell_caster_ratios_per_star_values_and_target_radius_scale_damage() {
         assert!(board.borrow_mut().place_board_unit(u, pos), "place at {pos:?}");
     }
     caster.borrow_mut().current_target = Some(Rc::downgrade(&target));
+    // Equip +10 AD and +10 SP so base scaling uses modified caster stats:
+    // MAGE basicAD 40 * AD 110 / 100 = 44; SP 100 + 10 = 110.
+    caster
+        .borrow_mut()
+        .equipped_items
+        .push(Rc::new(RefCell::new(Item::new(ItemT::new("WARRIORS_BLADE")))));
+    caster
+        .borrow_mut()
+        .equipped_items
+        .push(Rc::new(RefCell::new(Item::new(ItemT::new("ARCHMAGE_ROD")))));
 
     let def = SpellDefinition {
-        name: "Ratio Test".into(),
+        name: "Base Scaling Test".into(),
         description: "".into(),
         target: SpellTargetConfig {
             kind: SpellTargetKind::CURRENT_TARGET,
@@ -123,20 +134,23 @@ fn spell_caster_ratios_per_star_values_and_target_radius_scale_damage() {
             radius: 1,
             damage_type: Some(DamageType::TRUE),
             values_by_star: vec![10.0, 30.0],
-            attack_damage_ratio: ScalingValue::PerStar(vec![1.0, 2.0]),
-            spell_power_ratio: ScalingValue::Scalar(0.5),
+            attack_damage_base: ScalingValue::PerStar(vec![100.0, 200.0]),
+            spell_power_base: ScalingValue::Scalar(50.0),
             max_health_ratio: ScalingValue::Scalar(0.01),
             ..Default::default()
         }],
         ..Default::default()
     };
-    let mut spell = Spell::from_definition("Ratio Test", def);
+    let mut spell = Spell::from_definition("Base Scaling Test", def);
     spell.update_level(2);
     assert!(spell.prepare(&caster, &board));
-    let atk = caster.borrow().get_attack();
-    let ap = caster.borrow().get_spell_power();
+    let atk = caster.borrow().get_attack_damage();
+    let sp = caster.borrow().get_spell_power();
+    assert!((atk - 44.0).abs() < 1e-9, "AD-modified attack damage {atk}");
+    assert!((sp - 110.0).abs() < 1e-9, "SP {sp}");
     let max_hp = caster.borrow().get_max_health();
-    let expected = 30.0 + 2.0 * atk + 50.0 * ap + 0.01 * max_hp;
+    // base values 200 AD and 50 SP scale by AD/100 and SP/100.
+    let expected = 30.0 + 200.0 * atk / 100.0 + 50.0 * sp / 100.0 + 0.01 * max_hp;
     let (th, nh, fh) = (
         target.borrow().current_health,
         near.borrow().current_health,

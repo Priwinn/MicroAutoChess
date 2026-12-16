@@ -1,10 +1,10 @@
 itemType: HOLLOWROOT_STAFF
 name: Hollowroot Staff
 symbol: HR
-description: "+35 Spell Power, +15% Attack Speed, +1 Mana Regen"
+description: "+35 SP, +15% Attack Speed, +1 Mana Regen"
 bonuses:
   - stat: SPELL_POWER
-    value: 0.35
+    value: 35
     isMultiplicative: false
   - stat: ATTACK_SPEED
     value: 0.15

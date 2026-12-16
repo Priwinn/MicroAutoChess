@@ -1848,7 +1848,7 @@ impl CombatEngine {
                         let cur = {
                             let b = target.borrow();
                             match stat {
-                                StatType::ATTACK => b.get_attack(),
+                                StatType::AD => b.get_ad(),
                                 StatType::DEFENSE => b.get_defense(),
                                 StatType::RESISTANCE => b.get_resistance(),
                                 StatType::ATTACK_SPEED => b.get_attack_speed(),
@@ -1963,8 +1963,8 @@ impl CombatEngine {
                 }
                 EffectKind::GAIN_RANDOM_STAT => {
                     let (stat, value, mult) = match self.rng.next_int(4) {
-                        0 => (StatType::ATTACK, spec.value / 100.0, false),
-                        1 => (StatType::SPELL_POWER, spec.value / 100.0, false),
+                        0 => (StatType::AD, spec.value, false),
+                        1 => (StatType::SPELL_POWER, spec.value, false),
                         2 => (StatType::ATTACK_SPEED, spec.value / 100.0, false),
                         _ => (StatType::CRIT_RATE, spec.value / 100.0, false),
                     };

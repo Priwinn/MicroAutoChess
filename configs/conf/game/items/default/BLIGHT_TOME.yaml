@@ -1,13 +1,13 @@
 itemType: BLIGHT_TOME
 name: Blight Tome
 symbol: BT
-description: "+150 Health, +20 Spell Power, +1 Mana Regen"
+description: "+150 Health, +20 SP, +1 Mana Regen"
 bonuses:
   - stat: HEALTH
     value: 150
     isMultiplicative: false
   - stat: SPELL_POWER
-    value: 0.2
+    value: 20
     isMultiplicative: false
   - stat: MANA_REGEN
     value: 1

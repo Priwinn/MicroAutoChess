@@ -13,17 +13,22 @@ fn equipped_items_update_unit_stats_live() {
     use microautochess::types::StatType;
     let gp = params();
     let u = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
-    let base_atk = gp.units[&UnitType::new("WARRIOR")].base_stats.attack;
+    let base_basic_ad = gp.units[&UnitType::new("WARRIOR")].base_stats.basic_ad;
     let base_hp = gp.units[&UnitType::new("WARRIOR")].base_stats.health;
-    assert_eq!(u.borrow().get_attack(), base_atk);
+    assert_eq!(u.borrow().get_attack_damage(), base_basic_ad);
+    assert_eq!(u.borrow().get_basic_ad(), base_basic_ad);
+    assert_eq!(u.borrow().get_ad(), 100.0);
+    assert_eq!(u.borrow().get_spell_power(), 100.0);
     assert_eq!(u.borrow().get_max_health(), base_hp);
-    // Equip WARRIORS_BLADE: additive attack-percent bonus applies immediately
-    // (prep tooltip path).
+    // Equip WARRIORS_BLADE: its +10 AD stat applies to basicAD immediately
+    // (prep tooltip path), without changing basicAD itself.
     let sword = Item::new(ItemType::new("WARRIORS_BLADE"));
-    let atk_bonus = sword.get_definition(Some(&*gp)).bonuses.iter().find(|b| b.stat == StatType::ATTACK).unwrap().value;
-    assert!((atk_bonus - 0.10).abs() < 1e-12);
+    let ad_bonus = sword.get_definition(Some(&*gp)).bonuses.iter().find(|b| b.stat == StatType::AD).unwrap().value;
+    assert!((ad_bonus - 10.0).abs() < 1e-12);
     u.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(sword)));
-    assert!((u.borrow().get_attack() - base_atk * (1.0 + atk_bonus)).abs() < 1e-9);
+    assert_eq!(u.borrow().get_basic_ad(), base_basic_ad);
+    assert_eq!(u.borrow().get_ad(), 100.0 + ad_bonus);
+    assert!((u.borrow().get_attack_damage() - base_basic_ad * (1.0 + ad_bonus / 100.0)).abs() < 1e-9);
     assert_eq!(u.borrow().get_max_health(), base_hp, "sword grants no health");
     // Equip OGRE_BELT: health bonus applies too.
     let belt = Item::new(ItemType::new("OGRE_BELT"));
@@ -43,7 +48,8 @@ fn equipped_items_update_unit_stats_live() {
     board.borrow_mut().players.insert(Team::TEAM_2, p2.clone());
     let engine = CombatEngine::new(board, p1, p2, Some(3), None, Some(gp));
     let combat_unit = engine.player1().borrow().units_on_board.values().flatten().next().unwrap().clone();
-    assert!((combat_unit.borrow().get_attack() - base_atk * (1.0 + atk_bonus)).abs() < 1e-9);
+    assert!((combat_unit.borrow().get_attack_damage() - base_basic_ad * (1.0 + ad_bonus / 100.0)).abs() < 1e-9);
+    assert_eq!(combat_unit.borrow().get_basic_ad(), base_basic_ad);
     assert_eq!(combat_unit.borrow().get_max_health(), base_hp + hp_bonus);
 }
 
@@ -64,8 +70,8 @@ fn permanent_status_buffs_do_not_tick_and_finite_buffs_still_expire() {
         "perm",
         -1,
         Team::TEAM_1,
-        StatType::ATTACK,
-        0.1,
+        StatType::AD,
+        10.0,
         StatusEffect::PERMANENT_DURATION,
         false,
         false,
@@ -77,8 +83,8 @@ fn permanent_status_buffs_do_not_tick_and_finite_buffs_still_expire() {
         "finite",
         -1,
         Team::TEAM_1,
-        StatType::ATTACK,
-        0.2,
+        StatType::AD,
+        20.0,
         2,
         false,
         false,
@@ -193,19 +199,28 @@ fn base_attack_speed_config_is_attacks_per_second_and_scales_with_bonuses() {
 }
 
 #[test]
-fn spell_power_displayed_as_percent_diff() {
+fn ad_and_sp_stats_use_100_scale() {
     use microautochess::items::{Item, ItemType};
-    use microautochess::pve_game::{spell_power_bonus_percent, unit_detail_for};
+    use microautochess::pve_game::{spell_power_bonus, unit_detail_for};
     let gp = params();
     let u = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
     let d = unit_detail_for(&gp, &u);
-    assert_eq!(d.spell_power, 1.0);
-    assert_eq!(spell_power_bonus_percent(d.spell_power), 0);
-    assert_eq!(spell_power_bonus_percent(0.8), -20);
-    // Rod (current auto-battler +10% AP): multiplicative spell power -> 1.1 -> "10".
+    assert_eq!(d.basic_ad, 65.0);
+    assert_eq!(d.ad, 100.0);
+    assert_eq!(d.attack_damage, 65.0);
+    assert_eq!(d.spell_power, 100.0);
+    assert_eq!(spell_power_bonus(d.spell_power), 0);
+    assert_eq!(spell_power_bonus(80.0), -20);
+    // Warrior's Blade: +10 AD (AD 100 -> 110, basicAD 65 -> 71.5 damage).
+    // Archmage Rod: +10 SP (SP 100 -> 110).
+    let sword = Item::new(ItemType::new("WARRIORS_BLADE"));
     let rod = Item::new(ItemType::new("ARCHMAGE_ROD"));
+    u.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(sword)));
     u.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(rod)));
     let d = unit_detail_for(&gp, &u);
-    assert!((d.spell_power - 1.1).abs() < 1e-9);
-    assert_eq!(spell_power_bonus_percent(d.spell_power), 10);
+    assert_eq!(d.basic_ad, 65.0);
+    assert_eq!(d.ad, 110.0);
+    assert!((d.attack_damage - 71.5).abs() < 1e-9);
+    assert!((d.spell_power - 110.0).abs() < 1e-9);
+    assert_eq!(spell_power_bonus(d.spell_power), 10);
 }

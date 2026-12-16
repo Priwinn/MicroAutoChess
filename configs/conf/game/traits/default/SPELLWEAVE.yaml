@@ -4,6 +4,6 @@ breakpoints:
   - requiredCount: 2
     bonuses:
       - stat: SPELL_POWER
-        value: 0.3
+        value: 30
         isMultiplicative: false
         scope: ALL_TEAM

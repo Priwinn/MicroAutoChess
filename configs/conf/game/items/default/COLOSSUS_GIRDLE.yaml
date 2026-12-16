@@ -1,10 +1,10 @@
 itemType: COLOSSUS_GIRDLE
 name: Colossus Girdle
 symbol: CG
-description: "+45% Attack, +300 Health"
+description: "+45 AD, +300 Health"
 bonuses:
-  - stat: ATTACK
-    value: 0.45
+  - stat: AD
+    value: 45
     isMultiplicative: false
   - stat: HEALTH
     value: 300

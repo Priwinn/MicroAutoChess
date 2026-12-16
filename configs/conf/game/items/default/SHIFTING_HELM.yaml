@@ -37,8 +37,8 @@ specialEffects:
           - TANK
           - FIGHTER
       - kind: GAIN_STAT
-        stat: ATTACK
-        value: 0.1
+        stat: AD
+        value: 10
         maxStacks: 1
         isMultiplicative: false
         excludeRoles:
@@ -46,7 +46,7 @@ specialEffects:
           - FIGHTER
       - kind: GAIN_STAT
         stat: SPELL_POWER
-        value: 0.1
+        value: 10
         maxStacks: 1
         isMultiplicative: false
         excludeRoles:

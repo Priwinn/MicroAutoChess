@@ -20,8 +20,8 @@ specialEffects:
       kind: BASIC_ATTACK
     effects:
       - kind: GAIN_STAT
-        stat: ATTACK
-        value: 0.02
+        stat: AD
+        value: 2
         maxStacks: 25
         isMultiplicative: false
         fullStackEffects:
@@ -34,7 +34,7 @@ specialEffects:
         stackKey: ad
       - kind: GAIN_STAT
         stat: SPELL_POWER
-        value: 0.02
+        value: 2
         maxStacks: 25
         isMultiplicative: false
         stackKey: ap
@@ -43,8 +43,8 @@ specialEffects:
       kind: TAKE_DAMAGE
     effects:
       - kind: GAIN_STAT
-        stat: ATTACK
-        value: 0.02
+        stat: AD
+        value: 2
         maxStacks: 25
         isMultiplicative: false
         fullStackEffects:
@@ -57,7 +57,7 @@ specialEffects:
         stackKey: ad
       - kind: GAIN_STAT
         stat: SPELL_POWER
-        value: 0.02
+        value: 2
         maxStacks: 25
         isMultiplicative: false
         stackKey: ap

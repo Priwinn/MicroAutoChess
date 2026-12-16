@@ -13,7 +13,11 @@ fn config_defaults_validate_and_roundtrip() {
     assert_eq!(gp.pool_sizes[&UnitRarity::COMMON], 30); // auto-battler pool (was 29 pre-auto-battler-defaults)
     let loaded = GameParams::load_from_json_str(&gp.to_json()).unwrap();
     assert_eq!(loaded.max_rounds, gp.max_rounds);
-    assert_eq!(loaded.units[&UnitType::new("WARRIOR")].base_stats.health, 1200.0);
+    let warrior = &loaded.units[&UnitType::new("WARRIOR")].base_stats;
+    assert_eq!(warrior.health, 1200.0);
+    assert_eq!(warrior.basic_ad, 65.0);
+    assert_eq!(warrior.ad, 100.0);
+    assert_eq!(warrior.spell_power, 100.0);
     let mut bad = gp.clone_params();
     bad.rarity_probabilities[0] = vec![0.5, 0.5, 0.5, 0.0, 0.0];
     assert!(bad.validate().is_err());
@@ -31,7 +35,7 @@ fn units_are_built_from_registry_config() {
     entry.shop_order = Some(100);
     entry.rarity = Some(UnitRarity::COMMON);
     entry.base_stats.health = 4321.0;
-    entry.base_stats.attack = 123.0;
+    entry.base_stats.basic_ad = 123.0;
     gp.units.insert(custom, entry);
     gp.validate().unwrap();
 
@@ -50,7 +54,9 @@ fn units_are_built_from_registry_config() {
     assert_eq!(u.borrow().display_name(), "Crystal Dragon");
     assert_eq!(u.borrow().symbol(), "CD");
     assert_eq!(u.borrow().get_max_health(), 4321.0);
-    assert_eq!(u.borrow().get_attack(), 123.0);
+    assert_eq!(u.borrow().get_basic_ad(), 123.0);
+    assert_eq!(u.borrow().get_ad(), 100.0);
+    assert_eq!(u.borrow().get_attack_damage(), 123.0);
 
     let bag = SharedUnitBag::new(gp.clone(), Some(1));
     assert!(bag.get_remaining(custom) > 0);
@@ -104,11 +110,12 @@ fn auto_battler_core_config_defaults() {
 fn star_multipliers_and_sellback_use_config() {
     let params = params();
     let base_hp = params.units[&UnitType::new("WARRIOR")].base_stats.health;
-    let base_atk = params.units[&UnitType::new("WARRIOR")].base_stats.attack;
+    let base_basic_ad = params.units[&UnitType::new("WARRIOR")].base_stats.basic_ad;
     let u = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::UNCOMMON, Team::TEAM_1, params.clone());
     u.borrow_mut().level = 3;
     assert_eq!(u.borrow().get_max_health(), base_hp * 3.24);
-    assert_eq!(u.borrow().get_attack(), base_atk * 2.25);
+    assert_eq!(u.borrow().get_basic_ad(), base_basic_ad * 2.25);
+    assert_eq!(u.borrow().get_attack_damage(), base_basic_ad * 2.25);
     assert_eq!(u.borrow().get_cost(), 2 * 9); // rarity 2 x 3^(3-1)
     assert_eq!(u.borrow().get_sell_value(), 18 - 1);
     // Config overrides flow through: penalty 2, cost multiplier 4.
@@ -240,16 +247,18 @@ fn staged_roster_configurable_traits_and_spells_load() {
     let braum = &gp.spell_params["self_shield_max_health_sp_aoe_magic_damage_stun"];
     assert_eq!(braum.effects[0].target, SpellEffectTarget::CASTER);
     assert!((braum.effects[0].max_health_ratio.at_level(1) - 0.10).abs() < 1e-9);
-    assert!((braum.effects[0].spell_power_ratio.at_level(2) - 3.25).abs() < 1e-9);
-    assert!((braum.effects[1].spell_power_ratio.at_level(3) - 3.00).abs() < 1e-9);
+    assert!((braum.effects[0].spell_power_base.at_level(2) - 325.0).abs() < 1e-9);
+    assert!((braum.effects[1].spell_power_base.at_level(3) - 300.0).abs() < 1e-9);
 
     let varus = &gp.spell_params["single_target_physical_damage_splash_attack_speed_slow"];
     assert_eq!(varus.effects[1].target, SpellEffectTarget::ENEMIES_IN_RANGE_OF_TARGET);
     assert!((varus.effects[1].amount + 0.20).abs() < 1e-9);
+    assert!((varus.effects[0].attack_damage_base.at_level(4) - 1000.0).abs() < 1e-9);
+    assert!((varus.effects[0].spell_power_base.at_level(1) - 30.0).abs() < 1e-9);
 
     let taric = &gp.spell_params["self_and_lowest_health_ally_shield"];
     assert_eq!(taric.effects[1].target, SpellEffectTarget::LOWEST_HEALTH_ALLY_IN_RANGE);
-    assert!((taric.effects[1].spell_power_ratio.at_level(4) - 6.50).abs() < 1e-9);
+    assert!((taric.effects[1].spell_power_base.at_level(4) - 650.0).abs() < 1e-9);
 }
 
 #[test]
@@ -271,8 +280,8 @@ fn traits_are_config_backed_registry_entries() {
             breakpoints: vec![TraitBreakpoint {
                 required_count: 2,
                 bonuses: vec![TraitBonus {
-                    stat: TraitBonusStat::ATTACK,
-                    value: 0.25,
+                    stat: TraitBonusStat::AD,
+                    value: 25.0,
                     is_multiplicative: false,
                     scope: TraitBonusScope::TRAIT_OWNERS,
                     tags: Vec::new(),
@@ -330,10 +339,10 @@ fn traits_are_config_backed_registry_entries() {
     assert_eq!(band.name, "Band Mate");
     assert_eq!(band.current_count, 2);
     assert!(band.is_active);
-    let base_attack = u1.borrow().get_attack();
+    let base_attack = u1.borrow().get_attack_damage();
     traits::apply_trait_bonuses(&[u1.clone(), u2.clone()], Team::TEAM_1, Some(&gp));
     assert!(
-        (u1.borrow().get_attack() - base_attack * 1.25).abs() < 1e-9,
+        (u1.borrow().get_attack_damage() - base_attack * 1.25).abs() < 1e-9,
         "config-defined trait bonus must apply"
     );
 

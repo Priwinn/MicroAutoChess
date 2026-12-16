@@ -3,8 +3,9 @@ symbol: KR
 roles: []
 baseStats:
   health: 900
-  attack: 15
-  spellPower: 1
+  basicAD: 15
+  ad: 100
+  spellPower: 100
   defense: 10
   resistance: 10
   range: 1

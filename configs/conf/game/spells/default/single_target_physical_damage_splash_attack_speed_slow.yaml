@@ -9,8 +9,8 @@ effects:
   - kind: DAMAGE
     target: TARGET
     damageType: PHYSICAL
-    attackDamageRatio: [2.45, 3.70, 5.90, 10.00]
-    spellPowerRatio: [0.30, 0.45, 0.70, 1.15]
+    attackDamageBase: [245, 370, 590, 1000]
+    spellPowerBase: [30, 45, 70, 115]
     splashRatio: 0.50
   - kind: STAT_BUFF
     target: ENEMIES_IN_RANGE_OF_TARGET

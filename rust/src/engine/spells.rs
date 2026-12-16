@@ -83,12 +83,13 @@ impl Spell {
         }
     }
 
-    /// Caster-stat scaling contribution for an effect (AD/AP/max-HP/Armor/MR
-    /// ratios, each optionally configured as a per-star table).
+    /// Caster-stat scaling contribution for an effect. AD/SP base values are
+    /// scaled by the caster's effective AD / SP divided by 100; max-HP,
+    /// Armor and MR remain direct caster-stat ratios.
     fn caster_ratio_bonus(&self, effect: &SpellEffectConfig, source: &UnitRef) -> f64 {
         let b = source.borrow();
-        effect.attack_damage_ratio.at_level(self.level) * b.get_attack()
-            + effect.spell_power_ratio.at_level(self.level) * 100.0 * b.get_spell_power()
+        effect.attack_damage_base.at_level(self.level) * b.get_attack_damage() / 100.0
+            + effect.spell_power_base.at_level(self.level) * b.get_spell_power() / 100.0
             + effect.max_health_ratio.at_level(self.level) * b.get_max_health()
             + effect.defense_ratio.at_level(self.level) * b.get_defense()
             + effect.resistance_ratio.at_level(self.level) * b.get_resistance()

@@ -124,7 +124,7 @@ impl StatusEffect {
             can_crit: false,
             crit_rate: 0.0,
             crit_dmg: 1.0,
-            buff_stat: StatType::ATTACK,
+            buff_stat: StatType::AD,
             buff_value: 0.0,
             is_multiplicative: false,
             shield_amount: 0.0,

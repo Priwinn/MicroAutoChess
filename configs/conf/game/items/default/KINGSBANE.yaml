@@ -1,13 +1,13 @@
 itemType: KINGSBANE
 name: Kingsbane
 symbol: KB
-description: "+60% Attack Damage, +15% additional Attack Damage from all sources"
+description: "+60 AD, +15 additional AD from all sources"
 bonuses:
-  - stat: ATTACK
-    value: 0.6
+  - stat: AD
+    value: 60
     isMultiplicative: false
-  - stat: ATTACK
-    value: 0.15
+  - stat: AD
+    value: 15
     isMultiplicative: true
 isCombined: true
 recipe:

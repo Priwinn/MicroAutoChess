@@ -159,7 +159,7 @@ fn pve_monsters_are_standalone_and_weak() {
             assert!(!shoppable.contains(&spawn.unit_type), "monster {:?} must not be in the shop pool", spawn.unit_type);
             let stats = &gp.units[&spawn.unit_type].base_stats;
             let warrior = &gp.units[&UnitType::new("WARRIOR")].base_stats;
-            assert!(stats.attack < warrior.attack, "{:?} attack {} must be weaker than Warrior {}", spawn.unit_type, stats.attack, warrior.attack);
+            assert!(stats.basic_ad < warrior.basic_ad, "{:?} attack {} must be weaker than Warrior {}", spawn.unit_type, stats.basic_ad, warrior.basic_ad);
             assert!(stats.crit_rate < warrior.crit_rate, "{:?} crit must be below champion baseline", spawn.unit_type);
         }
     }

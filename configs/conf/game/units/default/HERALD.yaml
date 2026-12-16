@@ -3,8 +3,9 @@ symbol: HE
 roles: []
 baseStats:
   health: 2400
-  attack: 28
-  spellPower: 1
+  basicAD: 28
+  ad: 100
+  spellPower: 100
   defense: 25
   resistance: 25
   range: 1

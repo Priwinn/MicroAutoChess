@@ -1,13 +1,13 @@
 itemType: RUNEBLADE_HARVESTER
 name: Runeblade Harvester
 symbol: RH
-description: "+20% Attack, +20 Spell Power, +15% Omnivamp, +1 Mana Regen"
+description: "+20 AD, +20 SP, +15% Omnivamp, +1 Mana Regen"
 bonuses:
-  - stat: ATTACK
-    value: 0.2
+  - stat: AD
+    value: 20
     isMultiplicative: false
   - stat: SPELL_POWER
-    value: 0.2
+    value: 20
     isMultiplicative: false
   - stat: LIFE_STEAL
     value: 0.15

@@ -3,7 +3,7 @@ name: Farshot
 breakpoints:
   - requiredCount: 2
     bonuses:
-      - stat: ATTACK
-        value: 0.2
+      - stat: AD
+        value: 20
         isMultiplicative: false
         scope: TRAIT_OWNERS

@@ -3,8 +3,9 @@ symbol: DR
 roles: []
 baseStats:
   health: 1700
-  attack: 22
-  spellPower: 1
+  basicAD: 22
+  ad: 100
+  spellPower: 100
   defense: 20
   resistance: 20
   range: 2

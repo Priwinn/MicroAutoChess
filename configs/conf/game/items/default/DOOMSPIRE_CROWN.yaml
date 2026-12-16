@@ -1,13 +1,13 @@
 itemType: DOOMSPIRE_CROWN
 name: Doomspire Crown
 symbol: DS
-description: "+60 Spell Power, +15% additional Spell Power from all sources"
+description: "+60 SP, +15 additional SP from all sources"
 bonuses:
   - stat: SPELL_POWER
-    value: 0.6
+    value: 60
     isMultiplicative: false
   - stat: SPELL_POWER
-    value: 0.15
+    value: 15
     isMultiplicative: true
 isCombined: true
 recipe:

@@ -5,8 +5,9 @@ roles:
 shopOrder: 4
 baseStats:
   health: 800
-  attack: 60
-  spellPower: 1
+  basicAD: 60
+  ad: 100
+  spellPower: 100
   defense: 25
   resistance: 30
   range: 1

@@ -1,10 +1,10 @@
 itemType: DEEPTERROR_FANG
 name: Deepterror Fang
 symbol: DF
-description: "+10% Attack, +20 Resistance, +10% Attack Speed"
+description: "+10 AD, +20 Resistance, +10% Attack Speed"
 bonuses:
-  - stat: ATTACK
-    value: 0.1
+  - stat: AD
+    value: 10
     isMultiplicative: false
   - stat: RESISTANCE
     value: 20
@@ -23,8 +23,8 @@ specialEffects:
       kind: BASIC_ATTACK
     effects:
       - kind: GAIN_STAT
-        stat: ATTACK
-        value: 0.035
+        stat: AD
+        value: 3.5
         maxStacks: 15
         isMultiplicative: false
   -

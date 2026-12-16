@@ -199,7 +199,7 @@ pub enum StatusTag {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum StatType {
-    ATTACK,
+    AD,
     DEFENSE,
     RESISTANCE,
     ATTACK_SPEED,

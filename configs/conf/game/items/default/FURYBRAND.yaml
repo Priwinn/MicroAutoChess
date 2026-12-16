@@ -1,13 +1,13 @@
 itemType: FURYBRAND
 name: Furybrand
 symbol: FB
-description: "+10% Attack Speed, +10 Spell Power"
+description: "+10% Attack Speed, +10 SP"
 bonuses:
   - stat: ATTACK_SPEED
     value: 0.1
     isMultiplicative: false
   - stat: SPELL_POWER
-    value: 0.1
+    value: 10
     isMultiplicative: false
 isCombined: true
 recipe:

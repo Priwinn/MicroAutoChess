@@ -8,13 +8,13 @@ target:
 effects:
   - kind: SHIELD
     target: CASTER
-    spellPowerRatio: [2.75, 3.50, 5.00, 6.50]
+    spellPowerBase: [275, 350, 500, 650]
     durationSecs: 4.0
   - kind: SHIELD
     target: LOWEST_HEALTH_ALLY_IN_RANGE
     radius: 2
     damagedOnly: true
-    spellPowerRatio: [2.75, 3.50, 5.00, 6.50]
+    spellPowerBase: [275, 350, 500, 650]
     durationSecs: 4.0
 visual:
   showBurst: true

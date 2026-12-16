@@ -8,13 +8,13 @@ target:
 effects:
   - kind: HEAL
     target: CASTER
-    spellPowerRatio: [2.85, 3.20, 20.00]
+    spellPowerBase: [285, 320, 2000]
     missingHealthScale: 1.0
   - kind: DAMAGE
     target: ENEMIES_IN_RANGE_OF_TARGET
     radius: 3
     damageType: MAGICAL
-    spellPowerRatio: [1.00, 1.50, 25.00]
+    spellPowerBase: [100, 150, 2500]
   - kind: STUN
     target: ENEMIES_IN_RANGE_OF_TARGET
     radius: 3

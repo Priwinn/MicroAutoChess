@@ -1,13 +1,13 @@
 itemType: DUSKWARD_PLATE
 name: Duskward Plate
 symbol: DW
-description: "+10% Attack, +10 Spell Power, +20 Defense, +15% Attack Speed"
+description: "+10 AD, +10 SP, +20 Defense, +15% Attack Speed"
 bonuses:
-  - stat: ATTACK
-    value: 0.1
+  - stat: AD
+    value: 10
     isMultiplicative: false
   - stat: SPELL_POWER
-    value: 0.1
+    value: 10
     isMultiplicative: false
   - stat: DEFENSE
     value: 20

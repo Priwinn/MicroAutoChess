@@ -93,7 +93,7 @@ impl<'de> Deserialize<'de> for TraitType {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum TraitBonusStat {
-    ATTACK,
+    AD,
     DEFENSE,
     RESISTANCE,
     ATTACK_SPEED,
@@ -172,11 +172,21 @@ pub struct TraitSummary {
     pub is_active: bool,
 }
 
-/// C# BuildTraitTooltip bonus formatting: multiplicative or sub-1 values as
-/// percent, whole values as integers, ALL_TEAM scope suffixed "(team)".
+/// C# BuildTraitTooltip bonus formatting: AD/SP are 100-scale point stats
+/// rendered without `%`; other fractional stats render as percent, flat stats
+/// as integers, and ALL_TEAM scope is suffixed "(team)".
 pub fn format_trait_bonus(b: &TraitBonus) -> String {
-    let stat_name = format!("{:?}", b.stat).replace('_', " ");
-    let val = if b.is_multiplicative || (b.value != 0.0 && b.value.abs() < 1.0) {
+    let stat_name = match b.stat {
+        TraitBonusStat::AD => "AD".to_string(),
+        TraitBonusStat::SPELL_POWER => "SP".to_string(),
+        TraitBonusStat::DEFENSE => "DEFENSE".to_string(),
+        TraitBonusStat::RESISTANCE => "RESISTANCE".to_string(),
+        TraitBonusStat::ATTACK_SPEED => "ATTACK SPEED".to_string(),
+        TraitBonusStat::HEALTH => "HEALTH".to_string(),
+    };
+    let val = if matches!(b.stat, TraitBonusStat::AD | TraitBonusStat::SPELL_POWER) {
+        format!("{:+.0}", b.value)
+    } else if b.is_multiplicative || (b.value != 0.0 && b.value.abs() < 1.0) {
         format!("+{:.0}%", b.value * 100.0)
     } else {
         format!("+{:.0}", b.value)
@@ -226,7 +236,7 @@ pub fn trait_tooltip_lines(
 
 pub fn map_bonus_stat(stat: TraitBonusStat) -> StatType {
     match stat {
-        TraitBonusStat::ATTACK => StatType::ATTACK,
+        TraitBonusStat::AD => StatType::AD,
         TraitBonusStat::DEFENSE => StatType::DEFENSE,
         TraitBonusStat::RESISTANCE => StatType::RESISTANCE,
         TraitBonusStat::ATTACK_SPEED => StatType::ATTACK_SPEED,

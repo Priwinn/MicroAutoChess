@@ -1,10 +1,10 @@
 itemType: LIMITLESS_EDGE
 name: Limitless Edge
 symbol: LE
-description: "+35% Attack, +35% Crit Chance, spells can critically strike"
+description: "+35 AD, +35% Crit Chance, spells can critically strike"
 bonuses:
-  - stat: ATTACK
-    value: 0.35
+  - stat: AD
+    value: 35
     isMultiplicative: false
   - stat: CRIT_RATE
     value: 0.35

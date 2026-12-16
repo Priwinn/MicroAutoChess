@@ -4,30 +4,30 @@ breakpoints:
   - requiredCount: 2
     bonuses:
       - stat: SPELL_POWER
-        value: 0.12
+        value: 12
         isMultiplicative: false
         scope: ALL_TEAM
       - stat: SPELL_POWER
-        value: 0.13
+        value: 13
         isMultiplicative: false
         scope: TRAIT_OWNERS
   - requiredCount: 4
     bonuses:
       - stat: SPELL_POWER
-        value: 0.18
+        value: 18
         isMultiplicative: false
         scope: ALL_TEAM
       - stat: SPELL_POWER
-        value: 0.32
+        value: 32
         isMultiplicative: false
         scope: TRAIT_OWNERS
   - requiredCount: 6
     bonuses:
       - stat: SPELL_POWER
-        value: 0.30
+        value: 30
         isMultiplicative: false
         scope: ALL_TEAM
       - stat: SPELL_POWER
-        value: 0.45
+        value: 45
         isMultiplicative: false
         scope: TRAIT_OWNERS

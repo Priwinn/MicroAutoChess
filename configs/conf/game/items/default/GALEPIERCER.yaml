@@ -1,10 +1,10 @@
 itemType: GALEPIERCER
 name: Galepiercer
 symbol: GP
-description: "+15% Attack, +20% Attack Speed, +20% Crit Chance"
+description: "+15 AD, +20% Attack Speed, +20% Crit Chance"
 bonuses:
-  - stat: ATTACK
-    value: 0.15
+  - stat: AD
+    value: 15
     isMultiplicative: false
   - stat: ATTACK_SPEED
     value: 0.2

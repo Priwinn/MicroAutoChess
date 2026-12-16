@@ -402,11 +402,11 @@ fn fmt_num(v: f64) -> String {
 
 fn stat_label(s: StatType) -> &'static str {
     match s {
-        StatType::ATTACK => "Attack",
+        StatType::AD => "AD",
         StatType::DEFENSE => "Defense",
         StatType::RESISTANCE => "Resistance",
         StatType::ATTACK_SPEED => "Attack Speed",
-        StatType::SPELL_POWER => "Spell Power",
+        StatType::SPELL_POWER => "SP",
         StatType::HEALTH => "Health",
         StatType::MANA_REGEN => "Mana Regen",
         StatType::LIFE_STEAL => "Life Steal",
@@ -454,10 +454,10 @@ fn target_noun(spec: &EffectSpec) -> String {
 
 fn fmt_stat_change(stat: StatType, value: f64, is_multiplicative: bool, _is_effect: bool) -> (String, bool) {
     let label = stat_label(stat);
+    let point_stat = matches!(stat, StatType::AD | StatType::SPELL_POWER);
     let pct_stat = matches!(
         stat,
-        StatType::ATTACK
-            | StatType::LIFE_STEAL
+        StatType::LIFE_STEAL
             | StatType::DAMAGE_REDUCTION
             | StatType::DAMAGE_AMP
             | StatType::MANA_AMP
@@ -466,15 +466,15 @@ fn fmt_stat_change(stat: StatType, value: f64, is_multiplicative: bool, _is_effe
             | StatType::CRIT_RATE
             | StatType::DAMAGE_AMP_VS_TANK
             | StatType::ATTACK_DAMAGE_REDUCTION
-            | StatType::SPELL_POWER
             | StatType::ATTACK_SPEED
     );
-    let as_pct = is_multiplicative || pct_stat;
-    if as_pct {
-        let verb = if value >= 0.0 { "+" } else { "-" };
+    let verb = if value >= 0.0 { "+" } else { "-" };
+    if point_stat {
+        // AD/SP are already on a 100-point scale; display without `%`.
+        (format!("{verb}{} {label}", fmt_num(value.abs())), false)
+    } else if is_multiplicative || pct_stat {
         (format!("{verb}{}% {label}", fmt_num(value.abs() * 100.0)), true)
     } else {
-        let verb = if value >= 0.0 { "+" } else { "-" };
         (format!("{verb}{} {label}", fmt_num(value.abs())), false)
     }
 }
@@ -530,11 +530,11 @@ fn describe_effect(spec: &EffectSpec, cause_kind: CauseKind) -> String {
             if stat == StatType::HEALTH && spec.value_pct > 0.0 {
                 return format!("gain +{}% max Health{tgt}", fmt_num(spec.value_pct * 100.0));
             }
-            // Fraction-valued stats display as percents even when additive.
+            // AD/SP use 100-scale numeric values without `%`.
+            let point_stat = matches!(stat, StatType::AD | StatType::SPELL_POWER);
             let pct_stat = matches!(
                 stat,
-                StatType::ATTACK
-                    | StatType::LIFE_STEAL
+                StatType::LIFE_STEAL
                     | StatType::DAMAGE_REDUCTION
                     | StatType::DAMAGE_AMP
                     | StatType::MANA_AMP
@@ -543,12 +543,13 @@ fn describe_effect(spec: &EffectSpec, cause_kind: CauseKind) -> String {
                     | StatType::CRIT_RATE
                     | StatType::DAMAGE_AMP_VS_TANK
                     | StatType::ATTACK_DAMAGE_REDUCTION
-                    | StatType::SPELL_POWER
                     | StatType::ATTACK_SPEED
             );
-            let as_pct = spec.is_multiplicative || pct_stat;
+            let as_pct = !point_stat && (spec.is_multiplicative || pct_stat);
             let mut s = if spec.value >= 0.0 {
-                if as_pct {
+                if point_stat {
+                    format!("gain +{} {label}", fmt_num(spec.value))
+                } else if as_pct {
                     format!("gain +{}% {label}", fmt_num(spec.value * 100.0))
                 } else {
                     format!("gain +{} {label}", fmt_num(spec.value))
@@ -577,7 +578,7 @@ fn describe_effect(spec: &EffectSpec, cause_kind: CauseKind) -> String {
             s
         }
         EffectKind::GAIN_RANDOM_STAT => {
-            format!("gain +{} random stat (Attack/Spell Power/Attack Speed/Crit Chance){tgt}", fmt_num(spec.value))
+            format!("gain +{} random stat (AD/SP/Attack Speed/Crit Chance){tgt}", fmt_num(spec.value))
         }
         EffectKind::HEAL_LOWEST_ALLY_PCT_DAMAGE => {
             format!("heal the lowest ally for {}% of damage dealt", fmt_num(spec.value_pct * 100.0))

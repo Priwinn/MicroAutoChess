@@ -23,7 +23,7 @@ fn base_params() -> GameParams {
     let mut gp = GameParams::default();
     let tank = gp.units.get_mut(&UnitType::new("TANK")).unwrap();
     tank.base_stats.health = 1_000_000.0;
-    tank.base_stats.attack = 0.0;
+    tank.base_stats.basic_ad = 0.0;
     tank.base_stats.max_mana = 1000.0;
     // Tests drive basic attacks/casts explicitly; make automatic attack
     // planning effectively idle while still satisfying config validation.
@@ -203,8 +203,8 @@ fn trait_special_effect_grants_permanent_listener_and_fires() {
             0.0,
             gain_stat_special(
                 CauseSpec { kind: CauseKind::BASIC_ATTACK, ..Default::default() },
-                StatType::ATTACK,
-                0.1,
+                StatType::AD,
+                10.0,
                 0.0,
             ),
         )],
@@ -253,7 +253,7 @@ fn trait_special_effect_grants_permanent_listener_and_fires() {
         assert!(buff.has_tag(StatusTag::Trait));
         assert!(buff.has_tag(StatusTag::Buff));
         assert!(buff.has_tag(StatusTag::StatBuff));
-        assert!((buff.buff_value - 0.1).abs() < 1e-9);
+        assert!((buff.buff_value - 10.0).abs() < 1e-9);
         assert_eq!(buff.stack_count, 1);
     }
     assert_eq!(listener_count(&warrior), 1);
@@ -296,8 +296,8 @@ fn trait_special_effect_scope_all_team_and_cleanup_on_recalc() {
             0.0,
             gain_stat_special(
                 CauseSpec { kind: CauseKind::BASIC_ATTACK, ..Default::default() },
-                StatType::ATTACK,
-                0.05,
+                StatType::AD,
+                5.0,
                 0.0,
             ),
         )],
@@ -351,8 +351,8 @@ fn trait_special_effect_temporary_duration_expires_like_a_buff() {
             0.5,
             gain_stat_special(
                 CauseSpec { kind: CauseKind::BASIC_ATTACK, ..Default::default() },
-                StatType::ATTACK,
-                0.1,
+                StatType::AD,
+                10.0,
                 0.0,
             ),
         )],
@@ -408,7 +408,7 @@ fn trait_special_effect_temporary_duration_expires_like_a_buff() {
 fn granted_listener_gates_count_cooldown_and_once_per_combat() {
     let mut gp = base_params();
     let mk = |stack_key: &str, cause: CauseSpec, cooldown: f64, once: bool| {
-        let mut fx = gain_stat_special(cause, StatType::ATTACK, 0.01, 100.0);
+        let mut fx = gain_stat_special(cause, StatType::AD, 1.0, 100.0);
         fx.cooldown_secs = cooldown;
         fx.once_per_combat = once;
         if let Some(spec) = fx.effects.first_mut() {
@@ -529,8 +529,8 @@ fn granted_listener_take_damage_below_health_threshold() {
             below: Some(PercentThreshold { stat: StatType::HEALTH, pct: 0.5 }),
             ..Default::default()
         },
-        StatType::ATTACK,
-        0.1,
+        StatType::AD,
+        10.0,
         100.0,
     );
     if let Some(spec) = fx.effects.first_mut() {
@@ -626,8 +626,8 @@ fn granted_listener_every_n_seconds_fires_on_interval() {
             interval_secs: 1.0,
             ..Default::default()
         },
-        StatType::ATTACK,
-        0.05,
+        StatType::AD,
+        5.0,
         100.0,
     );
     if let Some(spec) = fx.effects.first_mut() {
@@ -810,8 +810,8 @@ fn spell_grant_cause_effects_permanent_and_target_scope() {
     let mut gp = base_params();
     let fx = gain_stat_special(
         CauseSpec { kind: CauseKind::BASIC_ATTACK, ..Default::default() },
-        StatType::ATTACK,
-        0.1,
+        StatType::AD,
+        10.0,
         0.0,
     );
     // duration 0 = permanent; TARGET applies to the spell's selected target.
@@ -869,7 +869,7 @@ fn spell_grant_cause_effects_permanent_and_target_scope() {
             .find(|e| e.name == "Spell:Grant Ally:0:0")
             .expect("ally's listener should fire on ally attack");
         assert!(buff.has_tag(StatusTag::Spell));
-        assert!((buff.buff_value - 0.1).abs() < 1e-9);
+        assert!((buff.buff_value - 10.0).abs() < 1e-9);
     }
 }
 
@@ -878,8 +878,8 @@ fn spell_grant_recast_refreshes_duration_and_preserves_once_state() {
     let mut gp = base_params();
     let mut fx = gain_stat_special(
         CauseSpec { kind: CauseKind::BASIC_ATTACK, ..Default::default() },
-        StatType::ATTACK,
-        0.1,
+        StatType::AD,
+        10.0,
         0.0,
     );
     fx.once_per_combat = true;
@@ -944,8 +944,8 @@ fn engine_fps_config_scales_trait_and_spell_seconds_conversion() {
     gp.engine_fps = 20.0;
     let trait_fx = gain_stat_special(
         CauseSpec { kind: CauseKind::BASIC_ATTACK, ..Default::default() },
-        StatType::ATTACK,
-        0.1,
+        StatType::AD,
+        10.0,
         0.25,
     );
     set_quickblade_special_effects(
@@ -1037,8 +1037,8 @@ fn trait_and_spell_cause_effect_validation_and_roundtrip() {
             below: Some(PercentThreshold { stat: StatType::HEALTH, pct: 0.4 }),
             ..Default::default()
         },
-        StatType::ATTACK,
-        0.15,
+        StatType::AD,
+        15.0,
         3.0,
     );
     set_quickblade_special_effects(
@@ -1086,8 +1086,8 @@ cause:
     pct: 0.4
 effects:
   - kind: GAIN_STAT
-    stat: ATTACK
-    value: 0.15
+    stat: AD
+    value: 15
     durationSecs: 3
 oncePerCombat: true
 "#;
@@ -1148,8 +1148,8 @@ specialEffects:
             -1.0,
             gain_stat_special(
                 CauseSpec { kind: CauseKind::BASIC_ATTACK, ..Default::default() },
-                StatType::ATTACK,
-                0.1,
+                StatType::AD,
+                10.0,
                 0.0,
             ),
         )],
@@ -1176,13 +1176,13 @@ specialEffects:
     let bad_threshold = ItemSpecialEffect {
         cause: CauseSpec {
             kind: CauseKind::TAKE_DAMAGE,
-            below: Some(PercentThreshold { stat: StatType::ATTACK, pct: 0.5 }),
+            below: Some(PercentThreshold { stat: StatType::AD, pct: 0.5 }),
             ..Default::default()
         },
         effects: vec![EffectSpec {
             kind: EffectKind::GAIN_STAT,
-            stat: Some(StatType::ATTACK),
-            value: 0.1,
+            stat: Some(StatType::AD),
+            value: 10.0,
             ..Default::default()
         }],
         ..Default::default()

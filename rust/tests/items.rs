@@ -20,20 +20,20 @@ fn item_definition_ref_prefers_params_then_registry_and_drives_unit_stats() {
     // Params override wins over the registry fallback.
     let entry = gp.item_definitions.get_mut(&ItemT::new("WARRIORS_BLADE")).unwrap();
     for bonus in entry.bonuses.iter_mut() {
-        if bonus.stat == StatType::ATTACK && !bonus.is_multiplicative {
-            bonus.value = 0.5;
+        if bonus.stat == StatType::AD && !bonus.is_multiplicative {
+            bonus.value = 50.0;
         }
     }
     let gp = Rc::new(gp);
     let borrowed = sword.definition_ref(Some(&gp)).expect("params definition");
     assert_eq!(borrowed.name, sword.get_definition(Some(&gp)).name);
     let u = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
-    let base_atk = gp.units[&UnitType::new("WARRIOR")].base_stats.attack;
+    let base_atk = gp.units[&UnitType::new("WARRIOR")].base_stats.basic_ad;
     u.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(sword)));
     assert!(
-        (u.borrow().get_attack() - base_atk * 1.5).abs() < 1e-9,
+        (u.borrow().get_attack_damage() - base_atk * 1.5).abs() < 1e-9,
         "atk={}",
-        u.borrow().get_attack()
+        u.borrow().get_attack_damage()
     );
     assert!(Item::new(ItemT::new("NO_SUCH_ITEM")).definition_ref(Some(&gp)).is_none());
 }
@@ -59,7 +59,7 @@ fn item_warrior_vs_dummy(
     board.borrow_mut().place_board_unit(&warrior, (3, 3));
     let dummy_gp = if dummy_attack_zero {
         let mut g = gp.clone_params();
-        g.units.get_mut(&UnitType::new("WARRIOR")).unwrap().base_stats.attack = 0.0;
+        g.units.get_mut(&UnitType::new("WARRIOR")).unwrap().base_stats.basic_ad = 0.0;
         Rc::new(g)
     } else {
         gp.clone()
@@ -129,12 +129,12 @@ fn current_craftable_roster_recipes_names_and_crit() {
 fn item_kingsbane_passive_attack_amp() {
     let gp = params();
     let (warrior, _dummy, mut engine) = item_warrior_vs_dummy(gp.clone(), microautochess::items::ItemType::new("KINGSBANE"), false, false);
-    let base = gp.units[&UnitType::new("WARRIOR")].base_stats.attack; // 65
+    let base = gp.units[&UnitType::new("WARRIOR")].base_stats.basic_ad; // 65
     engine.simulate_combat_max(60);
-    // Deathblade: +60% additive Attack Damage, then 15% additional AD from
-    // all sources (multiplicative).
+    // Kingsbane: +60 AD additive, then 15 additional AD from all sources
+    // (multiplicative).
     let want = base * 1.6 * 1.15;
-    let got = warrior.borrow().get_attack();
+    let got = warrior.borrow().get_attack_damage();
     assert!((got - want).abs() < 1e-6, "attack {got} want {want}");
     assert_eq!(
         warrior.borrow().active_status_effects.iter().filter(|e| e.name.starts_with("Item:KINGSBANE")).count(),
@@ -166,9 +166,9 @@ fn item_special_effects_are_config_driven() {
         CauseKind, CauseSpec, EffectKind, EffectSpec, ItemSpecialEffect,
     };
     use microautochess::types::StatType;
-    // Reconfigure the Warrior's Blade definition in-memory: its special effect
-    // grants +5 Attack per basic attack, capped at 2 stacks. The engine
-    // must honor the config, not hardcoded behavior.
+    // The Warrior's Blade definition's custom effect grants +5 AD per basic attack,
+    // capped at 2 stacks. The engine must honor the config, not hardcoded
+    // behavior.
     let mut g = GameParams::default();
     g.item_definitions
         .get_mut(&microautochess::items::ItemType::new("WARRIORS_BLADE"))
@@ -177,8 +177,8 @@ fn item_special_effects_are_config_driven() {
         cause: CauseSpec { kind: CauseKind::BASIC_ATTACK, ..Default::default() },
         effects: vec![EffectSpec {
             kind: EffectKind::GAIN_STAT,
-            stat: Some(StatType::ATTACK),
-            value: 0.05,
+            stat: Some(StatType::AD),
+            value: 5.0,
             max_stacks: 2,
             ..Default::default()
         }],
@@ -196,9 +196,9 @@ fn item_special_effects_are_config_driven() {
         .map(|e| e.stack_count)
         .sum();
     assert_eq!(stacks, 2, "custom effect stacks capped at maxStacks=2");
-    // B.F. Sword grants +10% additive Attack; the custom effect adds two
-    // +5% stacks -> 65 * (1 + 0.10 + 0.10) = 78.
-    let got = warrior.borrow().get_attack();
+    // B.F. Sword grants +10 AD; the custom effect adds two +5 AD stacks
+    // -> AD 120, attack damage 65 * 120 / 100 = 78.
+    let got = warrior.borrow().get_attack_damage();
     assert!((got - 78.0).abs() < 1e-9, "attack {got} want 78");
 }
 
@@ -495,15 +495,15 @@ fn health_pct_thresholds_compare_against_max_hp_times_pct() {
 
     // Hand of the Justiciar: explicit HEALTH above/below 0.5 compare against max HP * 0.5.
     let h = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
-    let base_atk = h.borrow().get_attack();
+    let base_atk = h.borrow().get_attack_damage();
     h.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("HAND_OF_THE_JUSTICIAR")))));
     let h_mh = h.borrow().get_max_health();
     h.borrow_mut().current_health = h_mh * 0.5 + 0.01;
-    assert!((h.borrow().get_attack() - base_atk * 1.30).abs() < 1e-9);
+    assert!((h.borrow().get_attack_damage() - base_atk * 1.30).abs() < 1e-9);
     // Warrior is a Fighter with 10% built-in omnivamp; Hand of the Justiciar adds 12%.
     assert!((h.borrow().get_life_steal() - 0.22).abs() < 1e-9);
     h.borrow_mut().current_health = h_mh * 0.5 - 0.01;
-    assert!((h.borrow().get_attack() - base_atk * 1.15).abs() < 1e-9);
+    assert!((h.borrow().get_attack_damage() - base_atk * 1.15).abs() < 1e-9);
     assert!((h.borrow().get_life_steal() - 0.34).abs() < 1e-9);
 }
 
@@ -681,7 +681,7 @@ fn effect_role_filters_are_config_lists_not_hardcoded_presets() {
     assert!(effects[2].roles.is_empty());
     let lines = microautochess::items::describe_special_effects(def);
     assert!(lines.iter().any(|l| l.contains("30 Defense") && l.contains("requires role: TANK or FIGHTER")), "{lines:?}");
-    assert!(lines.iter().any(|l| l.contains("+10% Attack") && l.contains("excluding role: TANK, FIGHTER")), "{lines:?}");
+    assert!(lines.iter().any(|l| l.contains("+10 AD") && l.contains("excluding role: TANK, FIGHTER")), "{lines:?}");
 
     let setup = |ut: UnitType, gp: Rc<GameParams>| {
         let board = Rc::new(std::cell::RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
@@ -702,20 +702,21 @@ fn effect_role_filters_are_config_lists_not_hardcoded_presets() {
         u
     };
 
-    // Default config: Warrior (FIGHTER) gets 30 def/res; Mage (CASTER) gets +10% AD/AP.
+    // Default config: Warrior (FIGHTER) gets 30 def/res; Mage (CASTER) gets +10 AD/SP.
     let warrior = setup(UnitType::new("WARRIOR"), gp.clone());
     let w = warrior.borrow();
     assert!((w.get_defense() - 70.0).abs() < 1e-9, "warrior def {}", w.get_defense());
     assert!((w.get_resistance() - 90.0).abs() < 1e-9, "warrior res {}", w.get_resistance());
-    assert!((w.get_attack() - 65.0).abs() < 1e-9, "warrior atk {}", w.get_attack());
-    assert!((w.get_spell_power() - 1.0).abs() < 1e-9);
+    assert!((w.get_attack_damage() - 65.0).abs() < 1e-9, "warrior atk {}", w.get_attack_damage());
+    assert!((w.get_spell_power() - 100.0).abs() < 1e-9);
     drop(w);
     let mage = setup(UnitType::new("MAGE"), gp.clone());
     let m = mage.borrow();
     assert!((m.get_defense() - 20.0).abs() < 1e-9, "mage def {}", m.get_defense());
     assert!((m.get_resistance() - 40.0).abs() < 1e-9, "mage res {}", m.get_resistance());
-    assert!((m.get_attack() - 44.0).abs() < 1e-9, "mage atk {}", m.get_attack());
-    assert!((m.get_spell_power() - 1.1).abs() < 1e-9);
+    assert!((m.get_attack_damage() - 44.0).abs() < 1e-9, "mage atk {}", m.get_attack_damage());
+    assert!((m.get_ad() - 110.0).abs() < 1e-9);
+    assert!((m.get_spell_power() - 110.0).abs() < 1e-9);
     drop(m);
 
     // Editing config role lists changes exactly which units are affected.
@@ -732,12 +733,12 @@ fn effect_role_filters_are_config_lists_not_hardcoded_presets() {
     let warrior2 = setup(UnitType::new("WARRIOR"), custom.clone());
     let w2 = warrior2.borrow();
     assert!((w2.get_defense() - 40.0).abs() < 1e-9, "custom warrior def {}", w2.get_defense());
-    assert!((w2.get_attack() - 71.5).abs() < 1e-9, "custom warrior atk {}", w2.get_attack());
+    assert!((w2.get_attack_damage() - 71.5).abs() < 1e-9, "custom warrior atk {}", w2.get_attack_damage());
     drop(w2);
     let mage2 = setup(UnitType::new("MAGE"), custom.clone());
     let m2 = mage2.borrow();
     assert!((m2.get_defense() - 50.0).abs() < 1e-9, "custom mage def {}", m2.get_defense());
-    assert!((m2.get_attack() - 40.0).abs() < 1e-9, "custom mage atk {}", m2.get_attack());
+    assert!((m2.get_attack_damage() - 40.0).abs() < 1e-9, "custom mage atk {}", m2.get_attack_damage());
 }
 
 #[test]
@@ -916,62 +917,63 @@ fn item_stats_and_effects_match_auto_battler_item_wiki() {
     let gp = params();
     let defs = &gp.item_definitions;
 
-    // Plain Spell Power stat bonuses are additive; only Rabadon's passive
-    // "additional Ability Power from all sources" is multiplicative.
+    // Plain SP stat bonuses are additive; only Rabadon's passive
+    // "additional SP from all sources" is multiplicative.
     for (it, def) in defs {
         for b in &def.bonuses {
             if b.stat == microautochess::types::StatType::SPELL_POWER && b.is_multiplicative {
                 assert_eq!(*it, ItemT::new("DOOMSPIRE_CROWN"));
-                assert_eq!(b.value, 0.15);
+                assert_eq!(b.value, 15.0);
             }
         }
     }
     let deathblade = &defs[&ItemT::new("KINGSBANE")].bonuses;
     assert_eq!(deathblade.len(), 2);
-    assert_eq!(deathblade[0].stat, microautochess::types::StatType::ATTACK);
-    assert_eq!(deathblade[0].value, 0.6);
+    assert_eq!(deathblade[0].stat, microautochess::types::StatType::AD);
+    assert_eq!(deathblade[0].value, 60.0);
     assert!(!deathblade[0].is_multiplicative);
-    assert_eq!(deathblade[1].stat, microautochess::types::StatType::ATTACK);
-    assert_eq!(deathblade[1].value, 0.15);
+    assert_eq!(deathblade[1].stat, microautochess::types::StatType::AD);
+    assert_eq!(deathblade[1].value, 15.0);
     assert!(deathblade[1].is_multiplicative);
-    // Attack stat bonuses are additive percentages of base Attack (like AP).
+    // AD stat bonuses are additive points applied to the 100-scale AD stat,
+    // which then modifies basicAD.
     let ab = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
-    let base_attack = ab.borrow().get_attack();
+    let base_attack = ab.borrow().get_attack_damage();
     ab.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("WARRIORS_BLADE")))));
     ab.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("WARRIORS_BLADE")))));
-    assert!((ab.borrow().get_attack() - base_attack * 1.2).abs() < 1e-9, "two swords additive: {}", ab.borrow().get_attack());
+    assert!((ab.borrow().get_attack_damage() - base_attack * 1.2).abs() < 1e-9, "two swords additive: {}", ab.borrow().get_attack_damage());
     let db = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
     db.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("WARRIORS_BLADE")))));
     db.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("KINGSBANE")))));
-    assert!((db.borrow().get_attack() - base_attack * 1.7 * 1.15).abs() < 1e-9, "sword + deathblade: {}", db.borrow().get_attack());
+    assert!((db.borrow().get_attack_damage() - base_attack * 1.7 * 1.15).abs() < 1e-9, "sword + deathblade: {}", db.borrow().get_attack_damage());
     // Farshot (2) trait adds +20% additive Attack.
     let farshot = microautochess::unit::Unit::new(UnitType::new("ARCHER"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
     let forest = microautochess::unit::Unit::new(UnitType::new("FOREST_ARCHER"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
-    let farshot_base = farshot.borrow().get_attack();
+    let farshot_base = farshot.borrow().get_attack_damage();
     microautochess::traits::apply_trait_bonuses(&[farshot.clone(), forest.clone()], Team::TEAM_1, Some(&gp));
-    let farshot_got = farshot.borrow().get_attack();
+    let farshot_got = farshot.borrow().get_attack_damage();
     assert!((farshot_got - farshot_base * 1.2).abs() < 1e-9, "farshot trait: {farshot_got} want {}", farshot_base * 1.2);
     let u = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
     u.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("ARCHMAGE_ROD")))));
     u.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("ARCHMAGE_ROD")))));
-    assert!((u.borrow().get_spell_power() - 1.2).abs() < 1e-9, "AP additive: {}", u.borrow().get_spell_power());
+    assert!((u.borrow().get_spell_power() - 120.0).abs() < 1e-9, "SP additive: {}", u.borrow().get_spell_power());
     let u2 = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
     u2.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("ARCHMAGE_ROD")))));
     u2.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("DOOMSPIRE_CROWN")))));
-    assert!((u2.borrow().get_spell_power() - (1.0 + 0.1 + 0.6) * 1.15).abs() < 1e-9, "Rabadon multiplicative: {}", u2.borrow().get_spell_power());
+    assert!((u2.borrow().get_spell_power() - (100.0 + 10.0 + 60.0) * 1.15).abs() < 1e-9, "Rabadon multiplicative: {}", u2.borrow().get_spell_power());
 
-    // Hand of the Justiciar: base 15% AD/AP + 12% Omnivamp, doubled by health threshold.
+    // Hand of the Justiciar: base 15 AD / 15 SP + 12% Omnivamp, doubled by health threshold.
     let hoj = &defs[&ItemT::new("HAND_OF_THE_JUSTICIAR")];
     let u3 = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
-    let base_attack = u3.borrow().get_attack();
-    let base_sp = 1.0_f64;
+    let base_attack = u3.borrow().get_attack_damage();
+    let base_sp = 100.0_f64;
     u3.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("HAND_OF_THE_JUSTICIAR")))));
     let mh = u3.borrow().get_max_health();
     u3.borrow_mut().current_health = mh;
-    assert!((u3.borrow().get_attack() - base_attack * 1.30).abs() < 1e-9, "HoJ above 50% AD: {}", u3.borrow().get_attack());
+    assert!((u3.borrow().get_attack_damage() - base_attack * 1.30).abs() < 1e-9, "HoJ above 50% AD: {}", u3.borrow().get_attack_damage());
     assert!((u3.borrow().get_spell_power() - base_sp * 1.30).abs() < 1e-9, "HoJ above 50% AP: {}", u3.borrow().get_spell_power());
     u3.borrow_mut().current_health = mh * 0.25;
-    assert!((u3.borrow().get_attack() - base_attack * 1.15).abs() < 1e-9, "HoJ below 50% AD: {}", u3.borrow().get_attack());
+    assert!((u3.borrow().get_attack_damage() - base_attack * 1.15).abs() < 1e-9, "HoJ below 50% AD: {}", u3.borrow().get_attack_damage());
     assert!((u3.borrow().get_spell_power() - base_sp * 1.15).abs() < 1e-9, "HoJ below 50% AP: {}", u3.borrow().get_spell_power());
     // Fighter role adds 10% built-in omnivamp on top of Hand of the Justiciar.
     assert!((u3.borrow().get_life_steal() - 0.34).abs() < 1e-9, "HoJ below 50% omnivamp: {}", u3.borrow().get_life_steal());

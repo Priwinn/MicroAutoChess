@@ -47,7 +47,11 @@ pub fn duration_seconds_to_frames_at_fps(seconds: f64, engine_fps: f64) -> i32 {
 #[serde(default, rename_all = "camelCase")]
 pub struct UnitBaseStatsConfig {
     pub health: f64,
-    pub attack: f64,
+    /// Unit base attack damage (star-scaled); AD then modifies this.
+    #[serde(rename = "basicAD")]
+    pub basic_ad: f64,
+    /// AD stat on the 100 scale (100 = 100%), increased by items/buffs.
+    pub ad: f64,
     pub spell_power: f64,
     pub defense: f64,
     pub resistance: f64,
@@ -69,8 +73,9 @@ impl Default for UnitBaseStatsConfig {
     fn default() -> Self {
         Self {
             health: 0.0,
-            attack: 0.0,
-            spell_power: 1.0,
+            basic_ad: 0.0,
+            ad: 100.0,
+            spell_power: 100.0,
             defense: 0.0,
             resistance: 0.0,
             range: 0.0,
@@ -229,12 +234,14 @@ pub struct SpellEffectConfig {
     /// or damagePerTick/damagePerTickPerLevel depending on effect kind).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub values_by_star: Vec<f64>,
-    /// Caster-stat scaling coefficients added to this effect's base value.
-    /// AD/armor/MR/maxHP ratios are fractions of the caster's current stat;
-    /// `spellPowerRatio` is a fraction of 100 × caster spellPower, so 2.75
-    /// represents 275% AP at base 1.0 spell power. Scalar or per-star table.
-    pub attack_damage_ratio: ScalingValue,
-    pub spell_power_ratio: ScalingValue,
+    /// Base-value contributions scaled by caster AD / 100. Each value is on
+    /// the same percentage-point scale as AD (e.g. 150 = 150% AD). Scalar or
+    /// per-star table.
+    pub attack_damage_base: ScalingValue,
+    /// Base-value contributions scaled by caster SP / 100 (e.g. 275 = 275% SP).
+    /// Scalar or per-star table.
+    pub spell_power_base: ScalingValue,
+    /// Ratios of caster max HP / Armor / MR.
     pub max_health_ratio: ScalingValue,
     pub defense_ratio: ScalingValue,
     pub resistance_ratio: ScalingValue,
@@ -288,8 +295,8 @@ impl Default for SpellEffectConfig {
             base_damage: 0.0,
             damage_per_level: 0.0,
             values_by_star: Vec::new(),
-            attack_damage_ratio: ScalingValue::default(),
-            spell_power_ratio: ScalingValue::default(),
+            attack_damage_base: ScalingValue::default(),
+            spell_power_base: ScalingValue::default(),
             max_health_ratio: ScalingValue::default(),
             defense_ratio: ScalingValue::default(),
             resistance_ratio: ScalingValue::default(),
@@ -1012,6 +1019,20 @@ impl GameParams {
                     cfg.base_move_speed
                 ));
             }
+            for (field, value) in [
+                ("health", cfg.health),
+                ("basicAD", cfg.basic_ad),
+                ("ad", cfg.ad),
+                ("spellPower", cfg.spell_power),
+                ("defense", cfg.defense),
+                ("resistance", cfg.resistance),
+            ] {
+                if !value.is_finite() || value < 0.0 {
+                    return Err(format!(
+                        "units[{ut:?}].baseStats.{field}: must be a finite number >= 0, got {value}"
+                    ));
+                }
+            }
             for t in &entry.traits {
                 if !self.trait_definitions.contains_key(t) {
                     return Err(format!("units[{ut:?}].traits: trait {t:?} has no entry in traitDefinitions"));
@@ -1056,8 +1077,8 @@ impl GameParams {
                     ));
                 }
                 for (field, ratio) in [
-                    ("attackDamageRatio", &eff.attack_damage_ratio),
-                    ("spellPowerRatio", &eff.spell_power_ratio),
+                    ("attackDamageBase", &eff.attack_damage_base),
+                    ("spellPowerBase", &eff.spell_power_base),
                     ("maxHealthRatio", &eff.max_health_ratio),
                     ("defenseRatio", &eff.defense_ratio),
                     ("resistanceRatio", &eff.resistance_ratio),

@@ -1,10 +1,10 @@
 itemType: ARCHONS_STAFF
 name: Archon's Staff
 symbol: AS
-description: "+30 Spell Power, +1 Mana Regen"
+description: "+30 SP, +1 Mana Regen"
 bonuses:
   - stat: SPELL_POWER
-    value: 0.3
+    value: 30
     isMultiplicative: false
   - stat: MANA_REGEN
     value: 1
@@ -22,5 +22,5 @@ specialEffects:
     effects:
       - kind: GAIN_STAT
         stat: SPELL_POWER
-        value: 0.2
+        value: 20
         isMultiplicative: false

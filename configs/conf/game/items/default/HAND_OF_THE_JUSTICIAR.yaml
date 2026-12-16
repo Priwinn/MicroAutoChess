@@ -1,7 +1,7 @@
 itemType: HAND_OF_THE_JUSTICIAR
 name: Hand of the Justiciar
 symbol: HJ
-description: "+20% Crit Chance, +1 Mana Regen; gain 15% Attack Damage, 15 Spell Power, and 12% Omnivamp (Attack Damage and Spell Power doubled above 50% Health; Omnivamp doubled below 50% Health)"
+description: "+20% Crit Chance, +1 Mana Regen; gain 15 AD, 15 SP, and 12% Omnivamp (AD and SP doubled above 50% Health; Omnivamp doubled below 50% Health)"
 bonuses:
   - stat: CRIT_RATE
     value: 0.2
@@ -12,21 +12,21 @@ bonuses:
   - stat: LIFE_STEAL
     value: 0.12
     isMultiplicative: false
-  - stat: ATTACK
-    value: 0.15
+  - stat: AD
+    value: 15
     isMultiplicative: false
   - stat: SPELL_POWER
-    value: 0.15
+    value: 15
     isMultiplicative: false
 conditionalBonuses:
-  - stat: ATTACK
-    value: 0.15
+  - stat: AD
+    value: 15
     isMultiplicative: false
     above:
       stat: HEALTH
       pct: 0.5
   - stat: SPELL_POWER
-    value: 0.15
+    value: 15
     isMultiplicative: false
     above:
       stat: HEALTH

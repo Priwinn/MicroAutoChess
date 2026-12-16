@@ -1,7 +1,7 @@
 itemType: SOVEREIGN_GUARD
 name: Sovereign Guard
 symbol: SG
-description: "+20 Defense, +150 Health, +10 Spell Power"
+description: "+20 Defense, +150 Health, +10 SP"
 bonuses:
   - stat: DEFENSE
     value: 20
@@ -10,7 +10,7 @@ bonuses:
     value: 150
     isMultiplicative: false
   - stat: SPELL_POWER
-    value: 0.1
+    value: 10
     isMultiplicative: false
 isCombined: true
 recipe:

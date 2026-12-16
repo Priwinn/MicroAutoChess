@@ -1,10 +1,10 @@
 itemType: ARCHMAGE_ROD
 name: Archmage Rod
 symbol: AM
-description: "+10 Spell Power"
+description: "+10 SP"
 bonuses:
   - stat: SPELL_POWER
-    value: 0.1
+    value: 10
     isMultiplicative: false
 isCombined: false
 order: 5

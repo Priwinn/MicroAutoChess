@@ -3,8 +3,9 @@ symbol: RA
 roles: []
 baseStats:
   health: 450
-  attack: 20
-  spellPower: 1
+  basicAD: 20
+  ad: 100
+  spellPower: 100
   defense: 5
   resistance: 5
   range: 1

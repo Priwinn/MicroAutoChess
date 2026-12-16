@@ -17,7 +17,11 @@ use crate::{LogRef, Pos, UnitRef};
 #[derive(Debug)]
 pub struct UnitStats {
     pub health: f64,
-    pub attack: f64,
+    /// Unit base attack damage before the AD stat multiplier.
+    pub basic_ad: f64,
+    /// AD stat on the 100 scale (100 = 100%), derived attack damage multiplier.
+    pub ad: f64,
+    /// SP stat on the 100 scale (100 = 100%).
     pub spell_power: f64,
     pub defense: f64,
     pub resistance: f64,
@@ -38,7 +42,8 @@ impl UnitStats {
     pub fn clone_stats(&self) -> UnitStats {
         UnitStats {
             health: self.health,
-            attack: self.attack,
+            basic_ad: self.basic_ad,
+            ad: self.ad,
             spell_power: self.spell_power,
             defense: self.defense,
             resistance: self.resistance,
@@ -131,7 +136,8 @@ impl Unit {
         if let Some(cfg) = gp.units.get(&ut).map(|u| &u.base_stats) {
             return UnitStats {
                 health: cfg.health,
-                attack: cfg.attack,
+                basic_ad: cfg.basic_ad,
+                ad: cfg.ad,
                 spell_power: cfg.spell_power,
                 defense: cfg.defense,
                 resistance: cfg.resistance,
@@ -148,8 +154,9 @@ impl Unit {
         }
         UnitStats {
             health: 100.0,
-            attack: 10.0,
-            spell_power: 1.0,
+            basic_ad: 10.0,
+            ad: 100.0,
+            spell_power: 100.0,
             defense: 5.0,
             resistance: 5.0,
             range: 1.0,
@@ -212,6 +219,13 @@ impl Unit {
             .sum()
     }
 
+    /// AD and SP are stored on a 100-point scale (100 = 100%). Their
+    /// multiplicative bonus fields are also authored in points and divided
+    /// by 100 when folded into the multiplier pool.
+    fn is_point_stat(stat: StatType) -> bool {
+        matches!(stat, StatType::AD | StatType::SPELL_POWER)
+    }
+
     fn stat_buff_multiplicative(&self, stat: StatType) -> f64 {
         1.0 + self
             .active_status_effects
@@ -226,6 +240,7 @@ impl Unit {
             })
             .map(|e| e.buff_value)
             .sum::<f64>()
+            * if Self::is_point_stat(stat) { 0.01 } else { 1.0 }
     }
 
     /// Strongest active percentage reduction (Sunder for Defense, Shred for
@@ -339,7 +354,7 @@ impl Unit {
                 }
             }
         }
-        1.0 + sum
+        1.0 + sum * if Self::is_point_stat(stat) { 0.01 } else { 1.0 }
     }
 
     pub fn get_max_health(&self) -> f64 {
@@ -349,14 +364,25 @@ impl Unit {
             + self.item_stat_additive(StatType::HEALTH)
     }
 
-    pub fn get_attack(&self) -> f64 {
+    /// Star-scaled basic AD before the AD stat multiplier.
+    pub fn get_basic_ad(&self) -> f64 {
         let mult = self.params.star_multiplier(&self.params.star_attack_multipliers, self.level);
-        let base = self.base_stats.attack * mult;
-        // Attack bonuses are additive percentages of base Attack (like
-        // Spell Power), except explicit "additional ... from all sources"
-        // multipliers such as Deathblade's passive.
-        base * (1.0 + self.stat_buff_additive(StatType::ATTACK) + self.item_stat_additive(StatType::ATTACK))
-            * (self.stat_buff_multiplicative(StatType::ATTACK) * self.item_stat_multiplicative(StatType::ATTACK))
+        self.base_stats.basic_ad * mult
+    }
+
+    /// AD stat on the 100 scale (100 = 100%): starts at 100, increased by
+    /// additive point bonuses and multiplicative point pools.
+    pub fn get_ad(&self) -> f64 {
+        (self.base_stats.ad
+            + self.stat_buff_additive(StatType::AD)
+            + self.item_stat_additive(StatType::AD))
+            * (self.stat_buff_multiplicative(StatType::AD)
+                * self.item_stat_multiplicative(StatType::AD))
+    }
+
+    /// Effective basic-attack damage after applying AD to basicAD.
+    pub fn get_attack_damage(&self) -> f64 {
+        self.get_basic_ad() * self.get_ad() / 100.0
     }
 
     pub fn get_defense(&self) -> f64 {
@@ -429,8 +455,11 @@ impl Unit {
     }
 
     pub fn get_spell_power(&self) -> f64 {
-        (self.base_stats.spell_power + self.stat_buff_additive(StatType::SPELL_POWER) + self.item_stat_additive(StatType::SPELL_POWER))
-            * (self.stat_buff_multiplicative(StatType::SPELL_POWER) * self.item_stat_multiplicative(StatType::SPELL_POWER))
+        (self.base_stats.spell_power
+            + self.stat_buff_additive(StatType::SPELL_POWER)
+            + self.item_stat_additive(StatType::SPELL_POWER))
+            * (self.stat_buff_multiplicative(StatType::SPELL_POWER)
+                * self.item_stat_multiplicative(StatType::SPELL_POWER))
     }
 
     pub fn get_mana_regen(&self) -> f64 {
@@ -943,7 +972,7 @@ impl Unit {
     }
 
     pub fn get_basic_final_damage(&self, crit_roll: f64) -> (f64, bool) {
-        let base = self.get_attack();
+        let base = self.get_attack_damage();
         if crit_roll < self.get_crit_rate() {
             ((base * self.get_crit_dmg()) as i32 as f64, true)
         } else {

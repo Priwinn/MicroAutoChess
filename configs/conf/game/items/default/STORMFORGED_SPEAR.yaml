@@ -1,13 +1,13 @@
 itemType: STORMFORGED_SPEAR
 name: Stormforged Spear
 symbol: SS
-description: "+18% Attack, +18 Spell Power, +1 Mana Regen"
+description: "+18 AD, +18 SP, +1 Mana Regen"
 bonuses:
-  - stat: ATTACK
-    value: 0.18
+  - stat: AD
+    value: 18
     isMultiplicative: false
   - stat: SPELL_POWER
-    value: 0.18
+    value: 18
     isMultiplicative: false
   - stat: MANA_REGEN
     value: 1

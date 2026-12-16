@@ -362,8 +362,8 @@ fn unit_special_effects_apply_passive_listener() {
         effects: vec![EffectSpec {
             kind: EffectKind::GAIN_STAT,
             target: EffectTarget::HOLDER,
-            stat: Some(StatType::ATTACK),
-            value: 0.5,
+            stat: Some(StatType::AD),
+            value: 50.0,
             max_stacks: 1,
             ..Default::default()
         }],
@@ -376,7 +376,8 @@ fn unit_special_effects_apply_passive_listener() {
     let p1 = Player::new(1, Team::TEAM_1, gp.clone());
     let p2 = Player::new(2, Team::TEAM_2, gp.clone());
     let u = microautochess::unit::Unit::new(test_ut, UnitRarity::COMMON, Team::TEAM_1, gp.clone());
-    let base_attack = u.borrow().get_attack();
+    let base_attack = u.borrow().get_attack_damage();
+    let basic_ad = u.borrow().get_basic_ad();
     let enemy = microautochess::unit::Unit::new(
         UnitType::new("TANK"),
         UnitRarity::COMMON,
@@ -391,9 +392,11 @@ fn unit_special_effects_apply_passive_listener() {
     board.borrow_mut().players.insert(Team::TEAM_2, p2.clone());
     let _engine = CombatEngine::new(board, p1, p2, Some(3), None, Some(gp));
     assert!(
-        (u.borrow().get_attack() - base_attack * 1.5).abs() < 1e-9,
+        (u.borrow().get_attack_damage() - base_attack * 1.5).abs() < 1e-9,
         "unit passive stat gain should apply at combat start"
     );
+    assert!((u.borrow().get_basic_ad() - basic_ad).abs() < 1e-9);
+    assert!((u.borrow().get_ad() - 150.0).abs() < 1e-9);
     assert!(u
         .borrow()
         .active_status_effects

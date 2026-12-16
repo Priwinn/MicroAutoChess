@@ -1,0 +1,33 @@
+traitType: SPELL_FOCUS
+name: Spell Focus
+breakpoints:
+  - requiredCount: 2
+    bonuses:
+      - stat: SPELL_POWER
+        value: 0.12
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: SPELL_POWER
+        value: 0.13
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+  - requiredCount: 4
+    bonuses:
+      - stat: SPELL_POWER
+        value: 0.18
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: SPELL_POWER
+        value: 0.32
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+  - requiredCount: 6
+    bonuses:
+      - stat: SPELL_POWER
+        value: 0.30
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: SPELL_POWER
+        value: 0.45
+        isMultiplicative: false
+        scope: TRAIT_OWNERS

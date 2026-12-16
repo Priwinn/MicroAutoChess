@@ -1,0 +1,26 @@
+name: self_shield_max_health_sp_aoe_magic_damage_stun
+description: Gain a shield scaled with max Health and Ability Power for 4 seconds, then slam the ground to damage and stun adjacent enemies.
+spellDelaySecs: 0.2
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: SHIELD
+    target: CASTER
+    spellPowerRatio: [2.75, 3.25, 3.75]
+    maxHealthRatio: 0.10
+    durationSecs: 4.0
+  - kind: DAMAGE
+    target: ENEMIES_ADJACENT_TO_CASTER
+    damageType: MAGICAL
+    spellPowerRatio: [1.20, 1.80, 3.00]
+  - kind: STUN
+    target: ENEMIES_ADJACENT_TO_CASTER
+    durationSecs: 1.5
+visual:
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.5
+  burstAlpha: 0.45
+  color: [120, 190, 255]

@@ -103,6 +103,10 @@ pub struct UnitRegistryEntry {
     pub shop_order: Option<i32>,
     pub base_stats: UnitBaseStatsConfig,
     pub traits: Vec<TraitType>,
+    /// Inherent unit passive cause/effect triggers (installed as permanent
+    /// combat-start listeners, e.g. on-attack/periodic unit passives).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub special_effects: Vec<ItemSpecialEffect>,
     pub rarity: Option<UnitRarity>,
 }
 
@@ -151,6 +155,8 @@ pub enum SpellEffectTarget {
     ENEMIES_ADJACENT_TO_CASTER,
     ENEMIES_ADJACENT_TO_TARGET,
     ENEMIES_IN_RANGE_OF_CASTER,
+    ENEMIES_IN_RANGE_OF_TARGET,
+    LOWEST_HEALTH_ALLY_IN_RANGE,
 }
 
 /// Configurable spell effect primitives (no spell names in code).
@@ -170,6 +176,44 @@ pub enum SpellEffectKind {
     GRANT_CAUSE_EFFECTS,
 }
 
+/// A spell/effect scaling coefficient that can be a single value or a per-star
+/// table indexed by the caster's star level (1-based; last entry clamps).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ScalingValue {
+    Scalar(f64),
+    PerStar(Vec<f64>),
+}
+
+impl Default for ScalingValue {
+    fn default() -> Self {
+        Self::Scalar(0.0)
+    }
+}
+
+impl ScalingValue {
+    pub fn at_level(&self, level: i32) -> f64 {
+        match self {
+            Self::Scalar(v) => *v,
+            Self::PerStar(values) => {
+                if values.is_empty() {
+                    0.0
+                } else {
+                    let idx = (level.max(1) - 1) as usize;
+                    values[idx.min(values.len() - 1)]
+                }
+            }
+        }
+    }
+
+    pub fn values(&self) -> Vec<f64> {
+        match self {
+            Self::Scalar(v) => vec![*v],
+            Self::PerStar(vs) => vs.clone(),
+        }
+    }
+}
+
 /// One configurable effect in a spell definition.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -180,17 +224,38 @@ pub struct SpellEffectConfig {
     // DAMAGE
     pub base_damage: f64,
     pub damage_per_level: f64,
+    /// Optional explicit per-star base values (level 1, 2, 3, ...). When
+    /// non-empty this overrides baseDamage/damagePerLevel (or amount/amountPerLevel,
+    /// or damagePerTick/damagePerTickPerLevel depending on effect kind).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub values_by_star: Vec<f64>,
+    /// Caster-stat scaling coefficients added to this effect's base value.
+    /// AD/armor/MR/maxHP ratios are fractions of the caster's current stat;
+    /// `spellPowerRatio` is a fraction of 100 × caster spellPower, so 2.75
+    /// represents 275% AP at base 1.0 spell power. Scalar or per-star table.
+    pub attack_damage_ratio: ScalingValue,
+    pub spell_power_ratio: ScalingValue,
+    pub max_health_ratio: ScalingValue,
+    pub defense_ratio: ScalingValue,
+    pub resistance_ratio: ScalingValue,
     /// Adjacent enemies of the primary target take damage × this ratio.
     pub splash_ratio: f64,
     /// Chain bounces to nearby enemies after the primary hit (0 = no chain).
     pub chain_bounces: i32,
     pub chain_bounces_per_level: i32,
     pub chain_damage_reduction: f64,
+    /// Optional floor for chained bounce damage as a fraction of the initial
+    /// hit (0 = no floor; e.g. 0.2 = minimum 20%).
+    pub min_damage_ratio: f64,
     /// Whether this effect can critically strike.
     pub can_crit: bool,
     // SHIELD / HEAL / STAT_BUFF
     pub amount: f64,
     pub amount_per_level: f64,
+    /// HEAL/SHIELD bonus scaling based on missing Health: amount ×
+    /// (1 + missing_health_scale × missing_health_fraction). 0 = none,
+    /// 1.0 = up to +100% at zero Health.
+    pub missing_health_scale: f64,
     // SHIELD / STUN / STAT_BUFF / DOT / GRANT_CAUSE_EFFECTS (seconds; 0 = permanent)
     pub duration_secs: f64,
     pub duration_per_level_secs: f64,
@@ -202,8 +267,10 @@ pub struct SpellEffectConfig {
     pub stat: Option<StatType>,
     pub stacking: bool,
     pub is_multiplicative: bool,
-    // ENEMIES_IN_RANGE_OF_CASTER
+    // ENEMIES_IN_RANGE_OF_CASTER / ENEMIES_IN_RANGE_OF_TARGET / LOWEST_HEALTH_ALLY_IN_RANGE
     pub radius: i32,
+    /// For LOWEST_HEALTH_ALLY_IN_RANGE: only consider allies below max Health.
+    pub damaged_only: bool,
     /// GRANT_CAUSE_EFFECTS: cause/effect listener definitions granted to
     /// each resolved target (shared schema with item special effects).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -220,13 +287,21 @@ impl Default for SpellEffectConfig {
             damage_type: None,
             base_damage: 0.0,
             damage_per_level: 0.0,
+            values_by_star: Vec::new(),
+            attack_damage_ratio: ScalingValue::default(),
+            spell_power_ratio: ScalingValue::default(),
+            max_health_ratio: ScalingValue::default(),
+            defense_ratio: ScalingValue::default(),
+            resistance_ratio: ScalingValue::default(),
             splash_ratio: 0.0,
             chain_bounces: 0,
             chain_bounces_per_level: 0,
             chain_damage_reduction: 0.0,
+            min_damage_ratio: 0.0,
             can_crit: true,
             amount: 0.0,
             amount_per_level: 0.0,
+            missing_health_scale: 0.0,
             duration_secs: 0.0,
             duration_per_level_secs: 0.0,
             damage_per_tick: 0.0,
@@ -236,6 +311,7 @@ impl Default for SpellEffectConfig {
             stacking: false,
             is_multiplicative: false,
             radius: 1,
+            damaged_only: false,
             special_effects: Vec::new(),
             tags: Vec::new(),
         }
@@ -941,6 +1017,12 @@ impl GameParams {
                     return Err(format!("units[{ut:?}].traits: trait {t:?} has no entry in traitDefinitions"));
                 }
             }
+            for (fx_idx, fx) in entry.special_effects.iter().enumerate() {
+                crate::items::validate_special_effect(
+                    fx,
+                    &format!("units[{ut:?}].specialEffects[{fx_idx}]"),
+                )?;
+            }
         }
         if self.spell_params.is_empty() {
             return Err("spellParams: must define at least one spell".into());
@@ -966,6 +1048,36 @@ impl GameParams {
                 if !eff.duration_per_level_secs.is_finite() {
                     return Err(format!(
                         "spellParams[{name}].effects[{i}]: durationPerLevelSecs must be finite"
+                    ));
+                }
+                if eff.values_by_star.iter().any(|v| !v.is_finite()) {
+                    return Err(format!(
+                        "spellParams[{name}].effects[{i}]: valuesByStar must contain finite numbers"
+                    ));
+                }
+                for (field, ratio) in [
+                    ("attackDamageRatio", &eff.attack_damage_ratio),
+                    ("spellPowerRatio", &eff.spell_power_ratio),
+                    ("maxHealthRatio", &eff.max_health_ratio),
+                    ("defenseRatio", &eff.defense_ratio),
+                    ("resistanceRatio", &eff.resistance_ratio),
+                ] {
+                    if ratio.values().iter().any(|v| !v.is_finite() || *v < 0.0) {
+                        return Err(format!(
+                            "spellParams[{name}].effects[{i}].{field}: values must be finite and >= 0"
+                        ));
+                    }
+                }
+                if !eff.min_damage_ratio.is_finite()
+                    || !(0.0..=1.0).contains(&eff.min_damage_ratio)
+                {
+                    return Err(format!(
+                        "spellParams[{name}].effects[{i}].minDamageRatio: must be within 0..=1"
+                    ));
+                }
+                if !eff.missing_health_scale.is_finite() || eff.missing_health_scale < 0.0 {
+                    return Err(format!(
+                        "spellParams[{name}].effects[{i}].missingHealthScale: must be finite and >= 0"
                     ));
                 }
                 if eff.kind == SpellEffectKind::STAT_BUFF && eff.stat.is_none() {

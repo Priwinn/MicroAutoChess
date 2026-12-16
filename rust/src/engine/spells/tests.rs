@@ -51,6 +51,355 @@ fn base_spell_is_a_config_defined_noop() {
 }
 
 #[test]
+fn spell_caster_ratios_per_star_values_and_target_radius_scale_damage() {
+    use crate::board::{Board, BoardKind};
+    use crate::params::{
+        ScalingValue, SpellDefinition, SpellEffectConfig, SpellEffectKind, SpellEffectTarget,
+        SpellTargetConfig, SpellTargetKind,
+    };
+    use crate::types::{DamageType, UnitRarity, UnitType};
+
+    let params = crate::params::default_params();
+    let board: BoardRef = Rc::new(RefCell::new(Board::new(BoardKind::Hex, params.board_size)));
+    let p1 = crate::player::Player::new(1, Team::TEAM_1, params.clone());
+    let p2 = crate::player::Player::new(2, Team::TEAM_2, params.clone());
+    p1.borrow_mut().max_units_on_board = 99;
+    p2.borrow_mut().max_units_on_board = 99;
+    board.borrow_mut().players.insert(Team::TEAM_1, p1.clone());
+    board.borrow_mut().players.insert(Team::TEAM_2, p2.clone());
+
+    let caster_pos = (3, 6);
+    let target_pos = (3, 4);
+    let near_pos = board
+        .borrow()
+        .adjacent_positions(target_pos)
+        .into_iter()
+        .find(|p| *p != caster_pos)
+        .expect("adjacent position");
+    let caster = crate::unit::Unit::new(
+        UnitType::new("MAGE"),
+        UnitRarity::COMMON,
+        Team::TEAM_1,
+        params.clone(),
+    );
+    let target = crate::unit::Unit::new(
+        UnitType::new("TANK"),
+        UnitRarity::COMMON,
+        Team::TEAM_2,
+        params.clone(),
+    );
+    let near = crate::unit::Unit::new(
+        UnitType::new("WARRIOR"),
+        UnitRarity::COMMON,
+        Team::TEAM_2,
+        params.clone(),
+    );
+    let far = crate::unit::Unit::new(
+        UnitType::new("ARCHER"),
+        UnitRarity::COMMON,
+        Team::TEAM_2,
+        params.clone(),
+    );
+    for (u, pos) in [
+        (&caster, caster_pos),
+        (&target, target_pos),
+        (&near, near_pos),
+        (&far, (0, 0)),
+    ] {
+        assert!(board.borrow_mut().place_board_unit(u, pos), "place at {pos:?}");
+    }
+    caster.borrow_mut().current_target = Some(Rc::downgrade(&target));
+
+    let def = SpellDefinition {
+        name: "Ratio Test".into(),
+        description: "".into(),
+        target: SpellTargetConfig {
+            kind: SpellTargetKind::CURRENT_TARGET,
+            ..Default::default()
+        },
+        effects: vec![SpellEffectConfig {
+            kind: SpellEffectKind::DAMAGE,
+            target: SpellEffectTarget::ENEMIES_IN_RANGE_OF_TARGET,
+            radius: 1,
+            damage_type: Some(DamageType::TRUE),
+            values_by_star: vec![10.0, 30.0],
+            attack_damage_ratio: ScalingValue::PerStar(vec![1.0, 2.0]),
+            spell_power_ratio: ScalingValue::Scalar(0.5),
+            max_health_ratio: ScalingValue::Scalar(0.01),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut spell = Spell::from_definition("Ratio Test", def);
+    spell.update_level(2);
+    assert!(spell.prepare(&caster, &board));
+    let atk = caster.borrow().get_attack();
+    let ap = caster.borrow().get_spell_power();
+    let max_hp = caster.borrow().get_max_health();
+    let expected = 30.0 + 2.0 * atk + 50.0 * ap + 0.01 * max_hp;
+    let (th, nh, fh) = (
+        target.borrow().current_health,
+        near.borrow().current_health,
+        far.borrow().current_health,
+    );
+    spell.execute(&caster, &board, 1, 0.0, 1.5, false, 0.0);
+    assert!((th - target.borrow().current_health - expected).abs() < 1e-6);
+    assert!((nh - near.borrow().current_health - expected).abs() < 1e-6);
+    assert!((fh - far.borrow().current_health).abs() < 1e-9);
+}
+
+#[test]
+fn spell_lowest_health_ally_in_range_and_chain_damage_floor() {
+    use crate::board::{Board, BoardKind};
+    use crate::params::{
+        SpellDefinition, SpellEffectConfig, SpellEffectKind, SpellEffectTarget,
+        SpellTargetConfig, SpellTargetKind,
+    };
+    use crate::types::{DamageType, StatusEffectType, UnitRarity, UnitType};
+
+    let params = crate::params::default_params();
+    let board: BoardRef = Rc::new(RefCell::new(Board::new(BoardKind::Hex, params.board_size)));
+    let p1 = crate::player::Player::new(1, Team::TEAM_1, params.clone());
+    let p2 = crate::player::Player::new(2, Team::TEAM_2, params.clone());
+    p1.borrow_mut().max_units_on_board = 99;
+    p2.borrow_mut().max_units_on_board = 99;
+    board.borrow_mut().players.insert(Team::TEAM_1, p1.clone());
+    board.borrow_mut().players.insert(Team::TEAM_2, p2.clone());
+
+    let caster = crate::unit::Unit::new(
+        UnitType::new("MAGE"),
+        UnitRarity::COMMON,
+        Team::TEAM_1,
+        params.clone(),
+    );
+    let ally = crate::unit::Unit::new(
+        UnitType::new("WARRIOR"),
+        UnitRarity::COMMON,
+        Team::TEAM_1,
+        params.clone(),
+    );
+    let healthy_ally = crate::unit::Unit::new(
+        UnitType::new("ARCHER"),
+        UnitRarity::COMMON,
+        Team::TEAM_1,
+        params.clone(),
+    );
+    caster.borrow_mut().position = Some((3, 6));
+    ally.borrow_mut().position = Some((3, 5));
+    healthy_ally.borrow_mut().position = Some((4, 6));
+    board.borrow_mut().cells.get_mut(&(3, 6)).unwrap().place_unit(&caster);
+    board.borrow_mut().cells.get_mut(&(3, 5)).unwrap().place_unit(&ally);
+    board.borrow_mut().cells.get_mut(&(4, 6)).unwrap().place_unit(&healthy_ally);
+    ally.borrow_mut().current_health = 100.0;
+    let healthy_max = healthy_ally.borrow().get_max_health();
+    healthy_ally.borrow_mut().current_health = healthy_max;
+
+    let shield_def = SpellDefinition {
+        name: "Ally Shield Test".into(),
+        target: SpellTargetConfig {
+            kind: SpellTargetKind::SELF,
+            ..Default::default()
+        },
+        effects: vec![SpellEffectConfig {
+            kind: SpellEffectKind::SHIELD,
+            target: SpellEffectTarget::LOWEST_HEALTH_ALLY_IN_RANGE,
+            radius: 2,
+            damaged_only: true,
+            amount: 100.0,
+            duration_secs: 3.0,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut shield_spell = Spell::from_definition("Ally Shield Test", shield_def);
+    assert!(shield_spell.prepare(&caster, &board));
+    shield_spell.execute(&caster, &board, 1, 0.0, 1.5, false, 0.0);
+    assert!(ally.borrow().active_status_effects.iter().any(|e| {
+        e.effect_type == StatusEffectType::SHIELD && e.name == "Ally Shield Test" && e.shield_amount > 99.9
+    }));
+    assert!(!healthy_ally.borrow().active_status_effects.iter().any(|e| e.name == "Ally Shield Test"));
+    assert!(!caster.borrow().active_status_effects.iter().any(|e| e.name == "Ally Shield Test"));
+
+    // damagedOnly excludes full-Health allies.
+    let ally_max = ally.borrow().get_max_health();
+    ally.borrow_mut().current_health = ally_max;
+    let mut full_shield_spell = Spell::from_definition(
+        "Full Health Ally Shield Test",
+        SpellDefinition {
+            name: "Full Health Ally Shield Test".into(),
+            target: SpellTargetConfig {
+                kind: SpellTargetKind::SELF,
+                ..Default::default()
+            },
+            effects: vec![SpellEffectConfig {
+                kind: SpellEffectKind::SHIELD,
+                target: SpellEffectTarget::LOWEST_HEALTH_ALLY_IN_RANGE,
+                radius: 2,
+                damaged_only: true,
+                amount: 100.0,
+                duration_secs: 3.0,
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+    );
+    assert!(full_shield_spell.prepare(&caster, &board));
+    full_shield_spell.execute(&caster, &board, 1, 0.0, 1.5, false, 0.0);
+    assert!(ally
+        .borrow()
+        .active_status_effects
+        .iter()
+        .all(|e| e.name != "Full Health Ally Shield Test"));
+    assert!(healthy_ally
+        .borrow()
+        .active_status_effects
+        .iter()
+        .all(|e| e.name != "Full Health Ally Shield Test"));
+
+    // Chain floor: 100 initial, 90% reduction, 20% floor -> [100, 20, 20].
+    let enemies: Vec<UnitRef> = [(1, 3), (2, 3), (3, 3)]
+        .into_iter()
+        .map(|pos| {
+            let u = crate::unit::Unit::new(
+                UnitType::new("TANK"),
+                UnitRarity::COMMON,
+                Team::TEAM_2,
+                params.clone(),
+            );
+            u.borrow_mut().position = Some(pos);
+            board.borrow_mut().cells.get_mut(&pos).unwrap().place_unit(&u);
+            p2.borrow_mut().units_on_board.insert(pos, Some(u.clone()));
+            u
+        })
+        .collect();
+    caster.borrow_mut().current_target = Some(Rc::downgrade(&enemies[0]));
+    let chain_def = SpellDefinition {
+        name: "Chain Floor Test".into(),
+        target: SpellTargetConfig {
+            kind: SpellTargetKind::CURRENT_TARGET,
+            ..Default::default()
+        },
+        effects: vec![SpellEffectConfig {
+            kind: SpellEffectKind::DAMAGE,
+            target: SpellEffectTarget::TARGET,
+            damage_type: Some(DamageType::TRUE),
+            base_damage: 100.0,
+            chain_bounces: 2,
+            chain_damage_reduction: 0.9,
+            min_damage_ratio: 0.2,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut chain_spell = Spell::from_definition("Chain Floor Test", chain_def);
+    assert!(chain_spell.prepare(&caster, &board));
+    let before: Vec<f64> = enemies.iter().map(|u| u.borrow().current_health).collect();
+    chain_spell.execute(&caster, &board, 2, 0.0, 1.5, false, 0.0);
+    let mut deltas: Vec<f64> = enemies
+        .iter()
+        .zip(before)
+        .map(|(u, hp)| hp - u.borrow().current_health)
+        .collect();
+    deltas.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert!((deltas[0] - 20.0).abs() < 1e-6, "{deltas:?}");
+    assert!((deltas[1] - 20.0).abs() < 1e-6, "{deltas:?}");
+    assert!((deltas[2] - 100.0).abs() < 1e-6, "{deltas:?}");
+
+    // Missing-Health scaling: 100 base shield, +100% at zero HP.
+    let mut missing_full = Spell::from_definition(
+        "Missing Health Full",
+        SpellDefinition {
+            name: "Missing Health Full".into(),
+            target: SpellTargetConfig {
+                kind: SpellTargetKind::SELF,
+                ..Default::default()
+            },
+            effects: vec![SpellEffectConfig {
+                kind: SpellEffectKind::SHIELD,
+                target: SpellEffectTarget::CASTER,
+                amount: 100.0,
+                missing_health_scale: 1.0,
+                duration_secs: 3.0,
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+    );
+    let max_hp = caster.borrow().get_max_health();
+    caster.borrow_mut().current_health = max_hp;
+    assert!(missing_full.prepare(&caster, &board));
+    missing_full.execute(&caster, &board, 3, 0.0, 1.5, false, 0.0);
+    let full_shield = caster
+        .borrow()
+        .active_status_effects
+        .iter()
+        .find(|e| e.name == "Missing Health Full")
+        .map(|e| e.shield_amount)
+        .unwrap_or(0.0);
+    assert!((full_shield - 100.0).abs() < 1e-6, "{full_shield}");
+    caster.borrow_mut().current_health = max_hp * 0.25;
+    let mut missing_low = Spell::from_definition(
+        "Missing Health Low",
+        SpellDefinition {
+            name: "Missing Health Low".into(),
+            target: SpellTargetConfig {
+                kind: SpellTargetKind::SELF,
+                ..Default::default()
+            },
+            effects: vec![SpellEffectConfig {
+                kind: SpellEffectKind::SHIELD,
+                target: SpellEffectTarget::CASTER,
+                amount: 100.0,
+                missing_health_scale: 1.0,
+                duration_secs: 3.0,
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+    );
+    assert!(missing_low.prepare(&caster, &board));
+    missing_low.execute(&caster, &board, 4, 0.0, 1.5, false, 0.0);
+    let low_shield = caster
+        .borrow()
+        .active_status_effects
+        .iter()
+        .find(|e| e.name == "Missing Health Low")
+        .map(|e| e.shield_amount)
+        .unwrap_or(0.0);
+    assert!((low_shield - 175.0).abs() < 1e-6, "{low_shield}");
+
+    // Negative STAT_BUFF values are debuffs, not buffs.
+    let debuff_def = SpellDefinition {
+        name: "Weaken Test".into(),
+        target: SpellTargetConfig {
+            kind: SpellTargetKind::SELF,
+            ..Default::default()
+        },
+        effects: vec![SpellEffectConfig {
+            kind: SpellEffectKind::STAT_BUFF,
+            target: SpellEffectTarget::CASTER,
+            stat: Some(crate::types::StatType::DAMAGE_AMP),
+            amount: -0.1,
+            duration_secs: 2.0,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut debuff = Spell::from_definition("Weaken Test", debuff_def);
+    assert!(debuff.prepare(&caster, &board));
+    debuff.execute(&caster, &board, 5, 0.0, 1.5, false, 0.0);
+    let (has_debuff, has_buff) = caster
+        .borrow()
+        .active_status_effects
+        .iter()
+        .find(|e| e.name == "Weaken Test")
+        .map(|e| (e.has_tag(StatusTag::Debuff), e.has_tag(StatusTag::Buff)))
+        .expect("weaken status");
+    assert!(has_debuff);
+    assert!(!has_buff);
+}
+
+#[test]
 fn config_defined_custom_spell_roundtrips_and_executes() {
     use crate::board::{Board, BoardKind};
     use crate::types::{UnitRarity, UnitType};

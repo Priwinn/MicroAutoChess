@@ -339,6 +339,116 @@ fn base_move_speed_carries_overflow_initiative_between_steps() {
 }
 
 #[test]
+fn unit_special_effects_apply_passive_listener() {
+    use microautochess::items::{
+        CauseKind, CauseSpec, EffectKind, EffectSpec, EffectTarget, ItemSpecialEffect,
+    };
+    use microautochess::params::GameParams;
+    use microautochess::types::StatType;
+
+    let mut gp = GameParams::default();
+    let test_ut = UnitType::new("PASSIVE_TEST");
+    let mut entry = gp.units[&UnitType::new("WARRIOR")].clone();
+    entry.name = "Passive Test".into();
+    entry.symbol = "PT".into();
+    entry.traits.clear();
+    entry.rarity = Some(UnitRarity::COMMON);
+    entry.shop_order = Some(99);
+    entry.special_effects = vec![ItemSpecialEffect {
+        cause: CauseSpec {
+            kind: CauseKind::PASSIVE,
+            ..Default::default()
+        },
+        effects: vec![EffectSpec {
+            kind: EffectKind::GAIN_STAT,
+            target: EffectTarget::HOLDER,
+            stat: Some(StatType::ATTACK),
+            value: 0.5,
+            max_stacks: 1,
+            ..Default::default()
+        }],
+        ..Default::default()
+    }];
+    gp.units.insert(test_ut, entry);
+    gp.validate().unwrap();
+    let gp = Rc::new(gp);
+    let board = Rc::new(std::cell::RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p2 = Player::new(2, Team::TEAM_2, gp.clone());
+    let u = microautochess::unit::Unit::new(test_ut, UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let base_attack = u.borrow().get_attack();
+    let enemy = microautochess::unit::Unit::new(
+        UnitType::new("TANK"),
+        UnitRarity::COMMON,
+        Team::TEAM_2,
+        gp.clone(),
+    );
+    p1.borrow_mut().units_on_board.insert((3, 4), Some(u.clone()));
+    p2.borrow_mut().units_on_board.insert((3, 5), Some(enemy.clone()));
+    board.borrow_mut().place_board_unit(&u, (3, 4));
+    board.borrow_mut().place_board_unit(&enemy, (3, 5));
+    board.borrow_mut().players.insert(Team::TEAM_1, p1.clone());
+    board.borrow_mut().players.insert(Team::TEAM_2, p2.clone());
+    let _engine = CombatEngine::new(board, p1, p2, Some(3), None, Some(gp));
+    assert!(
+        (u.borrow().get_attack() - base_attack * 1.5).abs() < 1e-9,
+        "unit passive stat gain should apply at combat start"
+    );
+    assert!(u
+        .borrow()
+        .active_status_effects
+        .iter()
+        .any(|e| e.name.starts_with("Unit:PASSIVE_TEST:passive:")));
+}
+
+#[test]
+fn zero_max_mana_units_attack_instead_of_cast_loop() {
+    use microautochess::params::GameParams;
+    use microautochess::types::CombatAction;
+
+    let mut gp = GameParams::default();
+    let zero_ut = UnitType::new("ZERO_MANA_TEST");
+    let mut entry = gp.units[&UnitType::new("WARRIOR")].clone();
+    entry.name = "Zero Mana Test".into();
+    entry.symbol = "ZM".into();
+    entry.traits.clear();
+    entry.rarity = Some(UnitRarity::COMMON);
+    entry.shop_order = Some(98);
+    entry.base_stats.max_mana = 0.0;
+    entry.base_stats.spell_name = "noop_mana_consume".into();
+    gp.units.insert(zero_ut, entry);
+    gp.validate().unwrap();
+    let gp = Rc::new(gp);
+    let board = Rc::new(std::cell::RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p2 = Player::new(2, Team::TEAM_2, gp.clone());
+    let u = microautochess::unit::Unit::new(zero_ut, UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let enemy = microautochess::unit::Unit::new(
+        UnitType::new("TANK"),
+        UnitRarity::COMMON,
+        Team::TEAM_2,
+        gp.clone(),
+    );
+    p1.borrow_mut().units_on_board.insert((3, 4), Some(u.clone()));
+    p2.borrow_mut().units_on_board.insert((3, 5), Some(enemy.clone()));
+    board.borrow_mut().place_board_unit(&u, (3, 4));
+    board.borrow_mut().place_board_unit(&enemy, (3, 5));
+    board.borrow_mut().players.insert(Team::TEAM_1, p1.clone());
+    board.borrow_mut().players.insert(Team::TEAM_2, p2.clone());
+    let mut engine = CombatEngine::new(board, p1, p2, Some(3), None, Some(gp));
+    engine.execute_delayed_frame();
+    let pending = engine.get_pending_actions();
+    assert!(
+        pending.iter().any(|a| a.unit.borrow().id == u.borrow().id && a.action_type == CombatAction::ATTACK),
+        "zero-mana unit should attack: {pending:?}"
+    );
+    assert!(
+        !pending.iter().any(|a| a.unit.borrow().id == u.borrow().id && a.action_type == CombatAction::CAST_SPELL),
+        "zero-mana unit must not cast-loop: {pending:?}"
+    );
+}
+
+#[test]
 fn engine_fork_isolation_and_determinism() {
     let gp = params();
     let board = Rc::new(std::cell::RefCell::new(Board::new(BoardKind::Hex, (7, 8))));

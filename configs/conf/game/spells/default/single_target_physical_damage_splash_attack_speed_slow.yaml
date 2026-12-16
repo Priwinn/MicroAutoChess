@@ -1,0 +1,27 @@
+name: single_target_physical_damage_splash_attack_speed_slow
+description: Deal physical damage to the target and half to adjacent enemies, slowing all enemies hit by 20% for 4 seconds.
+spellDelaySecs: 0.2
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: PHYSICAL
+    attackDamageRatio: [2.45, 3.70, 5.90, 10.00]
+    spellPowerRatio: [0.30, 0.45, 0.70, 1.15]
+    splashRatio: 0.50
+  - kind: STAT_BUFF
+    target: ENEMIES_IN_RANGE_OF_TARGET
+    radius: 1
+    stat: ATTACK_SPEED
+    amount: -0.20
+    durationSecs: 4.0
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.0
+  burstAlpha: 0.45
+  color: [120, 140, 255]

@@ -67,6 +67,47 @@ impl Spell {
         base + (level - 1).max(0) * per_level
     }
 
+    /// Pick an explicit per-star value when supplied, otherwise use the legacy
+    /// linear `base + (level - 1) * per_level` formula.
+    fn scaled_value(
+        &self,
+        values_by_star: &[f64],
+        base: f64,
+        per_level: f64,
+    ) -> f64 {
+        if values_by_star.is_empty() {
+            Self::scaled_f(base, per_level, self.level)
+        } else {
+            let idx = (self.level.max(1) - 1) as usize;
+            values_by_star[idx.min(values_by_star.len() - 1)]
+        }
+    }
+
+    /// Caster-stat scaling contribution for an effect (AD/AP/max-HP/Armor/MR
+    /// ratios, each optionally configured as a per-star table).
+    fn caster_ratio_bonus(&self, effect: &SpellEffectConfig, source: &UnitRef) -> f64 {
+        let b = source.borrow();
+        effect.attack_damage_ratio.at_level(self.level) * b.get_attack()
+            + effect.spell_power_ratio.at_level(self.level) * 100.0 * b.get_spell_power()
+            + effect.max_health_ratio.at_level(self.level) * b.get_max_health()
+            + effect.defense_ratio.at_level(self.level) * b.get_defense()
+            + effect.resistance_ratio.at_level(self.level) * b.get_resistance()
+    }
+
+    fn missing_health_multiplier(&self, effect: &SpellEffectConfig, source: &UnitRef) -> f64 {
+        if effect.missing_health_scale <= 0.0 {
+            return 1.0;
+        }
+        let b = source.borrow();
+        let max_hp = b.get_max_health();
+        let missing = if max_hp > 0.0 {
+            (1.0 - b.current_health / max_hp).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        1.0 + effect.missing_health_scale * missing
+    }
+
     fn fmt_seconds(v: f64) -> String {
         if !v.is_finite() {
             return "0".to_string();
@@ -96,7 +137,12 @@ impl Spell {
         match key {
             "damage" => {
                 let e = self.first_effect(SpellEffectKind::DAMAGE)?;
-                let v = Self::scaled_f(e.base_damage, e.damage_per_level, self.level) * self.spell_power;
+                let v = Self::scaled_value(
+                    self,
+                    &e.values_by_star,
+                    e.base_damage,
+                    e.damage_per_level,
+                ) * self.spell_power;
                 Some((v as i32).to_string())
             }
             "splash_damage" => {
@@ -105,8 +151,12 @@ impl Spell {
                     .effects
                     .iter()
                     .find(|e| e.kind == SpellEffectKind::DAMAGE && e.splash_ratio > 0.0)?;
-                let v = Self::scaled_f(e.base_damage, e.damage_per_level, self.level)
-                    * self.spell_power
+                let v = Self::scaled_value(
+                    self,
+                    &e.values_by_star,
+                    e.base_damage,
+                    e.damage_per_level,
+                ) * self.spell_power
                     * e.splash_ratio;
                 Some((v as i32).to_string())
             }
@@ -128,7 +178,12 @@ impl Spell {
             }
             "shield_amount" => {
                 let e = self.first_effect(SpellEffectKind::SHIELD)?;
-                let v = Self::scaled_f(e.amount, e.amount_per_level, self.level) * self.spell_power;
+                let v = Self::scaled_value(
+                    self,
+                    &e.values_by_star,
+                    e.amount,
+                    e.amount_per_level,
+                ) * self.spell_power;
                 Some((v as i32).to_string())
             }
             "shield_duration" => {
@@ -142,12 +197,22 @@ impl Spell {
             }
             "heal_amount" => {
                 let e = self.first_effect(SpellEffectKind::HEAL)?;
-                let v = Self::scaled_f(e.amount, e.amount_per_level, self.level) * self.spell_power;
+                let v = Self::scaled_value(
+                    self,
+                    &e.values_by_star,
+                    e.amount,
+                    e.amount_per_level,
+                ) * self.spell_power;
                 Some((v as i32).to_string())
             }
             "buff_pct" => {
                 let e = self.first_effect(SpellEffectKind::STAT_BUFF)?;
-                let v = Self::scaled_f(e.amount, e.amount_per_level, self.level) * 100.0;
+                let v = Self::scaled_value(
+                    self,
+                    &e.values_by_star,
+                    e.amount,
+                    e.amount_per_level,
+                ) * 100.0;
                 Some(format!("{v:.1}"))
             }
             "stun_duration" => {
@@ -170,8 +235,12 @@ impl Spell {
             }
             "dot_damage" => {
                 let e = self.first_effect(SpellEffectKind::DOT)?;
-                let v = Self::scaled_f(e.damage_per_tick, e.damage_per_tick_per_level, self.level)
-                    * self.spell_power;
+                let v = Self::scaled_value(
+                    self,
+                    &e.values_by_star,
+                    e.damage_per_tick,
+                    e.damage_per_tick_per_level,
+                ) * self.spell_power;
                 Some((v as i32).to_string())
             }
             "tick_interval" => {
@@ -390,6 +459,57 @@ impl Spell {
                     })
                     .collect()
             }
+            SpellEffectTarget::ENEMIES_IN_RANGE_OF_TARGET => {
+                let Some(t) = selected else { return Vec::new() };
+                let Some(tp) = t.borrow().position else { return Vec::new() };
+                let st = source.borrow().team;
+                board
+                    .borrow()
+                    .units_in_l1_range(tp, effect.radius.max(0))
+                    .into_iter()
+                    .filter(|u| {
+                        let b = u.borrow();
+                        b.is_alive() && b.team != st
+                    })
+                    .collect()
+            }
+            SpellEffectTarget::LOWEST_HEALTH_ALLY_IN_RANGE => {
+                let Some(sp) = source.borrow().position else { return Vec::new() };
+                let (st, sid) = {
+                    let b = source.borrow();
+                    (b.team, b.id)
+                };
+                let mut best: Option<(f64, i32, UnitRef)> = None;
+                for u in board.borrow().units_in_l1_range(sp, effect.radius.max(0)) {
+                    let (alive, team, id, hp, max_hp) = {
+                        let b = u.borrow();
+                        (
+                            b.is_alive(),
+                            b.team,
+                            b.id,
+                            b.current_health,
+                            b.get_max_health(),
+                        )
+                    };
+                    let frac = if max_hp > 0.0 { hp / max_hp } else { 1.0 };
+                    if !alive || team != st || id == sid {
+                        continue;
+                    }
+                    if effect.damaged_only && max_hp > 0.0 && hp >= max_hp - 1e-9 {
+                        continue;
+                    }
+                    let better = match &best {
+                        None => true,
+                        Some((bf, bid, _)) => {
+                            frac < *bf - 1e-9 || ((frac - *bf).abs() <= 1e-9 && id < *bid)
+                        }
+                    };
+                    if better {
+                        best = Some((frac, id, u));
+                    }
+                }
+                best.map(|(_, _, u)| vec![u]).unwrap_or_default()
+            }
         }
     }
 
@@ -433,11 +553,11 @@ impl Spell {
             match effect.kind {
                 SpellEffectKind::DAMAGE => {
                     let dmg_type = effect.damage_type.unwrap_or(DamageType::MAGICAL);
-                    let mut base_damage = Self::scaled_f(
-                        effect.base_damage,
-                        effect.damage_per_level,
-                        self.level,
-                    ) * self.spell_power;
+                    let mut base_damage =
+                        (Self::scaled_value(self, &effect.values_by_star, effect.base_damage, effect.damage_per_level)
+                            * self.spell_power
+                            + self.caster_ratio_bonus(effect, source))
+                            .max(0.0);
                     if crit {
                         base_damage *= crit_dmg;
                     }
@@ -448,6 +568,8 @@ impl Spell {
                         }
                         let bounces =
                             Self::scaled_i(effect.chain_bounces, effect.chain_bounces_per_level, self.level);
+                        let initial_damage = base_damage;
+                        let damage_floor = initial_damage * effect.min_damage_ratio.max(0.0);
                         let mut current_damage = base_damage;
                         let mut hit: HashSet<i32> = HashSet::new();
                         let mut chain: Vec<Pos> = Vec::new();
@@ -467,7 +589,9 @@ impl Spell {
                         let tgt_team = tgt.borrow().team;
                         let mut last_hit = tgt;
                         for _ in 0..bounces {
-                            current_damage *= 1.0 - effect.chain_damage_reduction;
+                            current_damage = (current_damage
+                                * (1.0 - effect.chain_damage_reduction))
+                                .max(damage_floor);
                             let Some(last_pos) = last_hit.borrow().position else { break };
                             let enemies = board.borrow().get_units_by_team(tgt_team);
                             let mut next: Option<UnitRef> = None;
@@ -550,8 +674,15 @@ impl Spell {
                     }
                 }
                 SpellEffectKind::SHIELD => {
-                    let amount = Self::scaled_f(effect.amount, effect.amount_per_level, self.level)
-                        * self.spell_power
+                    let amount = (Self::scaled_value(
+                        self,
+                        &effect.values_by_star,
+                        effect.amount,
+                        effect.amount_per_level,
+                    ) * self.spell_power
+                        + self.caster_ratio_bonus(effect, source))
+                    .max(0.0)
+                        * self.missing_health_multiplier(effect, source)
                         * (1.0 + source.borrow().get_heal_amp());
                     let duration_secs = Self::scaled_f(
                         effect.duration_secs,
@@ -576,8 +707,15 @@ impl Spell {
                     }
                 }
                 SpellEffectKind::HEAL => {
-                    let amount = Self::scaled_f(effect.amount, effect.amount_per_level, self.level)
-                        * self.spell_power;
+                    let amount = (Self::scaled_value(
+                        self,
+                        &effect.values_by_star,
+                        effect.amount,
+                        effect.amount_per_level,
+                    ) * self.spell_power
+                        + self.caster_ratio_bonus(effect, source))
+                    .max(0.0)
+                        * self.missing_health_multiplier(effect, source);
                     let targets = self.effect_targets(effect, source, board, selected.as_ref());
                     for t in targets {
                         if !t.borrow().is_alive() {
@@ -619,7 +757,13 @@ impl Spell {
                     }
                 }
                 SpellEffectKind::STAT_BUFF => {
-                    let amount = Self::scaled_f(effect.amount, effect.amount_per_level, self.level);
+                    let amount = Self::scaled_value(
+                        self,
+                        &effect.values_by_star,
+                        effect.amount,
+                        effect.amount_per_level,
+                    ) * self.spell_power
+                        + self.caster_ratio_bonus(effect, source);
                     let duration_secs = Self::scaled_f(
                         effect.duration_secs,
                         effect.duration_per_level_secs,
@@ -630,8 +774,17 @@ impl Spell {
                         engine_fps,
                     );
                     let stat = effect.stat.unwrap_or(StatType::ATTACK_SPEED);
-                    let tags =
-                        self.effect_tags(&[StatusTag::Buff, StatusTag::StatBuff], &effect.tags);
+                    let tags = self.effect_tags(
+                        &[
+                            if amount < 0.0 {
+                                StatusTag::Debuff
+                            } else {
+                                StatusTag::Buff
+                            },
+                            StatusTag::StatBuff,
+                        ],
+                        &effect.tags,
+                    );
                     let targets = self.effect_targets(effect, source, board, selected.as_ref());
                     for t in targets {
                         if !t.borrow().is_alive() {
@@ -660,7 +813,7 @@ impl Spell {
                             amount,
                             duration,
                             effect.is_multiplicative,
-                            false,
+                            amount < 0.0,
                         )
                         .with_tags(&tags);
                         e.stack_count = 1;
@@ -669,9 +822,14 @@ impl Spell {
                 }
                 SpellEffectKind::DOT => {
                     let dmg_type = effect.damage_type.unwrap_or(DamageType::MAGICAL);
-                    let dmg_per_tick =
-                        Self::scaled_f(effect.damage_per_tick, effect.damage_per_tick_per_level, self.level)
-                            * self.spell_power;
+                    let dmg_per_tick = (Self::scaled_value(
+                        self,
+                        &effect.values_by_star,
+                        effect.damage_per_tick,
+                        effect.damage_per_tick_per_level,
+                    ) * self.spell_power
+                        + self.caster_ratio_bonus(effect, source))
+                    .max(0.0);
                     let duration_secs = Self::scaled_f(
                         effect.duration_secs,
                         effect.duration_per_level_secs,

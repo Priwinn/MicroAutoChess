@@ -159,6 +159,7 @@ fn source_tags(
 fn is_cause_effect_origin(spell_name: &str) -> bool {
     spell_name.starts_with("Item:")
         || spell_name.starts_with("Trait:")
+        || spell_name.starts_with("Unit:")
         || spell_name.starts_with("Spell:")
 }
 
@@ -220,6 +221,7 @@ impl CombatEngine {
         };
         engine.set_teams();
         engine.apply_trait_bonuses();
+        engine.apply_unit_passives();
         // Item bonuses are NOT applied as status effects here anymore: unit
         // getters include equipped-item bonuses live (see Unit::item_stat_*),
         // so prep and combat clones both count them exactly once.
@@ -297,6 +299,40 @@ impl CombatEngine {
         let t2 = units_of(&self.player2);
         traits::apply_trait_bonuses(&t1, Team::TEAM_1, gp);
         traits::apply_trait_bonuses(&t2, Team::TEAM_2, gp);
+    }
+
+    /// Install configured inherent unit passive cause/effect listeners
+    /// (`units.<TYPE>.specialEffects`) before combat-start dispatch runs.
+    fn apply_unit_passives(&self) {
+        let gp = self
+            .params
+            .clone()
+            .unwrap_or_else(crate::params::default_params);
+        for u in units_of(&self.player1)
+            .into_iter()
+            .chain(units_of(&self.player2))
+        {
+            let (ut, id, team) = {
+                let b = u.borrow();
+                (b.unit_type, b.id, b.team)
+            };
+            let Some(def) = gp.units.get(&ut) else { continue };
+            for (fx_idx, fx) in def.special_effects.iter().enumerate() {
+                let listener_name = format!("Unit:{}:passive:{}", ut.as_str(), fx_idx);
+                let source_label = format!("Unit:{}", ut.as_str());
+                let listener = StatusEffect::create_cause_effects(
+                    &listener_name,
+                    id,
+                    team,
+                    source_label,
+                    StatusTag::Unit,
+                    fx_idx as i32,
+                    vec![fx.clone()],
+                    0,
+                );
+                crate::unit::Unit::upsert_cause_effect(&u, listener, 0);
+            }
+        }
     }
 
     fn snapshot_traits(&mut self) {
@@ -629,7 +665,7 @@ impl CombatEngine {
         }
         let spell_ref = unit.borrow().base_stats.spell.clone();
 
-        if mana >= max_mana {
+        if max_mana > 0.0 && mana >= max_mana {
             if let Some(sr) = &spell_ref {
                 let ranged = sr.borrow().ranged;
                 if !ranged && sr.borrow_mut().prepare(unit, &self.board) {
@@ -649,7 +685,7 @@ impl CombatEngine {
         let tpos = target.borrow().position?;
         let distance = self.board.borrow().l2_distance(upos.unwrap(), tpos);
 
-        if mana >= max_mana {
+        if max_mana > 0.0 && mana >= max_mana {
             if let Some(sr) = &spell_ref {
                 let (ranged, srange) = {
                     let b = sr.borrow();

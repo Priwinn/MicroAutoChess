@@ -1,0 +1,24 @@
+name: self_and_lowest_health_ally_shield
+description: Grant a shield to the caster and the lowest-Health nearby ally for 4 seconds.
+spellDelaySecs: 0.1
+range: 2
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: SHIELD
+    target: CASTER
+    spellPowerRatio: [2.75, 3.50, 5.00, 6.50]
+    durationSecs: 4.0
+  - kind: SHIELD
+    target: LOWEST_HEALTH_ALLY_IN_RANGE
+    radius: 2
+    damagedOnly: true
+    spellPowerRatio: [2.75, 3.50, 5.00, 6.50]
+    durationSecs: 4.0
+visual:
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.2
+  burstAlpha: 0.45
+  color: [250, 210, 120]

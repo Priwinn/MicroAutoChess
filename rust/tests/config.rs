@@ -208,6 +208,52 @@ fn hydra_yaml_config_loads_and_overrides() {
 }
 
 #[test]
+fn staged_roster_configurable_traits_and_spells_load() {
+    use microautochess::items::EffectKind;
+    use microautochess::params::SpellEffectTarget;
+    use microautochess::traits::TraitType;
+    use microautochess::types::StatType;
+
+    let gp = GameParams::default();
+    for key in ["Spell Focus", "Spell Critical", "Strike Tempo", "Guard Core"] {
+        let t = TraitType::new(key);
+        assert!(gp.trait_definitions.contains_key(&t), "missing trait {key}");
+    }
+    for name in [
+        "self_shield_max_health_sp_aoe_magic_damage_stun",
+        "self_heal_aoe_magic_damage_amp_debuff",
+        "Pinball Wizard",
+        "single_target_physical_damage_splash_attack_speed_slow",
+        "self_max_health_buff_adjacent_physical_damage",
+        "self_and_lowest_health_ally_shield",
+        "self_heal_missing_health_aoe_magic_damage_stun",
+    ] {
+        assert!(gp.spell_params.contains_key(name), "missing spell {name}");
+    }
+
+    let spell_crit = &gp.trait_definitions[&TraitType::new("Spell Critical")].breakpoints[0];
+    let fx = &spell_crit.special_effects[0].effect.effects;
+    assert!(fx.iter().any(|e| e.kind == EffectKind::ENABLE_SPELL_CRIT));
+    assert!(fx.iter().any(|e| e.kind == EffectKind::GAIN_STAT
+        && e.stat == Some(StatType::CRIT_RATE)
+        && (e.value - 0.15).abs() < 1e-9));
+
+    let braum = &gp.spell_params["self_shield_max_health_sp_aoe_magic_damage_stun"];
+    assert_eq!(braum.effects[0].target, SpellEffectTarget::CASTER);
+    assert!((braum.effects[0].max_health_ratio.at_level(1) - 0.10).abs() < 1e-9);
+    assert!((braum.effects[0].spell_power_ratio.at_level(2) - 3.25).abs() < 1e-9);
+    assert!((braum.effects[1].spell_power_ratio.at_level(3) - 3.00).abs() < 1e-9);
+
+    let varus = &gp.spell_params["single_target_physical_damage_splash_attack_speed_slow"];
+    assert_eq!(varus.effects[1].target, SpellEffectTarget::ENEMIES_IN_RANGE_OF_TARGET);
+    assert!((varus.effects[1].amount + 0.20).abs() < 1e-9);
+
+    let taric = &gp.spell_params["self_and_lowest_health_ally_shield"];
+    assert_eq!(taric.effects[1].target, SpellEffectTarget::LOWEST_HEALTH_ALLY_IN_RANGE);
+    assert!((taric.effects[1].spell_power_ratio.at_level(4) - 6.50).abs() < 1e-9);
+}
+
+#[test]
 fn traits_are_config_backed_registry_entries() {
     use microautochess::traits::{
         self, TraitBonus, TraitBonusScope, TraitBonusStat, TraitBreakpoint, TraitDefinition,

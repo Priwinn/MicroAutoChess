@@ -192,6 +192,7 @@ pub enum StatusTag {
     Spell,
     Item,
     Trait,
+    Unit,
     Aura,
     Trigger,
 }

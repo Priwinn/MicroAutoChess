@@ -1,0 +1,28 @@
+name: self_heal_aoe_magic_damage_amp_debuff
+description: self_heal the caster, then damage and weaken enemies within 1 hex of the target.
+spellDelaySecs: 0.2
+range: 2
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: HEAL
+    target: CASTER
+    spellPowerRatio: [3.05, 3.75, 5.75, 7.75]
+  - kind: DAMAGE
+    target: ENEMIES_IN_RANGE_OF_TARGET
+    radius: 1
+    damageType: MAGICAL
+    spellPowerRatio: [1.20, 1.80, 2.70, 4.60]
+  - kind: STAT_BUFF
+    target: ENEMIES_IN_RANGE_OF_TARGET
+    radius: 1
+    stat: DAMAGE_AMP
+    amount: -0.10
+    durationSecs: 5.0
+visual:
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.0
+  burstAlpha: 0.45
+  color: [210, 130, 230]

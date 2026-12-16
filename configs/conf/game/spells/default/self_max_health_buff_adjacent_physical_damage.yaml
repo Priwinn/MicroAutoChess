@@ -1,0 +1,24 @@
+name: self_max_health_buff_adjacent_physical_damage
+description: Grow larger to gain max Health for the rest of combat, then spin to damage adjacent enemies based on max Health and Attack Damage.
+spellDelaySecs: 0.2
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: STAT_BUFF
+    target: CASTER
+    stat: HEALTH
+    spellPowerRatio: [1.80, 2.30, 3.25]
+    durationSecs: 0
+  - kind: DAMAGE
+    target: ENEMIES_ADJACENT_TO_CASTER
+    damageType: PHYSICAL
+    maxHealthRatio: 0.08
+    attackDamageRatio: [1.00, 1.45, 2.40]
+visual:
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.4
+  burstAlpha: 0.45
+  color: [110, 200, 120]

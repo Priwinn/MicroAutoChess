@@ -254,7 +254,8 @@ impl Unit {
         let mult = self.params.star_multiplier(&self.params.star_health_multipliers, self.level);
         let mut hp = self.base_stats.health * mult + self.stat_buff_additive(StatType::HEALTH);
         for item in &self.equipped_items {
-            let def = item.borrow().get_definition(Some(&self.params));
+            let ib = item.borrow();
+            let Some(def) = ib.definition_ref(Some(&self.params)) else { continue };
             for bonus in &def.bonuses {
                 if bonus.stat == StatType::HEALTH && !bonus.is_multiplicative {
                     hp += bonus.value;
@@ -295,7 +296,8 @@ impl Unit {
         let mut sum = 0.0;
         let max_hp = if stat == StatType::HEALTH { None } else { Some(self.unconditional_max_health()) };
         for item in &self.equipped_items {
-            let def = item.borrow().get_definition(Some(&self.params));
+            let ib = item.borrow();
+            let Some(def) = ib.definition_ref(Some(&self.params)) else { continue };
             for bonus in &def.bonuses {
                 if bonus.stat == stat && !bonus.is_multiplicative {
                     sum += bonus.value;
@@ -319,7 +321,8 @@ impl Unit {
         let mut sum = 0.0;
         let max_hp = if stat == StatType::HEALTH { None } else { Some(self.unconditional_max_health()) };
         for item in &self.equipped_items {
-            let def = item.borrow().get_definition(Some(&self.params));
+            let ib = item.borrow();
+            let Some(def) = ib.definition_ref(Some(&self.params)) else { continue };
             for bonus in &def.bonuses {
                 if bonus.stat == stat && bonus.is_multiplicative {
                     sum += bonus.value;

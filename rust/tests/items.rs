@@ -8,6 +8,36 @@ use microautochess::types::{Team, UnitRarity, UnitType};
 mod common;
 use common::params;
 
+#[test]
+fn item_definition_ref_prefers_params_then_registry_and_drives_unit_stats() {
+    use microautochess::items::{Item, ItemType as ItemT};
+    use microautochess::types::StatType;
+    let mut gp = GameParams::default();
+    let sword = Item::new(ItemT::new("WARRIORS_BLADE"));
+    // Registry fallback matches the owned definition accessor.
+    let fallback = sword.definition_ref(None).expect("registry fallback definition");
+    assert_eq!(fallback.name, sword.get_definition(None).name);
+    // Params override wins over the registry fallback.
+    let entry = gp.item_definitions.get_mut(&ItemT::new("WARRIORS_BLADE")).unwrap();
+    for bonus in entry.bonuses.iter_mut() {
+        if bonus.stat == StatType::ATTACK && !bonus.is_multiplicative {
+            bonus.value = 0.5;
+        }
+    }
+    let gp = Rc::new(gp);
+    let borrowed = sword.definition_ref(Some(&gp)).expect("params definition");
+    assert_eq!(borrowed.name, sword.get_definition(Some(&gp)).name);
+    let u = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let base_atk = gp.units[&UnitType::new("WARRIOR")].base_stats.attack;
+    u.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(sword)));
+    assert!(
+        (u.borrow().get_attack() - base_atk * 1.5).abs() < 1e-9,
+        "atk={}",
+        u.borrow().get_attack()
+    );
+    assert!(Item::new(ItemT::new("NO_SUCH_ITEM")).definition_ref(Some(&gp)).is_none());
+}
+
 fn item_warrior_vs_dummy(
     gp: Rc<GameParams>,
     item: microautochess::items::ItemType,

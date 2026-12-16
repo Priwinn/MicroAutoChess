@@ -350,28 +350,34 @@ impl Item {
         Self::new(self.item_type)
     }
 
-    pub fn get_definition(&self, gp: Option<&crate::params::GameParams>) -> ItemDefinition {
+    /// Borrow the configured definition for this item (params first, then the
+    /// embedded registry fallback) without cloning it.
+    pub fn definition_ref<'a>(&self, gp: Option<&'a crate::params::GameParams>) -> Option<&'a ItemDefinition> {
         if let Some(gp) = gp {
             if let Some(d) = gp.item_definitions.get(&self.item_type) {
-                return d.clone();
+                return Some(d);
             }
         }
-        registry_definitions()
-            .get(&self.item_type)
-            .cloned()
-            .unwrap_or(ItemDefinition {
-                item_type: self.item_type,
-                name: String::new(),
-                symbol: "?".into(),
-                description: String::new(),
-                bonuses: vec![],
-                conditional_bonuses: vec![],
-                is_combined: false,
-                recipe: vec![],
-                order: None,
-                glyph: String::new(),
-                special_effects: vec![],
-            })
+        registry_definitions().get(&self.item_type)
+    }
+
+    pub fn get_definition(&self, gp: Option<&crate::params::GameParams>) -> ItemDefinition {
+        if let Some(d) = self.definition_ref(gp) {
+            return d.clone();
+        }
+        ItemDefinition {
+            item_type: self.item_type,
+            name: String::new(),
+            symbol: "?".into(),
+            description: String::new(),
+            bonuses: vec![],
+            conditional_bonuses: vec![],
+            is_combined: false,
+            recipe: vec![],
+            order: None,
+            glyph: String::new(),
+            special_effects: vec![],
+        }
     }
 }
 

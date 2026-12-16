@@ -1,24 +1,29 @@
-"""MaskablePPO smoke training vs frozen C# baseline bots (M6).
+"""MaskablePPO smoke training vs frozen baseline bots (M6).
 
-Usage:
-  python rl/train.py --timesteps 30000 --players 4 --opponents random --out rl/runs/smoke1
+Hydra configuration lives in configs/conf (root config.yaml composing
+game/{base,economy,combat,units,spells,traits,items,pve}, variant, env,
+train, eval groups):
+  python rl/train.py
+  python rl/train.py train.timesteps=30000 train.envs=4 env.opponents=random train.out=rl/runs/smoke1
+  python rl/train.py variant=pool game.poolSizes.COMMON=40
 
 Logs a learning curve: masked-random baseline (before), periodic
 deterministic evaluations on held-out seeds, and the final policy.
 Saves final.zip (+ best.zip when improved) and summary.json.
 """
 
-import argparse
 import json
 from pathlib import Path
 
+import hydra
+from omegaconf import DictConfig, OmegaConf
 from sb3_contrib import MaskablePPO
 from sb3_contrib.common.wrappers import ActionMasker
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.env_util import DummyVecEnv, SubprocVecEnv
 from stable_baselines3.common.monitor import Monitor
 
-from evaluate import evaluate
+from evaluate import env_kwargs_from_cfg, evaluate
 from microautochess_env import MicroAutoChessEnv
 
 EVAL_SEED_BASE = 90000
@@ -53,25 +58,20 @@ class EvalCallback(BaseCallback):
         return True
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--timesteps", type=int, default=30000)
-    ap.add_argument("--players", type=int, default=4)
-    ap.add_argument("--opponents", default="random")
-    ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--out", default="rl/runs/smoke1")
-    ap.add_argument("--eval-every", type=int, default=7500)
-    ap.add_argument("--eval-episodes", type=int, default=10)
-    ap.add_argument("--config-path", default=None)
-    ap.add_argument("--envs", type=int, default=1)
-    args = ap.parse_args()
-
-    out_dir = Path(args.out)
+@hydra.main(version_base=None, config_path="../configs/conf", config_name="config")
+def main(cfg: DictConfig):
+    train_cfg = cfg.train
+    timesteps = int(train_cfg.timesteps)
+    seed = int(train_cfg.seed)
+    out_dir = Path(train_cfg.out)
     out_dir.mkdir(parents=True, exist_ok=True)
-    env_kwargs = dict(player_count=args.players, opponents=args.opponents, config_path=args.config_path)
+    env_kwargs = env_kwargs_from_cfg(cfg)
+    eval_every = int(train_cfg.eval_every)
+    eval_episodes = int(train_cfg.eval_episodes)
+    envs = int(train_cfg.envs)
 
     print("Evaluating masked-random baseline on held-out seeds...")
-    baseline = evaluate(None, args.eval_episodes, EVAL_SEED_BASE, env_kwargs)
+    baseline = evaluate(None, eval_episodes, EVAL_SEED_BASE, env_kwargs)
     print(f"baseline: meanPlacement={baseline['meanPlacement']:.2f} winRate={baseline['winRate']:.2f}", flush=True)
 
     def make_env():
@@ -80,22 +80,25 @@ def main():
         env = ActionMasker(env, lambda e: e.unwrapped.action_masks())
         return env
 
-    vec_env = SubprocVecEnv([make_env for _ in range(args.envs)]) if args.envs > 1 else DummyVecEnv([make_env])
+    vec_env = SubprocVecEnv([make_env for _ in range(envs)]) if envs > 1 else DummyVecEnv([make_env])
     model = MaskablePPO(
-        "MlpPolicy", vec_env, verbose=0, seed=args.seed,
-        policy_kwargs=dict(net_arch=[256, 256]),
-        learning_rate=3e-4, batch_size=256, n_steps=max(256, 1024 // args.envs), gamma=0.99,
+        "MlpPolicy", vec_env, verbose=0, seed=seed,
+        policy_kwargs=dict(net_arch=list(train_cfg.policy.net_arch)),
+        learning_rate=float(train_cfg.policy.learning_rate),
+        batch_size=int(train_cfg.policy.batch_size),
+        n_steps=max(256, int(train_cfg.policy.n_steps) // envs),
+        gamma=float(train_cfg.policy.gamma),
     )
 
-    callback = EvalCallback(env_kwargs, args.eval_every, args.eval_episodes, out_dir)
-    model.learn(total_timesteps=args.timesteps, callback=callback)
+    callback = EvalCallback(env_kwargs, eval_every, eval_episodes, out_dir)
+    model.learn(total_timesteps=timesteps, callback=callback)
     model.save(str(out_dir / "final"))
 
-    final = evaluate(model, args.eval_episodes, EVAL_SEED_BASE, env_kwargs)
+    final = evaluate(model, eval_episodes, EVAL_SEED_BASE, env_kwargs)
     print(f"final: meanPlacement={final['meanPlacement']:.2f} winRate={final['winRate']:.2f}")
 
     summary = {
-        "args": vars(args),
+        "config": OmegaConf.to_container(cfg, resolve=True),
         "evalSeedBase": EVAL_SEED_BASE,
         "baselineRandom": baseline,
         "curve": callback.history,

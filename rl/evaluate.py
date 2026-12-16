@@ -1,19 +1,38 @@
 """Evaluate a masked policy (or masked-random) over seeded episodes (M6).
 
-Usage:
-  python rl/evaluate.py --episodes 20 --seed-base 90000 --players 4 --opponents random
-  python rl/evaluate.py --checkpoint rl/runs/smoke/final.zip --episodes 20 ...
+Hydra config (root configs/conf/config.yaml composing game/env/train/eval groups):
+  python rl/evaluate.py
+  python rl/evaluate.py eval.episodes=20 eval.seed_base=90000 env.opponents=random
+  python rl/evaluate.py eval.checkpoint=rl/runs/smoke/final.zip variant=pool
 
 Prints mean placement + win rate. With no checkpoint, samples uniformly
 from the legal-action mask (the masked-random baseline).
 """
 
-import argparse
 import json
 
+import hydra
 import numpy as np
+from omegaconf import DictConfig, OmegaConf
 
 from microautochess_env import MicroAutoChessEnv
+
+
+def env_kwargs_from_cfg(cfg: DictConfig) -> dict:
+    """Build MicroAutoChessEnv kwargs from Hydra cfg (env + composed game)."""
+    env_cfg = cfg.env
+    config_path = env_cfg.get("config_path", None)
+    game = OmegaConf.to_container(cfg.game, resolve=True)
+    config_json = None if config_path else json.dumps(game)
+    return dict(
+        player_count=int(env_cfg.player_count),
+        opponents=str(env_cfg.opponents),
+        learner_seat=int(env_cfg.learner_seat),
+        config_path=config_path,
+        config_json=config_json,
+        max_episode_steps=int(env_cfg.max_episode_steps),
+        host_dll=env_cfg.get("host_dll", None),
+    )
 
 
 def masked_argmax(model, obs, mask):
@@ -70,21 +89,15 @@ def load_model(checkpoint):
     return MaskablePPO.load(checkpoint)
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--checkpoint", default=None)
-    ap.add_argument("--episodes", type=int, default=20)
-    ap.add_argument("--seed-base", type=int, default=90000)
-    ap.add_argument("--players", type=int, default=4)
-    ap.add_argument("--opponents", default="random")
-    ap.add_argument("--config-path", default=None)
-    args = ap.parse_args()
-
-    model = load_model(args.checkpoint) if args.checkpoint else None
-    kwargs = dict(player_count=args.players, opponents=args.opponents, config_path=args.config_path)
-    result = evaluate(model, args.episodes, args.seed_base, kwargs)
-    result["checkpoint"] = args.checkpoint
-    result["env"] = {k: v for k, v in kwargs.items()}
+@hydra.main(version_base=None, config_path="../configs/conf", config_name="config")
+def main(cfg: DictConfig):
+    eval_cfg = cfg.eval
+    checkpoint = eval_cfg.get("checkpoint", None)
+    model = load_model(checkpoint) if checkpoint else None
+    kwargs = env_kwargs_from_cfg(cfg)
+    result = evaluate(model, int(eval_cfg.episodes), int(eval_cfg.seed_base), kwargs)
+    result["checkpoint"] = checkpoint
+    result["env"] = {k: v for k, v in kwargs.items() if k != "config_json"}
     print(json.dumps(result, indent=2))
     return result
 

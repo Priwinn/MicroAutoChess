@@ -1,7 +1,9 @@
-# RL stack (M6). The C# bridge host must be built separately:
-#   dotnet build csharp/MicroAutoChess.RlHost/MicroAutoChess.RlHost.csproj
+# RL stack (M6). The Rust RL host is the active host:
+#   cargo build --manifest-path rust/Cargo.toml --bin microautochess-rl-host
 gymnasium>=1.0
 numpy
+hydra-core>=1.3
+omegaconf
 stable-baselines3>=2.0
 sb3-contrib>=2.0
 torch

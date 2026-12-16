@@ -16,9 +16,9 @@ re-exports at the crate root so existing `microautochess::params`,
 
 | Path | Contents |
 |------|----------|
-| `src/foundation/` | `types.rs`: enums and config-backed `UnitType`/`ItemType`; `rng.rs`: xorshift64* `DeterministicRandom` (same algorithm as C# M2) |
+| `src/foundation/` | `types.rs`: gameplay enums and config-backed `UnitType`; `rng.rs`: xorshift64* `DeterministicRandom` (same algorithm as C# M2) |
 | `src/config/` | `params.rs`: `GameParams` (serde, camelCase config schema; defaults composed from split Hydra `configs/conf/game/**` YAML fragments via built-in YAML parser), load JSON/YAML/validate/clone/hash; `yaml.rs`: minimal Hydra YAML parser; `roles.rs`: configurable role definitions |
-| `src/engine/` | `unit.rs`, `status.rs`, `spells.rs`, `traits.rs`, `items.rs`: units/stats, damage/heal, statuses, spells, traits, items + recipes; `board.rs`: Hex/Square/DiagonalSquare boards + A* pathfinding; `combat.rs`: frame-stepped combat engine (+ fork) |
+| `src/engine/` | `unit.rs`, `status.rs`, `spells.rs`, `traits.rs` (config-backed `TraitType` + trait/breakpoint mechanics), `items.rs` (config-backed `ItemType` + items/recipes): units/stats, damage/heal, statuses, spells, traits, items; `board.rs`: Hex/Square/DiagonalSquare boards + A* pathfinding; `combat.rs`: frame-stepped combat engine (+ fork) |
 | `src/game/` | `player.rs`, `bag.rs`: player economy/XP, shared shop bag + matchmaker; `manager.rs`: PvP match flow/handlers; `dto.rs`, `agent_api.rs`: observation/DTO/legal-action API; `agents.rs`: baseline bots; `headless.rs`: UI-free `HeadlessMatch` + round history; `pve.rs`: PvE levels/round manager; `replay.rs`: JSONL replay write/load/verify + playback |
 | `src/ui/` | `pve_game.rs`: playable PvE controller; `icons.rs`: painter-drawn trait/item glyphs |
 | `src/bin/` | `rl_host.rs` (RL JSON-lines bridge); `bench.rs` (simulation-speed benchmark); `pve_ui/main.rs` + `pve_ui/tests.rs` and `pvp_ui/main.rs` + `pvp_ui/tests.rs` (egui binaries) |

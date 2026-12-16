@@ -208,6 +208,103 @@ fn hydra_yaml_config_loads_and_overrides() {
 }
 
 #[test]
+fn traits_are_config_backed_registry_entries() {
+    use microautochess::traits::{
+        self, TraitBonus, TraitBonusScope, TraitBonusStat, TraitBreakpoint, TraitDefinition,
+        TraitType,
+    };
+
+    let mut gp = GameParams::default();
+    let custom = TraitType::new("BAND_MATE");
+    assert_eq!(custom, TraitType::from("BAND_MATE"));
+    assert_eq!(format!("{custom:?}"), "BAND_MATE");
+    gp.trait_definitions.insert(
+        custom,
+        TraitDefinition {
+            trait_type: custom,
+            name: "Band Mate".into(),
+            breakpoints: vec![TraitBreakpoint {
+                required_count: 2,
+                bonuses: vec![TraitBonus {
+                    stat: TraitBonusStat::ATTACK,
+                    value: 0.25,
+                    is_multiplicative: false,
+                    scope: TraitBonusScope::TRAIT_OWNERS,
+                    tags: Vec::new(),
+                }],
+                special_effects: Vec::new(),
+            }],
+        },
+    );
+    for (i, key) in ["BAND_LEAD", "BAND_DRUMMER"].iter().enumerate() {
+        let mut entry = gp.units[&UnitType::new("WARRIOR")].clone();
+        entry.name = (*key).into();
+        entry.symbol = key[..1].to_string();
+        entry.traits = vec![custom];
+        entry.shop_order = Some(90 + i as i32);
+        gp.units.insert(UnitType::new(*key), entry);
+    }
+    gp.validate().unwrap();
+    assert_eq!(gp.trait_types(), {
+        let mut expected: Vec<TraitType> = gp.trait_definitions.keys().copied().collect();
+        expected.sort();
+        expected
+    });
+
+    let reloaded = GameParams::load_from_json_str(&gp.to_json()).unwrap();
+    assert_eq!(reloaded.trait_definitions[&custom].name, "Band Mate");
+    assert_eq!(
+        microautochess::unit::Unit::get_traits(UnitType::new("BAND_LEAD"), Some(&reloaded)),
+        vec![custom]
+    );
+    let trait_yaml = "traitType: BAND_MATE\nname: Band Mate\nbreakpoints:\n  - requiredCount: 2\n";
+    let parsed: TraitDefinition = serde_json::from_value(
+        microautochess::yaml::parse_yaml_value(trait_yaml).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(parsed.trait_type, custom);
+
+    let gp = Rc::new(reloaded);
+    let u1 = microautochess::unit::Unit::new(
+        UnitType::new("BAND_LEAD"),
+        UnitRarity::COMMON,
+        Team::TEAM_1,
+        gp.clone(),
+    );
+    let u2 = microautochess::unit::Unit::new(
+        UnitType::new("BAND_DRUMMER"),
+        UnitRarity::COMMON,
+        Team::TEAM_1,
+        gp.clone(),
+    );
+    let summaries = traits::get_trait_summary(&[u1.clone(), u2.clone()], Some(&gp));
+    let band = summaries
+        .iter()
+        .find(|s| s.trait_type == custom)
+        .expect("config-defined trait summary");
+    assert_eq!(band.name, "Band Mate");
+    assert_eq!(band.current_count, 2);
+    assert!(band.is_active);
+    let base_attack = u1.borrow().get_attack();
+    traits::apply_trait_bonuses(&[u1.clone(), u2.clone()], Team::TEAM_1, Some(&gp));
+    assert!(
+        (u1.borrow().get_attack() - base_attack * 1.25).abs() < 1e-9,
+        "config-defined trait bonus must apply"
+    );
+
+    let mut bad = GameParams::default();
+    let mut mismatched = bad.trait_definitions[&TraitType::new("Quickblade")].clone();
+    mismatched.trait_type = TraitType::new("SOMETHING_ELSE");
+    bad.trait_definitions.insert(TraitType::new("MISMATCH"), mismatched);
+    let err = bad.validate().unwrap_err();
+    assert!(err.contains("traitType"), "unexpected error: {err}");
+    let mut bad = GameParams::default();
+    let blank_key_def = bad.trait_definitions[&TraitType::new("Quickblade")].clone();
+    bad.trait_definitions.insert(TraitType::new("   "), blank_key_def);
+    assert!(bad.validate().unwrap_err().contains("trait type key"));
+}
+
+#[test]
 fn component_bag_initial_count_configures_every_component() {
     let gp = GameParams::default();
     assert_eq!(gp.initial_component_bag_count, 2);

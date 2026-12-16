@@ -525,6 +525,13 @@ impl GameParams {
         v
     }
 
+    /// All configured trait types, sorted lexicographically by key.
+    pub fn trait_types(&self) -> Vec<TraitType> {
+        let mut v: Vec<TraitType> = self.trait_definitions.keys().copied().collect();
+        v.sort();
+        v
+    }
+
     /// Component item types (non-combined entries) in configured order.
     pub fn basic_item_types(&self) -> Vec<ItemType> {
         self.item_types()
@@ -992,6 +999,15 @@ impl GameParams {
             }
         }
         for (tt, def) in &self.trait_definitions {
+            if tt.as_str().trim().is_empty() {
+                return Err("traitDefinitions: trait type key must not be empty".into());
+            }
+            if def.trait_type != *tt {
+                return Err(format!(
+                    "traitDefinitions[{tt:?}].traitType: must match key {tt:?}, got {:?}",
+                    def.trait_type
+                ));
+            }
             for (bp_idx, bp) in def.breakpoints.iter().enumerate() {
                 if bp.required_count <= 0 {
                     return Err(format!(

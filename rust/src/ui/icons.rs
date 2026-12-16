@@ -4,8 +4,9 @@
 //! vest, cloak, belt, bow and rod for the six basic components (combined
 //! items compose the two component glyphs side by side), and shield,
 //! crossed blades, target, rune diamond, claw slashes and flame for the
-//! six traits. Aimed to be representative at a glance in list rows;
-//! names/details stay available in hover tooltips.
+//! six default traits (config-defined traits fall back to a generic rune
+//! glyph and deterministic palette color). Aimed to be representative at a
+//! glance in list rows; names/details stay available in hover tooltips.
 
 use eframe::egui;
 
@@ -76,26 +77,45 @@ fn poly(p: &egui::Painter, pts: &[egui::Pos2], fill: egui::Color32) {
     p.add(egui::Shape::convex_polygon(pts.to_vec(), fill, egui::Stroke::NONE));
 }
 
-/// Trait identity color (mirrors the UI row bars).
+/// Trait identity color (mirrors the UI row bars). Unknown/config-defined
+/// trait keys receive a deterministic palette color derived from the key.
 pub fn trait_color(t: TraitType) -> egui::Color32 {
-    match t {
-        TraitType::Bulwark => egui::Color32::from_rgb(180, 140, 60),
-        TraitType::Quickblade => egui::Color32::from_rgb(200, 80, 80),
-        TraitType::Farshot => egui::Color32::from_rgb(100, 180, 60),
-        TraitType::Spellweave => egui::Color32::from_rgb(140, 100, 220),
-        TraitType::Vitality => egui::Color32::from_rgb(80, 170, 80),
-        TraitType::Aegis Aura => egui::Color32::from_rgb(80, 160, 200),
+    match t.as_str() {
+        "Bulwark" => egui::Color32::from_rgb(180, 140, 60),
+        "Quickblade" => egui::Color32::from_rgb(200, 80, 80),
+        "Farshot" => egui::Color32::from_rgb(100, 180, 60),
+        "Spellweave" => egui::Color32::from_rgb(140, 100, 220),
+        "Vitality" => egui::Color32::from_rgb(80, 170, 80),
+        "Aegis Aura" => egui::Color32::from_rgb(80, 160, 200),
+        _ => {
+            let palette = [
+                egui::Color32::from_rgb(180, 120, 80),
+                egui::Color32::from_rgb(190, 90, 140),
+                egui::Color32::from_rgb(90, 150, 180),
+                egui::Color32::from_rgb(150, 170, 70),
+                egui::Color32::from_rgb(170, 110, 200),
+                egui::Color32::from_rgb(200, 150, 70),
+            ];
+            let mut hash: u32 = 2_166_136_261;
+            for b in t.as_str().bytes() {
+                hash ^= b as u32;
+                hash = hash.wrapping_mul(16_777_619);
+            }
+            palette[(hash as usize) % palette.len()]
+        }
     }
 }
 
 /// Draw the trait glyph for `t` inside `rect`; dimmed when not active.
+/// Built-in traits keep their dedicated glyphs; config-defined traits use a
+/// generic rune-diamond glyph.
 pub fn draw_trait_icon(p: &egui::Painter, rect: egui::Rect, t: TraitType, active: bool) {
     let base = trait_color(t);
     let c = if active { base } else { shade(base, 0.5) };
     let s = rect.width().min(rect.height());
     let w = (s * 0.11).max(1.5);
-    match t {
-        TraitType::Bulwark => {
+    match t.as_str() {
+        "Bulwark" => {
             // Shield: rimmed outline, shaded inner plate, centre ridge.
             poly(
                 p,
@@ -121,7 +141,7 @@ pub fn draw_trait_icon(p: &egui::Painter, rect: egui::Rect, t: TraitType, active
             );
             line(p, rel(rect, 0.5, 0.24), rel(rect, 0.5, 0.72), w * 0.8, lighten(c, 0.4));
         }
-        TraitType::Quickblade => {
+        "Quickblade" => {
             // Crossed blades with guards and pommel dots.
             line(p, rel(rect, 0.16, 0.12), rel(rect, 0.70, 0.66), w * 1.3, c);
             line(p, rel(rect, 0.84, 0.12), rel(rect, 0.30, 0.66), w * 1.3, c);
@@ -132,7 +152,7 @@ pub fn draw_trait_icon(p: &egui::Painter, rect: egui::Rect, t: TraitType, active
             p.circle_filled(rel(rect, 0.79, 0.84), s * 0.06, c);
             p.circle_filled(rel(rect, 0.21, 0.84), s * 0.06, c);
         }
-        TraitType::Farshot => {
+        "Farshot" => {
             // Target rings with an arrow through the middle.
             let ctr = rel(rect, 0.44, 0.44);
             p.circle_stroke(ctr, s * 0.34, egui::Stroke::new(w, c));
@@ -147,7 +167,7 @@ pub fn draw_trait_icon(p: &egui::Painter, rect: egui::Rect, t: TraitType, active
             line(p, rel(rect, 0.14, 0.88), rel(rect, 0.12, 0.68), w, c);
             line(p, rel(rect, 0.14, 0.88), rel(rect, 0.34, 0.89), w, c);
         }
-        TraitType::Spellweave => {
+        "Spellweave" => {
             // Rune diamond: outer lozenge, filled inner lozenge, hub dot.
             poly(
                 p,
@@ -181,7 +201,7 @@ pub fn draw_trait_icon(p: &egui::Painter, rect: egui::Rect, t: TraitType, active
             );
             p.circle_filled(rel(rect, 0.5, 0.5), s * 0.05, egui::Color32::from_rgb(30, 30, 35));
         }
-        TraitType::Vitality => {
+        "Vitality" => {
             // Three claw slashes.
             let slashes: [(f32, f32, f32); 3] =
                 [(0.18, 0.14, 0.82), (0.38, 0.22, 0.86), (0.58, 0.30, 0.78)];
@@ -193,7 +213,7 @@ pub fn draw_trait_icon(p: &egui::Painter, rect: egui::Rect, t: TraitType, active
                 line(p, mid, bot, w * 1.3, c);
             }
         }
-        TraitType::Aegis Aura => {
+        "Aegis Aura" => {
             // Flame teardrop with a lighter inner flame.
             poly(
                 p,
@@ -222,6 +242,39 @@ pub fn draw_trait_icon(p: &egui::Painter, rect: egui::Rect, t: TraitType, active
                 lighten(c, 0.5),
             );
             p.circle_filled(rel(rect, 0.52, 0.74), s * 0.055, egui::Color32::WHITE);
+        }
+        _ => {
+            // Generic config-defined trait glyph: rune diamond with center dot.
+            poly(
+                p,
+                &[
+                    rel(rect, 0.50, 0.12),
+                    rel(rect, 0.82, 0.50),
+                    rel(rect, 0.50, 0.88),
+                    rel(rect, 0.18, 0.50),
+                ],
+                shade(c, 0.35),
+            );
+            p.add(egui::Shape::convex_polygon(
+                vec![
+                    rel(rect, 0.50, 0.12),
+                    rel(rect, 0.82, 0.50),
+                    rel(rect, 0.50, 0.88),
+                    rel(rect, 0.18, 0.50),
+                ],
+                egui::Color32::TRANSPARENT,
+                egui::Stroke::new(w, c),
+            ));
+            poly(
+                p,
+                &[
+                    rel(rect, 0.50, 0.30),
+                    rel(rect, 0.68, 0.50),
+                    rel(rect, 0.50, 0.70),
+                    rel(rect, 0.32, 0.50),
+                ],
+                c,
+            );
         }
     }
 }

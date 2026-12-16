@@ -41,15 +41,7 @@ struct UiApp {
 }
 
 fn trait_color(t: microautochess::traits::TraitType) -> egui::Color32 {
-    use microautochess::traits::TraitType::*;
-    match t {
-        Bulwark => egui::Color32::from_rgb(180, 140, 60),
-        Quickblade => egui::Color32::from_rgb(200, 80, 80),
-        Farshot => egui::Color32::from_rgb(100, 180, 60),
-        Spellweave => egui::Color32::from_rgb(140, 100, 220),
-        Vitality => egui::Color32::from_rgb(80, 170, 80),
-        Aegis Aura => egui::Color32::from_rgb(80, 160, 200),
-    }
+    microautochess::icons::trait_color(t)
 }
 
 fn dimmed(c: egui::Color32) -> egui::Color32 {

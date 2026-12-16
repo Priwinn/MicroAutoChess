@@ -111,15 +111,7 @@ fn team_color(team: Team, viewer: Team) -> egui::Color32 {
 }
 
 fn trait_color(t: microautochess::traits::TraitType) -> egui::Color32 {
-    use microautochess::traits::TraitType::*;
-    match t {
-        Bulwark => egui::Color32::from_rgb(180, 140, 60),
-        Quickblade => egui::Color32::from_rgb(200, 80, 80),
-        Farshot => egui::Color32::from_rgb(100, 180, 60),
-        Spellweave => egui::Color32::from_rgb(140, 100, 220),
-        Vitality => egui::Color32::from_rgb(80, 170, 80),
-        Aegis Aura => egui::Color32::from_rgb(80, 160, 200),
-    }
+    microautochess::icons::trait_color(t)
 }
 
 fn dimmed(c: egui::Color32) -> egui::Color32 {
@@ -838,16 +830,14 @@ fn parse_unit_type(s: &str, params: &GameParams) -> Option<UnitType> {
     params.units.contains_key(&ut).then_some(ut)
 }
 
-fn trait_display_name(t: microautochess::traits::TraitType) -> &'static str {
-    use microautochess::traits::TraitType::*;
-    match t {
-        Bulwark => "Bulwark",
-        Quickblade => "Quickblade",
-        Farshot => "Farshot",
-        Spellweave => "Spellweave",
-        Vitality => "Vitality",
-        Aegis Aura => "Aegis Aura",
-    }
+fn trait_display_name(t: microautochess::traits::TraitType, params: &GameParams) -> String {
+    params
+        .trait_definitions
+        .get(&t)
+        .map(|d| d.name.trim())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| t.as_str())
+        .to_string()
 }
 
 /// C# spawn-button label: display name, `{cost}g`, then one line per trait.
@@ -866,7 +856,7 @@ fn shop_slot_label(slot: &microautochess::dto::ShopSlotSnapshot, params: &GamePa
     let mut label = format!("{name}\n{}g", slot.cost);
     for t in traits {
         label.push('\n');
-        label.push_str(trait_display_name(t));
+        label.push_str(&trait_display_name(t, params));
     }
     label
 }

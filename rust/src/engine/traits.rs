@@ -1,18 +1,94 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::sync::{Mutex, OnceLock};
 
 use crate::items::ItemSpecialEffect;
 use crate::types::{StatType, StatusTag, Team};
 use crate::{PlayerRef, UnitRef};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum TraitType {
-    Bulwark,
-    Quickblade,
-    Farshot,
-    Spellweave,
-    Vitality,
-    Aegis Aura,
+/// Config-backed trait identifier. Any string key in the `traitDefinitions`
+/// registry is a valid trait type; no trait names are compiled into the
+/// engine. Strings are interned to `&'static str` so `TraitType` stays cheap
+/// (`Copy`) and debug/logging formats match the old enum names
+/// (`Bulwark`, `Quickblade`, ...).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TraitType(&'static str);
+
+fn intern_trait_type(name: &str) -> &'static str {
+    static INTERNED: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let mut set = INTERNED.get_or_init(|| Mutex::new(HashSet::new())).lock().unwrap();
+    if let Some(existing) = set.iter().copied().find(|s| *s == name) {
+        return existing;
+    }
+    let leaked: &'static str = Box::leak(name.to_string().into_boxed_str());
+    set.insert(leaked);
+    leaked
+}
+
+impl TraitType {
+    pub fn new(name: impl AsRef<str>) -> Self {
+        Self(intern_trait_type(name.as_ref()))
+    }
+
+    pub fn as_str(self) -> &'static str {
+        self.0
+    }
+}
+
+impl Default for TraitType {
+    fn default() -> Self {
+        Self("")
+    }
+}
+
+impl fmt::Display for TraitType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl fmt::Debug for TraitType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl From<&str> for TraitType {
+    fn from(value: &str) -> Self {
+        Self::new(value)
+    }
+}
+
+impl From<String> for TraitType {
+    fn from(value: String) -> Self {
+        Self::new(value)
+    }
+}
+
+impl PartialEq<str> for TraitType {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for TraitType {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+impl Serialize for TraitType {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for TraitType {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        Ok(Self::new(name))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -200,10 +276,10 @@ pub fn get_active_breakpoints(
 ) -> Vec<(TraitType, (TraitDefinition, TraitBreakpoint))> {
     let defs = get_definitions(gp);
     let mut active: Vec<(TraitType, (TraitDefinition, TraitBreakpoint))> = Vec::new();
-    // Deterministic order (enum discriminant): effect application order
-    // must not depend on per-process HashMap iteration order.
+    // Deterministic trait-key order: effect application order must not depend
+    // on per-process HashMap iteration order.
     let mut ordered: Vec<(&TraitType, &i32)> = counts.iter().collect();
-    ordered.sort_by_key(|(tt, _)| **tt as i32);
+    ordered.sort_by_key(|(tt, _)| **tt);
     for (tt, count) in ordered {
         let Some(def) = defs.get(tt) else { continue };
         let mut best: Option<TraitBreakpoint> = None;
@@ -334,7 +410,7 @@ pub fn get_trait_summary(
     let defs = get_definitions(gp);
     let mut summaries = Vec::new();
     let mut ordered_counts: Vec<(&TraitType, &i32)> = counts.iter().collect();
-    ordered_counts.sort_by_key(|(tt, _)| **tt as i32);
+    ordered_counts.sort_by_key(|(tt, _)| **tt);
     for (tt, count) in ordered_counts {
         let Some(def) = defs.get(tt) else { continue };
         let mut active_bp: Option<i32> = None;

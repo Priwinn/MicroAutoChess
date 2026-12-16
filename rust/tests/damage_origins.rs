@@ -217,6 +217,63 @@ fn spell_dot_crits_uses_omnivamp_and_triggers_gunblade_healing() {
     );
 }
 
+#[test]
+fn spell_dot_ticks_trigger_spell_damage_item_effects() {
+    let mut gp = base_params();
+    let spell_name = "Item Effect DOT";
+    gp.units.get_mut(&UnitType::new("MAGE")).unwrap().base_stats.spell_name = spell_name.into();
+    gp.spell_params.insert(
+        spell_name.into(),
+        SpellDefinition {
+            name: spell_name.into(),
+            description: String::new(),
+            spell_delay_secs: 0.1,
+            range: 5.0,
+            ranged: true,
+            target: SpellTargetConfig {
+                kind: SpellTargetKind::SELF,
+                ..Default::default()
+            },
+            effects: vec![SpellEffectConfig {
+                kind: SpellEffectKind::DOT,
+                target: SpellEffectTarget::ENEMIES_IN_RANGE_OF_CASTER,
+                radius: 2,
+                damage_type: Some(DamageType::TRUE),
+                damage_per_tick: 20.0,
+                duration_secs: 10.0,
+                tick_interval_secs: 1.0,
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+    );
+    gp.validate().unwrap();
+    let mut sc = scenario(Rc::new(gp), &["HOLLOWROOT_STAFF", "GALEPIERCER"]);
+    let base_res = sc.enemy.borrow().get_resistance();
+    let base_def = sc.enemy.borrow().get_defense();
+
+    queue_cast(&mut sc.engine, &sc.caster, &sc.enemy);
+    advance(&mut sc.engine, 11);
+
+    let e = sc.enemy.borrow();
+    let shred = e
+        .active_status_effects
+        .iter()
+        .find(|s| s.has_tag(StatusTag::Shred))
+        .expect("Hollowroot Staff shred applied by DOT damage");
+    assert!(shred.has_tag(StatusTag::Item));
+    assert!(shred.has_tag(StatusTag::Debuff));
+    let sunder = e
+        .active_status_effects
+        .iter()
+        .find(|s| s.has_tag(StatusTag::Sunder))
+        .expect("Galepiercer sunder applied by DOT damage");
+    assert!(sunder.has_tag(StatusTag::Item));
+    assert!(sunder.has_tag(StatusTag::Debuff));
+    assert!((e.get_resistance() - base_res * 0.7).abs() < 1e-9, "res {}", e.get_resistance());
+    assert!((e.get_defense() - base_def * 0.7).abs() < 1e-9, "def {}", e.get_defense());
+}
+
 fn run_spell_burn_scenario(spell_crit_enabled: bool) -> (bool, bool, f64, f64, f64, DamageOrigin) {
     let mut gp = base_params();
     gp.units.get_mut(&UnitType::new("MAGE")).unwrap().base_stats.crit_rate = 1.0;

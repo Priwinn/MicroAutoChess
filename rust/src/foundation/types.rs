@@ -193,7 +193,8 @@ impl DamageOrigin {
     /// Cause/effect-origin damage normally does not retrigger damage
     /// listeners (anti-recursion). Spell-origin damage is the exception:
     /// spell DOT ticks behave like ordinary spell damage and trigger
-    /// TAKE_DAMAGE / DEAL_DAMAGE (e.g. Gunblade). Burns do not.
+    /// TAKE_DAMAGE / DEAL_DAMAGE (e.g. Gunblade, Hollowroot Staff, Galepiercer).
+    /// Burns do not.
     pub fn triggers_damage_listeners(self) -> bool {
         !matches!(
             self,

@@ -2516,15 +2516,20 @@ mod tests {
             let p2 = Player::new(2, Team::TEAM_2, gp.clone());
             board.borrow_mut().players.insert(Team::TEAM_1, p1.clone());
             board.borrow_mut().players.insert(Team::TEAM_2, p2.clone());
-            for (ut, team, pos, owner) in [
-                (UnitType::new("WARRIOR"), Team::TEAM_1, (3, 3), &p1),
-                (UnitType::new("ARCHER"), Team::TEAM_1, (2, 2), &p1),
-                (UnitType::new("WARRIOR"), Team::TEAM_2, (3, 4), &p2),
-                (UnitType::new("TANK"), Team::TEAM_2, (4, 4), &p2),
+            for (ut, team, pos) in [
+                (UnitType::new("WARRIOR"), Team::TEAM_1, (3, 3)),
+                (UnitType::new("ARCHER"), Team::TEAM_1, (2, 2)),
+                (UnitType::new("WARRIOR"), Team::TEAM_2, (3, 4)),
+                (UnitType::new("TANK"), Team::TEAM_2, (4, 4)),
             ] {
                 let u = crate::unit::Unit::new(ut, UnitRarity::COMMON, team, gp.clone());
-                owner.borrow_mut().units_on_board.insert(pos, Some(u.clone()));
-                board.borrow_mut().place_board_unit(&u, pos);
+                // Let place_board_unit register the unit in the player's
+                // units_on_board map and set its position; pre-inserting the
+                // same position would make add_unit_to_board reject the cell.
+                assert!(
+                    board.borrow_mut().place_board_unit(&u, pos),
+                    "unit should be placed at {pos:?}"
+                );
             }
             CombatEngine::new(board, p1, p2, Some(11), None, Some(gp))
         }
@@ -2536,9 +2541,12 @@ mod tests {
             manual.execute_delayed_frame();
         }
         assert_eq!(simulated.frame_number, manual.frame_number);
+        assert!(simulated.frame_number > 0, "combat should advance frames");
+        // `simulate_combat_max` also records the frame-0 START_EVENT, while
+        // the manual `execute_delayed_frame` loop does not.
         assert_eq!(
             simulated.combat_log.borrow().len(),
-            manual.combat_log.borrow().len()
+            manual.combat_log.borrow().len() + 1
         );
         let h1: f64 = units_of(&manual.player1)
             .iter()

@@ -896,7 +896,6 @@ impl Board {
         if targets.is_empty() {
             return f64::INFINITY;
         }
-        let w = self.width as usize;
         let dist = self.bfs_empty_distances(start);
         let mut min_dist = f64::INFINITY;
         for p in targets {
@@ -931,7 +930,6 @@ impl Board {
             }
             return shortest;
         }
-        let w = self.width as usize;
         let bfs = self.bfs_empty_distances(start);
         for pos in targets {
             let Some(idx) = self.cell_index(pos) else { continue };

@@ -1,0 +1,6 @@
+player_count: 4
+opponents: random
+learner_seat: 1
+max_episode_steps: 3000
+host_dll: null
+config_path: null

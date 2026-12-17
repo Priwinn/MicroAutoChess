@@ -1,4 +1,20 @@
-# MicroAutoChess
+# MicroAutoChess (Python & C# Archive)
+
+> [!NOTE]
+> **Archival Branch (`archive/python-csharp`)**
+> This branch archives the legacy **Python** (`src/`) and **C#** (`csharp/`, `MicroAutoChess.sln`) implementations of MicroAutoChess as of `8ddd0bb` before they were removed from the active `rust-port` branch. Active engine, UI, and RL host development has moved to Rust (`rust/`) on `rust-port`.
+
+## Archived Implementations
+- **C# (.NET 10)** — `csharp/` and `MicroAutoChess.sln`:
+  - `csharp/MicroAutoChess.Core`: 8-player auto-battler engine, headless match runner, RNG/forking, JSON `GameParams`, and JSONL replay.
+  - `csharp/MicroAutoChess.PvP` & `csharp/MicroAutoChess.AvaloniaApp`: Avalonia/Skia local PvP and PvE visualizers.
+  - `csharp/MicroAutoChess.RlHost` & `csharp/MicroAutoChess.Sweep`: RL JSON-lines bridge host and balance sweep runner.
+  - `csharp/MicroAutoChess.Tests`: xUnit test suite.
+  - `csharp/configs/`: frozen legacy JSON config snapshots (`default.json`, `variant-pool.json`).
+- **Python** — `src/`, `setup.py`, `requirements.txt`, `build_exe.ps1`:
+  - `src/core/`: original Python PvE game and combat visualizer.
+  - `src/native/`: C++ pathfinding extension (`setup.py`).
+  - `src/numba_classes/`: Numba-accelerated prototype classes.
 
 ## About
 MicroAutoChess is a lightweight research environment and proof-of-concept for auto-battler style games, inspired by Teamfight Tactics and MicroRTS. The project aims to provide a clean-room, minimal implementation for research and experiments in game AI, strategy, and automated playtesting. 

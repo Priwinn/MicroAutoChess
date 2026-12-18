@@ -1,0 +1,27 @@
+name: Royalty Brawler
+symbol: RB
+roles:
+  - tank
+shopOrder: 90
+baseStats:
+  health: 950
+  basicAD: 50
+  ad: 100
+  spellPower: 100
+  defense: 45
+  resistance: 45
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 90
+  baseAttackSpeed: 0.65
+  baseMoveSpeed: 2.5
+  initialMana: 30
+  spellName: smash_royalties
+traits:
+  - sound_mix
+  - frontline_growth
+forms:
+  platinum:
+    damageReductionBonus: 0.15
+rarity: UNCOMMON

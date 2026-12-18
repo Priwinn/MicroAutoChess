@@ -1,0 +1,61 @@
+name: Shuffled Ring
+description: Dashes to strike the target for {damage} physical damage and other enemies in a line for {damage_2} physical damage. Cycles through 4 modes each cast: Red (+20% bonus damage), Green (heal), Blue (+10 Mana), and Gold (+1 gold and +20% bonus damage).
+spellDelaySecs: 0.2
+range: 2
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: BLINK_TO_TARGET
+    target: TARGET
+  - kind: DAMAGE
+    target: TARGET
+    damageType: PHYSICAL
+    attackDamageBase: [210, 315, 475]
+    spellPowerBase: [30, 45, 70]
+  - kind: DAMAGE
+    target: ENEMIES_IN_LINE
+    radius: 2
+    lineWidth: 0.85
+    excludePrimary: true
+    damageType: PHYSICAL
+    attackDamageBase: [105, 157.5, 237.5]
+    spellPowerBase: [15, 22.5, 35]
+  - kind: DAMAGE
+    target: TARGET
+    castMod: 4
+    castModRem: 0
+    damageType: PHYSICAL
+    attackDamageBase: [42, 63, 95]
+    spellPowerBase: [6, 9, 14]
+  - kind: HEAL
+    target: CASTER
+    castMod: 4
+    castModRem: 1
+    attackDamageBase: [42, 63, 95]
+    spellPowerBase: [6, 9, 14]
+  - kind: GAIN_MANA
+    target: CASTER
+    castMod: 4
+    castModRem: 2
+    amount: 10.0
+  - kind: EMIT_META
+    target: CASTER
+    castMod: 4
+    castModRem: 3
+    metaKind: gold
+    metaAmount: 1.0
+  - kind: DAMAGE
+    target: TARGET
+    castMod: 4
+    castModRem: 3
+    damageType: PHYSICAL
+    attackDamageBase: [42, 63, 95]
+    spellPowerBase: [6, 9, 14]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.5
+  burstAlpha: 0.55
+  color: [90, 210, 255]

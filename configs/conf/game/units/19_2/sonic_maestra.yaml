@@ -3,6 +3,8 @@ symbol: SnM
 roles:
   - specialist
 shopOrder: 85
+costOverride: 7
+unlockable: true
 canAttack: false
 baseStats:
   health: 1000

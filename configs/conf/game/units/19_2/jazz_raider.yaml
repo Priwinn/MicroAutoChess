@@ -1,0 +1,26 @@
+name: Jazz Raider
+symbol: JR
+roles:
+  - specialist
+shopOrder: 93
+costOverride: 7
+unlockable: true
+baseStats:
+  health: 1300
+  basicAD: 70
+  ad: 100
+  spellPower: 100
+  defense: 65
+  resistance: 65
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 4
+  baseAttackSpeed: 0.90
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: beat_upswing
+traits:
+  - brass_groove
+  - blade_reaper
+rarity: LEGENDARY

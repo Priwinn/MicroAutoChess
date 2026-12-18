@@ -1,0 +1,46 @@
+name: Wildcard Brew
+passiveDescription: At combat start, if the shop was refreshed this round, grants 2 gold loot.
+description: For the next 5 attacks, gains 100% Attack Speed and throws cards dealing magic damage to the target and 2 nearby enemies.
+spellDelaySecs: 0.2
+range: 4
+ranged: false
+target:
+  kind: SELF
+passives:
+  - cause:
+      kind: COMBAT_START
+    effects:
+      - kind: EMIT_META
+        target: HOLDER
+        metaKind: gold
+        metaAmount: 2.0
+        metaRequireRerolled: true
+effects:
+  - kind: GRANT_CAUSE_EFFECTS
+    target: CASTER
+    durationSecs: 10.0
+    specialEffects:
+      - cause:
+          kind: BASIC_ATTACK
+        maxTriggers: 5
+        replaceBasicAttack: true
+        bonusStat: ATTACK_SPEED
+        bonusStatValue: 1.0
+        effects:
+          - kind: DAMAGE_TARGET
+            target: TARGET
+            damageType: MAGICAL
+            spellPowerBase: [110, 165, 2000]
+          - kind: DAMAGE_TARGET
+            target: N_NEAREST_ENEMIES
+            maxTargets: 2
+            excludePrimary: true
+            damageType: MAGICAL
+            spellPowerBase: [30, 45, 1000]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.5
+  burstAlpha: 0.50
+  color: [220, 70, 90]

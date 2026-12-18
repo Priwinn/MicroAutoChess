@@ -1,0 +1,24 @@
+name: Chime Traveler
+symbol: CT
+roles:
+  - carry
+shopOrder: 89
+baseStats:
+  health: 650
+  basicAD: 30
+  ad: 100
+  spellPower: 100
+  defense: 35
+  resistance: 35
+  range: 4
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 80
+  baseAttackSpeed: 0.75
+  baseMoveSpeed: 2.5
+  initialMana: 20
+  spellName: chime_wave
+traits:
+  - brass_groove
+  - strike_tempo
+rarity: RARE

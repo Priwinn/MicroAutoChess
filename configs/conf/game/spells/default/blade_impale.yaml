@@ -1,10 +1,20 @@
 name: Blade Impale
+passiveDescription: Every 8 takedowns, permanently gains 1 additional sword across rounds.
 description: Summons {hit_count} swords around the target and impales them, each dealing {damage} physical damage.
 spellDelaySecs: 0.3
 range: 1
 ranged: false
 target:
   kind: CURRENT_TARGET
+passives:
+  - cause:
+      kind: ON_KILL
+    effects:
+      - kind: EMIT_META
+        target: HOLDER
+        metaKind: unit_stack
+        metaKey: takedowns
+        metaAmount: 1.0
 effects:
   - kind: DAMAGE
     target: TARGET
@@ -12,6 +22,8 @@ effects:
     attackDamageBase: [26, 40, 63]
     spellPowerBase: [3, 5, 7]
     hitCount: 10
+    bonusHitsPerStackKey: takedowns
+    bonusHitsStackStep: 8
 visual:
   projectile: false
   showBurst: true

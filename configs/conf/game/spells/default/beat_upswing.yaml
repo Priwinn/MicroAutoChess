@@ -1,0 +1,53 @@
+name: Beat Upswing
+passiveDescription: Gains 1 to 4 Beats per attack (every 15 Beats grants a component and raises the threshold). Every 4 seconds, gains full Mana and casts.
+description: Gains a {shield_amount} Shield for {shield_duration} seconds and deals {damage} physical damage to enemies within 2 hexes. Then strikes the target 4 times for {damage_2} physical damage each (plus bonus AD damage per Beat).
+spellDelaySecs: 0.25
+range: 2
+ranged: false
+target:
+  kind: CURRENT_TARGET
+passives:
+  - cause:
+      kind: BASIC_ATTACK_HIT
+    effects:
+      - kind: EMIT_META
+        target: HOLDER
+        metaKind: unit_stack
+        metaKey: beats
+        metaAmount: 1.0
+        metaAmountRandomMax: 4
+        metaThresholdValue: 15.0
+        metaThresholdStep: 5.0
+        metaThresholdConsume: true
+        metaOnThresholdComponent: 1
+  - cause:
+      kind: EVERY_N_SECONDS
+      intervalSecs: 4.0
+    effects:
+      - kind: GAIN_MANA
+        target: HOLDER
+        value: 4.0
+effects:
+  - kind: SHIELD
+    target: CASTER
+    spellPowerBase: [250, 375, 40000]
+    durationSecs: 3.0
+  - kind: DAMAGE
+    target: ENEMIES_IN_RANGE_OF_CASTER
+    radius: 2
+    damageType: PHYSICAL
+    attackDamageBase: [225, 350, 4000]
+  - kind: DAMAGE
+    target: TARGET
+    hitCount: 4
+    damageType: PHYSICAL
+    attackDamageBase: [200, 300, 2600]
+    damagePerStackKey: beats
+    damagePerStackAdBase: [10, 15, 350]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 2.0
+  burstAlpha: 0.60
+  color: [240, 170, 60]

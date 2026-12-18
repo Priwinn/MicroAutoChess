@@ -1,0 +1,34 @@
+name: Smash Royalties
+description: Heals for {heal_amount} and deals {damage} magic damage in a 2-hex line. Quest: Gains 3 Fame (+1 per 10 player gold, up to +7) on cast; at 175 Fame, turns Platinum (+15% Durability) and grants 1 gold on cast instead.
+spellDelaySecs: 0.25
+range: 2
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: HEAL
+    target: CASTER
+    spellPowerBase: [300, 350, 550]
+  - kind: DAMAGE
+    target: ENEMIES_IN_LINE
+    radius: 2
+    lineWidth: 0.85
+    damageType: MAGICAL
+    spellPowerBase: [120, 180, 270]
+  - kind: EMIT_META
+    target: CASTER
+    metaKind: unit_stack
+    metaKey: fame
+    metaAmount: 3.0
+    metaPerGoldStep: 10
+    metaMaxGoldSteps: 7
+    metaThresholdValue: 175.0
+    metaOnThresholdForm: platinum
+    metaOnThresholdGold: 1
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.6
+  burstAlpha: 0.55
+  color: [120, 230, 170]

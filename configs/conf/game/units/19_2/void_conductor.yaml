@@ -3,6 +3,9 @@ symbol: VC
 roles:
   - fighter
 shopOrder: 86
+costOverride: 7
+boardSlots: 2
+unlockable: true
 baseStats:
   health: 2500
   basicAD: 140

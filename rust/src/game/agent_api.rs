@@ -110,7 +110,7 @@ impl PvPGameManager {
                 p.level,
                 p.experience,
                 p.xp_to_next_level(),
-                p.max_units_on_board,
+                p.effective_max_units_on_board(),
                 self.locked_shops.contains(&player_id),
                 self.is_player_alive(player_id),
             )
@@ -423,7 +423,7 @@ impl PvPGameManager {
             (
                 p.gold,
                 p.level,
-                p.max_units_on_board,
+                p.effective_max_units_on_board(),
                 p.team,
                 p.bench.values().filter(|u| u.is_some()).count() as i32,
                 p.used_board_slots(),

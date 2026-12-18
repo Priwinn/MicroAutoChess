@@ -135,7 +135,7 @@ impl Player {
             bench.insert(i, None);
         }
         let component_bag =
-            ComponentBag::new(&params.basic_item_types(), params.initial_component_bag_count);
+            ComponentBag::new(&params.bag_component_item_types(), params.initial_component_bag_count);
         let p = Player {
             player_id,
             team,
@@ -191,6 +191,35 @@ impl Player {
         }
     }
 
+    /// Effective board unit cap: base `max_units_on_board` plus any
+    /// `team_size_bonus` from equipped items on owned bench/board units and
+    /// (when `team_size_applies_in_inventory` is true) items in `item_inventory`.
+    pub fn effective_max_units_on_board(&self) -> i32 {
+        let mut bonus = 0i32;
+        for it in &self.item_inventory {
+            let ib = it.borrow();
+            if let Some(def) = ib.definition_ref(Some(&self.params)) {
+                if def.team_size_applies_in_inventory {
+                    bonus += def.team_size_bonus;
+                }
+            }
+        }
+        for u in self
+            .bench
+            .values()
+            .flatten()
+            .chain(self.units_on_board.values().flatten())
+        {
+            for it in &u.borrow().equipped_items {
+                let ib = it.borrow();
+                if let Some(def) = ib.definition_ref(Some(&self.params)) {
+                    bonus += def.team_size_bonus;
+                }
+            }
+        }
+        (self.max_units_on_board + bonus).max(0)
+    }
+
     /// Total board slots currently occupied (summing each unit's configured `boardSlots`).
     pub fn used_board_slots(&self) -> i32 {
         self.units_on_board
@@ -208,7 +237,7 @@ impl Player {
 
     pub fn add_unit_to_board(&mut self, unit: &UnitRef, position: Pos) -> bool {
         let need = self.params.unit_board_slots(&unit.borrow().unit_type);
-        if self.used_board_slots() + need > self.max_units_on_board {
+        if self.used_board_slots() + need > self.effective_max_units_on_board() {
             return false;
         }
         if let Some(Some(_)) = self.units_on_board.get(&position) {
@@ -225,7 +254,7 @@ impl Player {
             return self.add_unit_to_bench(unit, -1);
         }
         let need = self.params.unit_board_slots(&unit.borrow().unit_type);
-        if self.used_board_slots() + need <= self.max_units_on_board {
+        if self.used_board_slots() + need <= self.effective_max_units_on_board() {
             let mut i = 0;
             loop {
                 let pos = (i, 0);

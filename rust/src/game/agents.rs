@@ -128,7 +128,18 @@ fn equip_action_from_inventory(state: &PlayerGameState) -> Option<PlayerAction> 
                     unit.clone(),
                 ));
             }
-            if fallback.is_none() && (equipped_types.len() as i32) < state.params.max_item_slots {
+            let can_direct_equip = (equipped_types.len() as i32) < state.params.max_item_slots
+                && def_opt
+                    .map(|d| !d.unique || !equipped_types.contains(&item_type))
+                    .unwrap_or(true)
+                && def_opt
+                    .and_then(|d| d.grants_trait)
+                    .map(|gt| {
+                        !crate::traits::unit_traits_with_items(unit, Some(&state.params))
+                            .contains(&gt)
+                    })
+                    .unwrap_or(true);
+            if fallback.is_none() && can_direct_equip {
                 fallback = Some((item.clone(), unit.clone()));
             }
         }
@@ -156,7 +167,7 @@ fn bench_full(state: &PlayerGameState) -> bool {
 
 fn board_full(state: &PlayerGameState) -> bool {
     let p = state.player.borrow();
-    p.used_board_slots() >= p.max_units_on_board.max(0)
+    p.used_board_slots() >= p.effective_max_units_on_board()
 }
 
 fn try_place_one_shuffled(

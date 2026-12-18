@@ -1391,6 +1391,21 @@ impl GameParams {
             .collect()
     }
 
+    /// Standard component item types eligible for per-player `ComponentBag`
+    /// seeding, carousel refills, and PvE component bag draws (excludes
+    /// `inComponentBag: false` special crafting components).
+    pub fn bag_component_item_types(&self) -> Vec<ItemType> {
+        self.item_types()
+            .into_iter()
+            .filter(|it| {
+                self.item_definitions
+                    .get(it)
+                    .map(|d| !d.is_combined && !d.is_consumable && !d.is_special && d.in_component_bag)
+                    .unwrap_or(false)
+            })
+            .collect()
+    }
+
     /// Combined item types in configured order.
     pub fn combined_item_types(&self) -> Vec<ItemType> {
         self.item_types()

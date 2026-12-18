@@ -193,6 +193,8 @@ pub struct CombatEngine {
     pub team_rerolled_this_round: HashMap<Team, bool>,
     /// True for player-vs-player combats (false for PvE monster rounds).
     pub is_pvp_combat: bool,
+    /// Guard so `CauseKind::COMBAT_WON` fires at most once per combat.
+    combat_won_fired: bool,
 }
 
 /// Context for one cause/effect trigger.
@@ -308,6 +310,7 @@ impl CombatEngine {
             team_player_level: HashMap::from([(Team::TEAM_1, p1_level), (Team::TEAM_2, p2_level)]),
             team_rerolled_this_round: HashMap::from([(Team::TEAM_1, p1_rerolled), (Team::TEAM_2, p2_rerolled)]),
             is_pvp_combat: true,
+            combat_won_fired: false,
         };
         engine.set_teams();
         engine.apply_trait_bonuses();
@@ -1113,9 +1116,11 @@ impl CombatEngine {
                 !b.is_summon && b.team == Team::TEAM_2
             });
             if !t1_alive {
+                self.fire_combat_won(2);
                 return 2;
             }
             if !t2_alive {
+                self.fire_combat_won(1);
                 return 1;
             }
             // We just verified both sides are alive and the frame cap is not
@@ -1133,12 +1138,39 @@ impl CombatEngine {
             .filter(|u| u.borrow().is_alive())
             .map(|u| u.borrow().current_health)
             .sum();
-        if h1 > h2 {
+        let winner = if h1 > h2 {
             1
         } else if h2 > h1 {
             2
         } else {
             0
+        };
+        self.fire_combat_won(winner);
+        winner
+    }
+
+    /// Fire `CauseKind::COMBAT_WON` listeners once for all non-summon,
+    /// non-token units belonging to the winning team (`1` or `2`).
+    pub fn fire_combat_won(&mut self, winner: i32) {
+        if self.combat_won_fired || (winner != 1 && winner != 2) {
+            return;
+        }
+        self.combat_won_fired = true;
+        let winning_player = if winner == 1 {
+            self.player1.clone()
+        } else {
+            self.player2.clone()
+        };
+        let winners: Vec<UnitRef> = units_of(&winning_player)
+            .into_iter()
+            .filter(|u| {
+                let b = u.borrow();
+                !b.is_summon && !b.is_placeable_token()
+            })
+            .collect();
+        let ctx = ItemEffectCtx::default();
+        for u in &winners {
+            self.fire_item_effects(u, CauseKind::COMBAT_WON, &ctx);
         }
     }
 
@@ -2867,6 +2899,32 @@ impl CombatEngine {
                     continue;
                 };
                 for (fx_idx, fx) in def.special_effects.iter().enumerate() {
+                    if fx.cause.kind == CauseKind::AT_SECONDS {
+                        let key = (holder_id, item_id, fx_idx as i32);
+                        if self.item_once_used.contains(&key) {
+                            continue;
+                        }
+                        let target_frame = self.seconds_to_frames(fx.cause.at_secs.max(0.0));
+                        if self.frame_number < target_frame {
+                            continue;
+                        }
+                        self.item_once_used.insert(key);
+                        let source_label = format!("Item:{:?}", item_type);
+                        for (spec_idx, spec) in fx.effects.iter().enumerate() {
+                            self.apply_effect(
+                                holder,
+                                &source_label,
+                                StatusTag::Item,
+                                fx_idx,
+                                spec_idx,
+                                spec,
+                                fx.duration_secs,
+                                &frame_ctx,
+                                CauseKind::AT_SECONDS,
+                            );
+                        }
+                        continue;
+                    }
                     if fx.cause.kind != CauseKind::EVERY_N_SECONDS {
                         continue;
                     }
@@ -4293,6 +4351,8 @@ impl CombatEngine {
                         }
                         StatType::AD => (target.borrow().get_ad() - target.borrow().base_stats.ad).max(0.0),
                         StatType::SPELL_POWER => (target.borrow().get_spell_power() - target.borrow().base_stats.spell_power).max(0.0),
+                        StatType::DEFENSE => target.borrow().get_defense().max(0.0),
+                        StatType::RESISTANCE => target.borrow().get_resistance().max(0.0),
                         _ => 0.0,
                     };
                     let granted = bonus_val * spec.value;
@@ -4561,6 +4621,7 @@ impl CombatEngine {
             team_player_level: self.team_player_level.clone(),
             team_rerolled_this_round: self.team_rerolled_this_round.clone(),
             is_pvp_combat: self.is_pvp_combat,
+            combat_won_fired: self.combat_won_fired,
         };
 
         let remap = |u: &Option<UnitRef>| -> Option<UnitRef> {

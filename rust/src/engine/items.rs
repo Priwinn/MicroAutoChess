@@ -165,6 +165,8 @@ pub enum CauseKind {
     AT_SECONDS,
     /// Fires on both `TAKE_DAMAGE` and `DEAL_DAMAGE` using a single shared trigger counter.
     DAMAGE_TAKEN_OR_DEALT,
+    /// Fires once on the winning team's participating units when combat ends with a winner.
+    COMBAT_WON,
 }
 
 /// Trigger parameters for an item special effect.
@@ -688,6 +690,18 @@ pub struct ItemDefinition {
     /// When true (default), buying this item from the shop places it in `item_inventory`.
     #[serde(default = "default_true_item")]
     pub shop_keep_in_inventory: bool,
+    /// Whether this component enters per-player `ComponentBag` draws and carousel refills.
+    #[serde(default = "default_true_item")]
+    pub in_component_bag: bool,
+    /// When true, a single unit cannot equip more than one copy of this item.
+    #[serde(default)]
+    pub unique: bool,
+    /// Bonus maximum team size (`effective_max_units_on_board`) granted by owning this item.
+    #[serde(default)]
+    pub team_size_bonus: i32,
+    /// When true, `team_size_bonus` counts even while the item sits unequipped in `item_inventory`.
+    #[serde(default)]
+    pub team_size_applies_in_inventory: bool,
 }
 
 fn default_true_item() -> bool {
@@ -772,6 +786,10 @@ impl Item {
             shop_unique: false,
             shop_counter_key: None,
             shop_keep_in_inventory: true,
+            in_component_bag: true,
+            unique: false,
+            team_size_bonus: 0,
+            team_size_applies_in_inventory: false,
         }
     }
 }
@@ -1211,6 +1229,7 @@ pub fn describe_special_effect(fx: &ItemSpecialEffect) -> String {
         CauseKind::ENEMY_BELOW_HP => "When an enemy drops below HP threshold".to_string(),
         CauseKind::AT_SECONDS => format!("At {}s", fmt_num(fx.cause.at_secs)),
         CauseKind::DAMAGE_TAKEN_OR_DEALT => "On taking or dealing damage".to_string(),
+        CauseKind::COMBAT_WON => "On winning combat".to_string(),
     };
     let effs: Vec<String> = fx
         .effects

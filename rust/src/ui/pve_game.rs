@@ -343,7 +343,7 @@ impl PvEGame {
                 (
                     board.is_empty_cell(pos),
                     p.units_on_board.values().filter(|u| u.is_some()).count() as i32,
-                    p.max_units_on_board,
+                    p.effective_max_units_on_board(),
                 )
             };
             if dest_empty && count >= max_units {

@@ -121,7 +121,7 @@ impl PvPGameManager {
                     let need = self.params.unit_board_slots(&ut);
                     let cap_ok = {
                         let pb = player.borrow();
-                        ignore_cap || pb.used_board_slots() + need <= pb.max_units_on_board
+                        ignore_cap || pb.used_board_slots() + need <= pb.effective_max_units_on_board()
                     };
                     if !cap_ok {
                         last_err = Some("Board unit cap reached".into());

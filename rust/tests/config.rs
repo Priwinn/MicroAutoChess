@@ -1143,7 +1143,8 @@ fn wave_p2_selectors_emblems_and_upgrades_test() {
         .filter(|d| d.grants_trait.is_some())
         .count();
     assert_eq!(emblem_count, 28, "expected 28 overlay emblems");
-    assert_eq!(gp.basic_item_types().len(), def_basics.len());
+    assert_eq!(gp.bag_component_item_types().len(), def.bag_component_item_types().len());
+    assert_eq!(gp.basic_item_types().len(), def_basics.len() + 2);
     assert_eq!(gp.combined_item_types().len(), def_combined.len());
     assert!(!gp.basic_item_types().contains(&bias_ty));
     assert!(!gp.basic_item_types().contains(&emb_ty));
@@ -2010,4 +2011,367 @@ fn wave_p6_bespoke_ui_shop_items_hex_overlay_and_level11_test() {
     assert!(p2.borrow().gold > g2, "cashout must grant gold");
     assert_eq!(p2.borrow().item_inventory.len(), i2 + 1, "120 Bling cashout must grant 1 component");
     assert!(!p2.borrow().trait_counters.contains_key("bling"), "cashout must clear Bling");
+}
+
+#[test]
+fn step3a_special_components_command_items_and_emblems_test() {
+    use microautochess::board::{Board, BoardKind};
+    use microautochess::combat::{CombatEngine, CombatMetaEvent};
+    use microautochess::dto::{PlayerAction, PlayerActionType};
+    use microautochess::items::{Item, ItemType};
+    use microautochess::manager::PvPGameManager;
+    use microautochess::player::Player;
+    use microautochess::traits;
+    use microautochess::types::{PvPGamePhase, UnitRarity};
+    use microautochess::unit::Unit;
+    use std::cell::RefCell;
+
+    let gp = Rc::new(GameParams::with_roster_overlay("19_2").unwrap());
+    gp.validate().unwrap();
+
+    // 1. Special components excluded from bag_component_item_types() and ComponentBag,
+    //    but included in basic_item_types() for recipe crafting.
+    let gt = ItemType::new("golden_turner");
+    let gsk = ItemType::new("gilded_skillet");
+    let bag_types = gp.bag_component_item_types();
+    let craft_types = gp.basic_item_types();
+    assert_eq!(bag_types.len(), 8);
+    assert_eq!(craft_types.len(), 10);
+    assert!(!bag_types.contains(&gt));
+    assert!(!bag_types.contains(&gsk));
+    assert!(craft_types.contains(&gt));
+    assert!(craft_types.contains(&gsk));
+
+    let p = Player::new(1, Team::TEAM_1, gp.clone());
+    assert_eq!(p.borrow().component_bag.count(gt), 0);
+    assert_eq!(p.borrow().component_bag.count(gsk), 0);
+    assert_eq!(p.borrow().component_bag.total(), 8 * gp.initial_component_bag_count);
+
+    // 2. All 16 craftable emblem recipes + 3 command-item recipes resolve cleanly,
+    //    and all 28 emblems are unique: true.
+    let expected_recipes = [
+        ("golden_turner", "golden_turner", "sovereign_diadem"),
+        ("golden_turner", "gilded_skillet", "commander_cloak"),
+        ("gilded_skillet", "gilded_skillet", "strategist_buckler"),
+        ("golden_turner", "warriors_blade", "emblem_iron_metal"),
+        ("golden_turner", "huntsman_bow", "emblem_symphony"),
+        ("golden_turner", "linked_mail", "emblem_steel_encore"),
+        ("golden_turner", "warding_cloak", "emblem_volt_spark"),
+        ("golden_turner", "archmage_rod", "emblem_star_idols"),
+        ("golden_turner", "mana_spring", "emblem_summer_band"),
+        ("golden_turner", "ogre_belt", "emblem_sound_mix"),
+        ("golden_turner", "keen_gloves", "emblem_heavy_chord"),
+        ("gilded_skillet", "warriors_blade", "emblem_chart_topper"),
+        ("gilded_skillet", "huntsman_bow", "emblem_strike_tempo"),
+        ("gilded_skillet", "linked_mail", "emblem_guard_core"),
+        ("gilded_skillet", "warding_cloak", "emblem_blade_reaper"),
+        ("gilded_skillet", "archmage_rod", "emblem_spell_focus"),
+        ("gilded_skillet", "mana_spring", "emblem_virtuoso"),
+        ("gilded_skillet", "ogre_belt", "emblem_frontline_growth"),
+        ("gilded_skillet", "keen_gloves", "emblem_spell_crit"),
+    ];
+    for (a, b, out) in expected_recipes {
+        assert_eq!(
+            gp.get_recipe(ItemType::new(a), ItemType::new(b)),
+            Some(ItemType::new(out)),
+            "recipe {a} + {b} -> {out}"
+        );
+        assert_eq!(
+            gp.get_recipe(ItemType::new(b), ItemType::new(a)),
+            Some(ItemType::new(out)),
+            "reverse recipe {b} + {a} -> {out}"
+        );
+    }
+    let emblems: Vec<_> = gp
+        .item_definitions
+        .values()
+        .filter(|d| d.grants_trait.is_some())
+        .collect();
+    assert_eq!(emblems.len(), 28);
+    assert!(emblems.iter().all(|d| d.unique), "all 28 emblems must be unique");
+
+    // Unique symbols check across all loaded items.
+    let mut seen_symbols: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    for (it, d) in &gp.item_definitions {
+        seen_symbols
+            .entry(d.symbol.clone())
+            .or_default()
+            .push(it.as_str().to_string());
+    }
+    for key in ["golden_turner", "gilded_skillet", "sovereign_diadem", "commander_cloak", "strategist_buckler"] {
+        let sym = &gp.item_definitions[&ItemType::new(key)].symbol;
+        assert_eq!(
+            seen_symbols[sym].len(),
+            1,
+            "symbol {sym} for {key} collided: {:?}",
+            seen_symbols[sym]
+        );
+    }
+
+    // 3. Unique enforcement & same-trait auto-detach in handle_equip_item.
+    let mut mgr = PvPGameManager::new(2, Some(gp.clone()), Some(1337));
+    mgr.start_game();
+    mgr.phase = PvPGamePhase::PREPARATION;
+    let p1 = mgr.get_player(1);
+    let b1 = mgr.get_board(1);
+    p1.borrow_mut().max_units_on_board = 2;
+    p1.borrow_mut().item_inventory.clear();
+
+    let equip = |m: &mut PvPGameManager, item: microautochess::ItemRef, unit: microautochess::UnitRef| {
+        let mut act = PlayerAction::new(1, PlayerActionType::EQUIP_ITEM);
+        act.equip_item = Some(item);
+        act.equip_target_unit = Some(unit);
+        m.enqueue_action(act);
+        m.process_pending_actions();
+        m.get_last_action_result(1).unwrap()
+    };
+
+    let unit_a = Unit::new(UnitType::new("pit_brawler"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    assert!(b1.borrow_mut().place_board_unit(&unit_a, (0, 0)));
+    // Confirm pit_brawler natively has steel_encore.
+    assert!(
+        traits::unit_traits_with_items(&unit_a, Some(&gp))
+            .iter()
+            .any(|t| t.as_str() == "steel_encore")
+    );
+
+    // Direct equip of same-trait emblem is rejected.
+    let se_emb1 = Rc::new(RefCell::new(Item::new(ItemType::new("emblem_steel_encore"))));
+    p1.borrow_mut().item_inventory.push(se_emb1.clone());
+    let r = equip(&mut mgr, se_emb1.clone(), unit_a.clone());
+    assert!(!r.success, "direct equip of same-trait emblem must fail");
+    assert_eq!(unit_a.borrow().equipped_items.len(), 0);
+
+    // Crafting same-trait emblem (GT + linked_mail -> emblem_steel_encore) onto unit_a auto-detaches to inventory.
+    let gt1 = Rc::new(RefCell::new(Item::new(gt)));
+    let lm1 = Rc::new(RefCell::new(Item::new(ItemType::new("linked_mail"))));
+    p1.borrow_mut().item_inventory.push(gt1.clone());
+    p1.borrow_mut().item_inventory.push(lm1.clone());
+    assert!(equip(&mut mgr, gt1, unit_a.clone()).success);
+    assert!(equip(&mut mgr, lm1, unit_a.clone()).success);
+    assert_eq!(unit_a.borrow().equipped_items.len(), 0, "same-trait crafted emblem must auto-detach");
+    assert!(
+        p1.borrow()
+            .item_inventory
+            .iter()
+            .any(|i| i.borrow().item_type == ItemType::new("emblem_steel_encore")),
+        "detached emblem must appear in item_inventory"
+    );
+
+    // Direct equip of a foreign unique emblem works once, second copy is rejected.
+    let sf_emb1 = Rc::new(RefCell::new(Item::new(ItemType::new("emblem_spell_focus"))));
+    let sf_emb2 = Rc::new(RefCell::new(Item::new(ItemType::new("emblem_spell_focus"))));
+    p1.borrow_mut().item_inventory.push(sf_emb1.clone());
+    p1.borrow_mut().item_inventory.push(sf_emb2.clone());
+    assert!(equip(&mut mgr, sf_emb1, unit_a.clone()).success);
+    assert!(!equip(&mut mgr, sf_emb2, unit_a.clone()).success, "duplicate unique emblem direct equip must fail");
+
+    // Crafting a second copy of an already-equipped unique emblem auto-detaches to inventory.
+    let gsk1 = Rc::new(RefCell::new(Item::new(gsk)));
+    let rod1 = Rc::new(RefCell::new(Item::new(ItemType::new("archmage_rod"))));
+    p1.borrow_mut().item_inventory.push(gsk1.clone());
+    p1.borrow_mut().item_inventory.push(rod1.clone());
+    assert!(equip(&mut mgr, gsk1, unit_a.clone()).success);
+    assert!(equip(&mut mgr, rod1, unit_a.clone()).success);
+    assert_eq!(
+        unit_a
+            .borrow()
+            .equipped_items
+            .iter()
+            .filter(|i| i.borrow().item_type == ItemType::new("emblem_spell_focus"))
+            .count(),
+        1,
+        "unit must still hold only 1 copy of the unique emblem"
+    );
+    assert_eq!(
+        p1.borrow()
+            .item_inventory
+            .iter()
+            .filter(|i| i.borrow().item_type == ItemType::new("emblem_spell_focus"))
+            .count(),
+        2,
+        "crafted duplicate unique emblem must detach into inventory"
+    );
+
+    // 4. effective_max_units_on_board counts inventory AND equipped teamSizeBonus stackably.
+    assert_eq!(p1.borrow().effective_max_units_on_board(), 2);
+    let sd = Rc::new(RefCell::new(Item::new(ItemType::new("sovereign_diadem"))));
+    let cc = Rc::new(RefCell::new(Item::new(ItemType::new("commander_cloak"))));
+    p1.borrow_mut().item_inventory.push(sd.clone());
+    assert_eq!(p1.borrow().effective_max_units_on_board(), 3, "unequipped SD grants +1");
+    p1.borrow_mut().item_inventory.push(cc.clone());
+    assert_eq!(p1.borrow().effective_max_units_on_board(), 4, "SD + CC stack to +2");
+    assert!(equip(&mut mgr, sd, unit_a.clone()).success);
+    assert_eq!(p1.borrow().effective_max_units_on_board(), 4, "equipped SD + inventory CC still +2");
+
+    // Board placement actually honors the bonus cap (3rd unit fits with max_units_on_board = 2).
+    let u2 = Unit::new(UnitType::new("fawn_guard"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let u3 = Unit::new(UnitType::new("umbra"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let u4 = Unit::new(UnitType::new("beach_croc"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let u5 = Unit::new(UnitType::new("gem_guardian"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    assert!(b1.borrow_mut().place_board_unit(&u2, (1, 0)));
+    assert!(b1.borrow_mut().place_board_unit(&u3, (2, 0)));
+    assert!(b1.borrow_mut().place_board_unit(&u4, (3, 0)));
+    assert!(!b1.borrow_mut().place_board_unit(&u5, (4, 0)), "5th unit exceeds effective cap 4");
+
+    // 5. 10% combat-equipped gold triggers on all 3 command items.
+    let run_trigger_once = |item_key: &str, seed: i32, is_pvp: bool, p1_strong: bool, max_frames: i32| -> i32 {
+        let board = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+        let tp1 = Player::new(1, Team::TEAM_1, gp.clone());
+        let tp2 = Player::new(2, Team::TEAM_2, gp.clone());
+        tp1.borrow_mut().max_units_on_board = 4;
+        tp2.borrow_mut().max_units_on_board = 4;
+        let a = Unit::new(UnitType::new("umbra"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+        let b = Unit::new(UnitType::new("umbra"), UnitRarity::COMMON, Team::TEAM_2, gp.clone());
+        {
+            let mut ab = a.borrow_mut();
+            let mut bb = b.borrow_mut();
+            ab.base_stats.max_mana = 0.0;
+            bb.base_stats.max_mana = 0.0;
+            ab.base_stats.ad = 100.0;
+            bb.base_stats.ad = 100.0;
+            if p1_strong {
+                ab.base_stats.health = 100_000.0;
+                ab.current_health = 100_000.0;
+                ab.base_stats.basic_ad = 10_000.0;
+                bb.base_stats.health = 1.0;
+                bb.current_health = 1.0;
+                bb.base_stats.basic_ad = 1.0;
+            } else {
+                ab.base_stats.health = 1.0;
+                ab.current_health = 1.0;
+                ab.base_stats.basic_ad = 1.0;
+                bb.base_stats.health = 100_000.0;
+                bb.current_health = 100_000.0;
+                bb.base_stats.basic_ad = 10_000.0;
+            }
+        }
+        if !item_key.is_empty() {
+            a.borrow_mut()
+                .equipped_items
+                .push(Rc::new(RefCell::new(Item::new(ItemType::new(item_key)))));
+        }
+        board.borrow_mut().players.insert(Team::TEAM_1, tp1.clone());
+        board.borrow_mut().players.insert(Team::TEAM_2, tp2.clone());
+        board.borrow_mut().place_board_unit(&a, (0, 3));
+        board.borrow_mut().place_board_unit(&b, (0, 4));
+        let mut engine = CombatEngine::new(board, tp1, tp2, Some(seed), None, Some(gp.clone()));
+        engine.is_pvp_combat = is_pvp;
+        let _ = engine.simulate_combat_max(max_frames);
+        engine
+            .meta_events
+            .iter()
+            .filter(|ev| matches!(ev, CombatMetaEvent::GrantGold { team: Team::TEAM_1, amount: 1 }))
+            .count() as i32
+    };
+
+    // Sovereign Diadem: drops on ~10% of winning PvP combats (not 0%, not 100%),
+    // and never drops on PvE or on loss (verified on the exact same dropping seed).
+    let mut sd_drops = 0;
+    let mut sd_drop_seed = None;
+    for seed in 1..=30 {
+        let d = run_trigger_once("sovereign_diadem", seed, true, true, 60);
+        if d > 0 && sd_drop_seed.is_none() {
+            sd_drop_seed = Some(seed);
+        }
+        sd_drops += d;
+    }
+    let sd_seed = sd_drop_seed.expect("sovereign_diadem should drop gold at least once in 30 seeds");
+    assert!(sd_drops < 30, "sovereign_diadem drop must be probabilistic (~10%), got {sd_drops}/30");
+    assert_eq!(run_trigger_once("sovereign_diadem", sd_seed, false, true, 60), 0, "SD win gold requires PvP");
+    assert_eq!(run_trigger_once("sovereign_diadem", sd_seed, true, false, 60), 0, "SD must not drop on loss");
+
+    // Commander Cloak: drops on ~10% of combats at 10s, 0 before 10s.
+    let mut cc_drops = 0;
+    let mut cc_early = 0;
+    for seed in 1..=30 {
+        let board = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+        let tp1 = Player::new(1, Team::TEAM_1, gp.clone());
+        let tp2 = Player::new(2, Team::TEAM_2, gp.clone());
+        let a = Unit::new(UnitType::new("umbra"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+        let b = Unit::new(UnitType::new("umbra"), UnitRarity::COMMON, Team::TEAM_2, gp.clone());
+        {
+            let mut ab = a.borrow_mut();
+            let mut bb = b.borrow_mut();
+            ab.base_stats.max_mana = 0.0;
+            bb.base_stats.max_mana = 0.0;
+            ab.base_stats.health = 100_000.0;
+            ab.current_health = 100_000.0;
+            ab.base_stats.basic_ad = 1.0;
+            bb.base_stats.health = 100_000.0;
+            bb.current_health = 100_000.0;
+            bb.base_stats.basic_ad = 1.0;
+        }
+        a.borrow_mut()
+            .equipped_items
+            .push(Rc::new(RefCell::new(Item::new(ItemType::new("commander_cloak")))));
+        board.borrow_mut().players.insert(Team::TEAM_1, tp1.clone());
+        board.borrow_mut().players.insert(Team::TEAM_2, tp2.clone());
+        board.borrow_mut().place_board_unit(&a, (0, 3));
+        board.borrow_mut().place_board_unit(&b, (0, 4));
+        let mut engine = CombatEngine::new(board, tp1, tp2, Some(seed), None, Some(gp.clone()));
+        let early_frames = engine.seconds_to_frames(9.0);
+        let full_frames = engine.seconds_to_frames(11.0);
+        for _ in 0..early_frames {
+            engine.execute_delayed_frame();
+        }
+        cc_early += engine
+            .meta_events
+            .iter()
+            .filter(|ev| matches!(ev, CombatMetaEvent::GrantGold { team: Team::TEAM_1, amount: 1 }))
+            .count();
+        for _ in early_frames..full_frames {
+            engine.execute_delayed_frame();
+        }
+        cc_drops += engine
+            .meta_events
+            .iter()
+            .filter(|ev| matches!(ev, CombatMetaEvent::GrantGold { team: Team::TEAM_1, amount: 1 }))
+            .count();
+    }
+    assert_eq!(cc_early, 0, "CC must not drop gold before 10s");
+    assert!(cc_drops >= 1 && cc_drops < 30, "expected probabilistic CC 10s drops in 30 seeds, got {cc_drops}");
+
+    // Strategist Buckler: drops on ~10% of holder deaths, never when surviving.
+    let mut stb_drops = 0;
+    let mut stb_drop_seed = None;
+    for seed in 1..=30 {
+        let d = run_trigger_once("strategist_buckler", seed, true, false, 60);
+        if d > 0 && stb_drop_seed.is_none() {
+            stb_drop_seed = Some(seed);
+        }
+        stb_drops += d;
+    }
+    let stb_seed = stb_drop_seed.expect("strategist_buckler should drop gold at least once in 30 seeds");
+    assert!(stb_drops < 30, "strategist_buckler drop must be probabilistic (~10%), got {stb_drops}/30");
+    assert_eq!(run_trigger_once("strategist_buckler", stb_seed, true, true, 60), 0, "StB must not drop when holder survives");
+
+    // 6. Guard Core emblem converts 20% of total Defense->AD and Resistance->SP in combat.
+    let board = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let tp1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let tp2 = Player::new(2, Team::TEAM_2, gp.clone());
+    let gc_u = Unit::new(UnitType::new("umbra"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let opp = Unit::new(UnitType::new("umbra"), UnitRarity::COMMON, Team::TEAM_2, gp.clone());
+    let base_ad = gc_u.borrow().get_ad();
+    let base_sp = gc_u.borrow().get_spell_power();
+    gc_u.borrow_mut()
+        .equipped_items
+        .push(Rc::new(RefCell::new(Item::new(ItemType::new("emblem_guard_core")))));
+    let def_with_emb = gc_u.borrow().get_defense();
+    let res_with_emb = gc_u.borrow().get_resistance();
+    board.borrow_mut().players.insert(Team::TEAM_1, tp1.clone());
+    board.borrow_mut().players.insert(Team::TEAM_2, tp2.clone());
+    board.borrow_mut().place_board_unit(&gc_u, (0, 3));
+    board.borrow_mut().place_board_unit(&opp, (0, 4));
+    let mut engine = CombatEngine::new(board, tp1, tp2, Some(7), None, Some(gp.clone()));
+    engine.execute_delayed_frame();
+    assert!(
+        (gc_u.borrow().get_ad() - (base_ad + 0.2 * def_with_emb)).abs() < 1e-4,
+        "guard core emblem should add 20% Defense as AD"
+    );
+    assert!(
+        (gc_u.borrow().get_spell_power() - (base_sp + 0.2 * res_with_emb)).abs() < 1e-4,
+        "guard core emblem should add 20% Resistance as SP"
+    );
 }

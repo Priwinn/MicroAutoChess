@@ -2832,7 +2832,7 @@ impl PvPUi {
                 for p in b.players.values() {
                     let pb = p.borrow();
                     let cnt = pb.used_board_slots();
-                    if cnt > pb.max_units_on_board {
+                    if cnt > pb.effective_max_units_on_board() {
                         for (pos, u) in pb.units_on_board.iter().filter_map(|(pos, u)| u.as_ref().map(|u| (pos, u))) {
                             if u.borrow().overflow_pending {
                                 s.insert(*pos);

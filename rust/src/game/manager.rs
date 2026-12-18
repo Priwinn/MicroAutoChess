@@ -1300,12 +1300,43 @@ impl PvPGameManager {
                 }
                 if let Some(recipe) = self.params.get_recipe(existing.borrow().item_type, item.borrow().item_type) {
                     let combined = Rc::new(RefCell::new(Item::new(recipe)));
-                    let combined_name = combined.borrow().get_definition(Some(&self.params)).name;
-                    unit.borrow_mut().equipped_items[i] = combined;
+                    let combined_def = combined.borrow().get_definition(Some(&self.params));
+                    let combined_name = combined_def.name.clone();
+                    let dup_unique = combined_def.unique
+                        && equipped
+                            .iter()
+                            .enumerate()
+                            .any(|(j, ex)| j != i && ex.borrow().item_type == recipe);
+                    let already_has_trait = combined_def
+                        .grants_trait
+                        .map(|gt| traits::unit_traits_with_items(unit, Some(&self.params)).contains(&gt))
+                        .unwrap_or(false);
                     player.borrow_mut().item_inventory.retain(|x| !Rc::ptr_eq(x, item));
+                    let detached = dup_unique || already_has_trait;
+                    if detached {
+                        unit.borrow_mut().equipped_items.remove(i);
+                        player.borrow_mut().item_inventory.push(combined);
+                    } else {
+                        unit.borrow_mut().equipped_items[i] = combined;
+                    }
                     traits::recalculate_trait_bonuses(&player);
+                    let board = self.get_board(action.player_id);
+                    traits::reconcile_trait_tokens(&player, &board, Some(&mut self.rng));
+                    traits::reconcile_trait_hex_overlays(&player, &board, Some(&mut self.rng));
+                    self.reconcile_trait_choices(action.player_id);
+                    self.sync_bonus_max_level(action.player_id);
+                    self.evaluate_unlocks(action.player_id, false);
                     self.action_log
                         .push(format!("[Round {}] {}", self.current_round, action_display(action)));
+                    if detached {
+                        return PlayerActionResult::ok(&format!(
+                            "Combined {} + {} into {} on {:?} (detached to inventory)",
+                            ex_def.name,
+                            item_def.name,
+                            combined_name,
+                            unit.borrow().unit_type
+                        ));
+                    }
                     return PlayerActionResult::ok(&format!(
                         "Combined {} + {} into {} on {:?}",
                         ex_def.name,
@@ -1314,6 +1345,26 @@ impl PvPGameManager {
                         unit.borrow().unit_type
                     ));
                 }
+            }
+        }
+        if item_def.unique
+            && unit
+                .borrow()
+                .equipped_items
+                .iter()
+                .any(|ex| ex.borrow().item_type == item.borrow().item_type)
+        {
+            return PlayerActionResult::fail(&format!(
+                "Unit already has unique item {}",
+                item_def.name
+            ));
+        }
+        if let Some(gt) = item_def.grants_trait {
+            if traits::unit_traits_with_items(unit, Some(&self.params)).contains(&gt) {
+                return PlayerActionResult::fail(&format!(
+                    "Unit already has the {} trait",
+                    gt.as_str()
+                ));
             }
         }
         if (unit.borrow().equipped_items.len() as i32) >= self.params.max_item_slots {
@@ -1666,7 +1717,7 @@ impl PvPGameManager {
         with_hp.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
         self.carousel_order = with_hp.iter().map(|(pid, _)| *pid).collect();
         let combined: Vec<ItemType> = self.params.combined_item_types();
-        let basics = self.params.basic_item_types();
+        let basics = self.params.bag_component_item_types();
         self.carousel_entries = alive
             .iter()
             .map(|_| {
@@ -1743,7 +1794,7 @@ impl PvPGameManager {
                     normal += self.params.unit_board_slots(&u.borrow().unit_type);
                 }
             }
-            (normal, p.max_units_on_board.max(0), overflow)
+            (normal, p.effective_max_units_on_board(), overflow)
         };
         for u in overflow_units {
             let need = self.params.unit_board_slots(&u.borrow().unit_type);
@@ -1938,7 +1989,7 @@ impl PvPGameManager {
             v.sort();
             v
         };
-        let basics = self.params.basic_item_types();
+        let basics = self.params.bag_component_item_types();
         for pid in &alive_sorted {
             let player = self.get_player(*pid);
             let mut pb = player.borrow_mut();
@@ -2055,6 +2106,7 @@ impl PvPGameManager {
             .combat_engines
             .get_mut(&pairing.player1_id)
             .map(|e| {
+                e.fire_combat_won(result);
                 (
                     std::mem::take(&mut e.meta_events),
                     e.team_total_damage_dealt.clone(),

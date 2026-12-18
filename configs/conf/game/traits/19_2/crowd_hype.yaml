@@ -6,10 +6,12 @@ breakpoints:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
-          kind: ON_KILL
-          count: 2
+          kind: DAMAGE_TAKEN_OR_DEALT
         effects:
           - kind: EMIT_META
             target: HOLDER
-            metaKind: gold
-            metaAmount: 1
+            metaKind: player_counter
+            metaKey: hype
+            metaAmount: 0.0004
+            metaScaleByDamage: true
+            metaRequirePvp: true

@@ -1,4 +1,11 @@
 name: Volt Spark
+rewardTrack:
+  counterKey: volt_spark_combats
+  repeatable: true
+  thresholds:
+    - value: 2
+      gold: 3
+      components: 1
 breakpoints:
   - requiredCount: 3
     bonuses:
@@ -94,11 +101,15 @@ breakpoints:
         grantDurationSecs: 0
         cause:
           kind: COMBAT_START
+          teamLimitKey: volt_spark_combat_tick
+          teamLimit: 1
         effects:
           - kind: EMIT_META
             target: HOLDER
-            metaKind: gold
-            metaAmount: 2
+            metaKind: player_counter
+            metaKey: volt_spark_combats
+            metaAmount: 1
+            metaRequirePvp: true
         oncePerCombat: true
   - requiredCount: 10
     bonuses:
@@ -138,11 +149,15 @@ breakpoints:
         grantDurationSecs: 0
         cause:
           kind: COMBAT_START
+          teamLimitKey: volt_spark_combat_tick
+          teamLimit: 1
         effects:
           - kind: EMIT_META
             target: HOLDER
-            metaKind: gold
-            metaAmount: 2
+            metaKind: player_counter
+            metaKey: volt_spark_combats
+            metaAmount: 1
+            metaRequirePvp: true
         oncePerCombat: true
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0

@@ -1,0 +1,15 @@
+name: Stage Beacon
+description: Placeable board token that empowers adjacent allies.
+spellDelaySecs: 0.0
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects: []
+visual:
+  projectile: false
+  showBurst: false
+  burstAnchor: SOURCE
+  burstRadius: 1.0
+  burstAlpha: 0.2
+  color: [255, 225, 130]

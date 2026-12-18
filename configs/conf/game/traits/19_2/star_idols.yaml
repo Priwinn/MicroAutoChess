@@ -254,10 +254,12 @@ breakpoints:
             target: ALL_ENEMIES
             status: stun
             durationSecs: 0.8
-          - kind: DAMAGE_TARGET
+          - kind: APPLY_STATUS
             target: ALL_ENEMIES
+            status: dot
             damageType: MAGICAL
-            valuePct: 0.10
+            valuePct: 0.0125
+            durationSecs: 8.0
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
@@ -287,10 +289,12 @@ breakpoints:
             target: ALL_ENEMIES
             status: stun
             durationSecs: 0.8
-          - kind: DAMAGE_TARGET
+          - kind: APPLY_STATUS
             target: ALL_ENEMIES
+            status: dot
             damageType: MAGICAL
-            valuePct: 0.10
+            valuePct: 0.0125
+            durationSecs: 8.0
   - requiredCount: 21
     specialEffects:
       - scope: TRAIT_OWNERS
@@ -336,10 +340,12 @@ breakpoints:
             target: ALL_ENEMIES
             status: stun
             durationSecs: 0.8
-          - kind: DAMAGE_TARGET
+          - kind: APPLY_STATUS
             target: ALL_ENEMIES
+            status: dot
             damageType: MAGICAL
-            valuePct: 0.10
+            valuePct: 0.0125
+            durationSecs: 8.0
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
@@ -369,7 +375,9 @@ breakpoints:
             target: ALL_ENEMIES
             status: stun
             durationSecs: 0.8
-          - kind: DAMAGE_TARGET
+          - kind: APPLY_STATUS
             target: ALL_ENEMIES
+            status: dot
             damageType: MAGICAL
-            valuePct: 0.10
+            valuePct: 0.0125
+            durationSecs: 8.0

@@ -1,78 +1,155 @@
 name: Stage Lead
 breakpoints:
   - requiredCount: 2
+    grantedTokens:
+      - unitType: spotlight_hex
+        count: 1
+        placement: RANDOM_BACK_CORNER
     specialEffects:
-      - scope: TRAIT_OWNERS
+      - scope: ALL_TEAM
         grantDurationSecs: 0
         cause:
-          kind: EVERY_N_SECONDS
-          intervalSecs: 5.0
+          kind: COMBAT_START
+          requireAdjacentUnitType: spotlight_hex
         effects:
           - kind: GAIN_STAT
             target: HOLDER
             stat: AD
             value: 6
-            maxStacks: 10
+            maxStacks: 20
             durationSecs: 0
           - kind: GAIN_STAT
             target: HOLDER
             stat: SPELL_POWER
             value: 6
-            maxStacks: 10
+            maxStacks: 20
+            durationSecs: 0
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 5.0
+          requireAdjacentUnitType: spotlight_hex
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: AD
+            value: 6
+            maxStacks: 20
+            durationSecs: 0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: SPELL_POWER
+            value: 6
+            maxStacks: 20
             durationSecs: 0
   - requiredCount: 3
+    grantedTokens:
+      - unitType: spotlight_hex
+        count: 1
+        placement: RANDOM_BACK_CORNER
     specialEffects:
-      - scope: TRAIT_OWNERS
+      - scope: ALL_TEAM
         grantDurationSecs: 0
         cause:
-          kind: EVERY_N_SECONDS
-          intervalSecs: 5.0
+          kind: COMBAT_START
+          requireAdjacentUnitType: spotlight_hex
         effects:
           - kind: GAIN_STAT
             target: HOLDER
             stat: AD
             value: 6
-            maxStacks: 10
+            maxStacks: 20
             durationSecs: 0
           - kind: GAIN_STAT
             target: HOLDER
             stat: SPELL_POWER
             value: 6
-            maxStacks: 10
+            maxStacks: 20
+            durationSecs: 0
+          - kind: GAIN_MANA
+            target: HOLDER
+            value: 8
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 5.0
+          requireAdjacentUnitType: spotlight_hex
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: AD
+            value: 6
+            maxStacks: 20
+            durationSecs: 0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: SPELL_POWER
+            value: 6
+            maxStacks: 20
             durationSecs: 0
           - kind: GAIN_MANA
             target: HOLDER
             value: 8
   - requiredCount: 4
+    grantedTokens:
+      - unitType: spotlight_hex
+        count: 1
+        placement: RANDOM_BACK_CORNER
     specialEffects:
-      - scope: TRAIT_OWNERS
-        grantDurationSecs: 0
-        cause:
-          kind: EVERY_N_SECONDS
-          intervalSecs: 5.0
-        effects:
-          - kind: GAIN_STAT
-            target: HOLDER
-            stat: AD
-            value: 6
-            maxStacks: 10
-            durationSecs: 0
-          - kind: GAIN_STAT
-            target: HOLDER
-            stat: SPELL_POWER
-            value: 6
-            maxStacks: 10
-            durationSecs: 0
-          - kind: GAIN_MANA
-            target: HOLDER
-            value: 8
-      - scope: TRAIT_OWNERS
+      - scope: ALL_TEAM
         grantDurationSecs: 0
         cause:
           kind: COMBAT_START
+          requireAdjacentUnitType: spotlight_hex
+          teamLimitKey: stage_lead_gold_0
+          teamLimit: 1
         effects:
           - kind: EMIT_META
             target: HOLDER
             metaKind: gold
             metaAmount: 1
-        oncePerCombat: true
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          requireAdjacentUnitType: spotlight_hex
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: AD
+            value: 6
+            maxStacks: 20
+            durationSecs: 0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: SPELL_POWER
+            value: 6
+            maxStacks: 20
+            durationSecs: 0
+          - kind: GAIN_MANA
+            target: HOLDER
+            value: 8
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 5.0
+          requireAdjacentUnitType: spotlight_hex
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: AD
+            value: 6
+            maxStacks: 20
+            durationSecs: 0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: SPELL_POWER
+            value: 6
+            maxStacks: 20
+            durationSecs: 0
+          - kind: GAIN_MANA
+            target: HOLDER
+            value: 8

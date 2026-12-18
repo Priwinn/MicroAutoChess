@@ -1,10 +1,23 @@
 name: Amp Surge
+passiveDescription: Your strongest copy gains bonus Health equal to 75% of your Hype.
 description: Amps up for 8 seconds, healing for {grant_1} Health each second.
 spellDelaySecs: 0.2
 range: 1
 ranged: false
 target:
   kind: SELF
+passives:
+  - cause:
+      kind: PASSIVE
+      requireHolderStrongest: true
+    effects:
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: HEALTH
+        value: 0.75
+        scaleByPlayerCounter: hype
+        maxStacks: 1
+        durationSecs: 0
 effects:
   - kind: GRANT_CAUSE_EFFECTS
     target: CASTER

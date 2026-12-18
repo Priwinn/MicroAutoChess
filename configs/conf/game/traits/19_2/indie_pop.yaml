@@ -1,15 +1,19 @@
 name: Indie Pop
 isUnique: true
+tierOverrideCounterKey: three_star_count
+tierOverrideThresholds: [1, 4]
 breakpoints:
   - requiredCount: 1
     specialEffects:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
+        oncePerCombat: true
         cause:
           kind: COMBAT_START
+          teamLimitKey: indie_pop_follower
+          teamLimit: 1
         effects:
           - kind: EMIT_META
             target: HOLDER
-            metaKind: gold
+            metaKind: spawn_bench_unit
             metaAmount: 1
-        oncePerCombat: true

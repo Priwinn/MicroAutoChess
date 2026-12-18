@@ -1,0 +1,24 @@
+name: Beach Instrument
+symbol: BcI
+roles: []
+boardSlots: 0
+isPlaceableToken: true
+canAttack: false
+untargetable: true
+baseStats:
+  health: 100
+  basicAD: 0
+  ad: 100
+  spellPower: 100
+  defense: 0
+  resistance: 0
+  range: 1
+  critRate: 0.0
+  critDmg: 1.0
+  maxMana: 0
+  baseAttackSpeed: 0.5
+  baseMoveSpeed: 0.1
+  initialMana: 0
+  spellName: token_noop
+traits: []
+rarity: null

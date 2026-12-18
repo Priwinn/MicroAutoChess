@@ -1,17 +1,28 @@
 name: Summer Band
 breakpoints:
   - requiredCount: 3
-    bonuses:
-      - stat: ATTACK_SPEED
-        value: 0.25
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
+    grantedTokens:
+      - unitType: beach_instrument
+        count: 1
     specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          requireAdjacentUnitType: beach_instrument
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.25
+            maxStacks: 1
+            durationSecs: 0
       - scope: ALL_TEAM
         grantDurationSecs: 0
         cause:
           kind: EVERY_N_SECONDS
           intervalSecs: 3.0
+          requireAdjacentUnitType: beach_instrument
         effects:
           - kind: HEAL_SELF
             target: HOLDER
@@ -21,22 +32,34 @@ breakpoints:
         cause:
           kind: EVERY_N_SECONDS
           intervalSecs: 3.0
+          requireAdjacentUnitType: beach_instrument
         effects:
           - kind: GAIN_MANA
             target: HOLDER
             value: 5
   - requiredCount: 5
-    bonuses:
-      - stat: ATTACK_SPEED
-        value: 0.45
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
+    grantedTokens:
+      - unitType: beach_instrument
+        count: 2
     specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          requireAdjacentUnitType: beach_instrument
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.45
+            maxStacks: 1
+            durationSecs: 0
       - scope: ALL_TEAM
         grantDurationSecs: 0
         cause:
           kind: EVERY_N_SECONDS
           intervalSecs: 3.0
+          requireAdjacentUnitType: beach_instrument
         effects:
           - kind: HEAL_SELF
             target: HOLDER
@@ -46,22 +69,34 @@ breakpoints:
         cause:
           kind: EVERY_N_SECONDS
           intervalSecs: 3.0
+          requireAdjacentUnitType: beach_instrument
         effects:
           - kind: GAIN_MANA
             target: HOLDER
             value: 9
   - requiredCount: 7
-    bonuses:
-      - stat: ATTACK_SPEED
-        value: 0.45
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
+    grantedTokens:
+      - unitType: beach_instrument
+        count: 2
     specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          requireAdjacentUnitType: beach_instrument
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.45
+            maxStacks: 1
+            durationSecs: 0
       - scope: ALL_TEAM
         grantDurationSecs: 0
         cause:
           kind: EVERY_N_SECONDS
           intervalSecs: 3.0
+          requireAdjacentUnitType: beach_instrument
         effects:
           - kind: HEAL_SELF
             target: HOLDER
@@ -71,6 +106,7 @@ breakpoints:
         cause:
           kind: EVERY_N_SECONDS
           intervalSecs: 3.0
+          requireAdjacentUnitType: beach_instrument
         effects:
           - kind: GAIN_MANA
             target: HOLDER
@@ -83,7 +119,7 @@ breakpoints:
         effects:
           - kind: HEAL_SELF
             target: HOLDER
-            valuePct: 0.2
+            valuePct: 0.20
           - kind: GAIN_MANA
             target: HOLDER
             value: 30

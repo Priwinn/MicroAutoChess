@@ -1,26 +1,24 @@
 name: Retro Bit
 isUnique: true
+rewardTrack:
+  counterKey: retro_bit_score
+  addTeamDamageDealt: true
+  damageBonusUnitType: arcade_gunner
+  damageBonusMult: 3.0
+  thresholds:
+    - value: 15000
+      gold: 4
+    - value: 40000
+      components: 1
+      gold: 2
+    - value: 85000
+      gold: 8
+    - value: 160000
+      components: 1
+      randomUnitCount: 1
+    - value: 300000
+      gold: 15
+      components: 2
 breakpoints:
   - requiredCount: 1
-    specialEffects:
-      - scope: TRAIT_OWNERS
-        grantDurationSecs: 0
-        cause:
-          kind: ON_KILL
-          count: 4
-        effects:
-          - kind: EMIT_META
-            target: HOLDER
-            metaKind: gold
-            metaAmount: 2
-      - scope: TRAIT_OWNERS
-        grantDurationSecs: 0
-        cause:
-          kind: PASSIVE
-        effects:
-          - kind: GAIN_STAT
-            target: HOLDER
-            stat: AD
-            value: 10
-            maxStacks: 1
-            durationSecs: 0
+    specialEffects: []

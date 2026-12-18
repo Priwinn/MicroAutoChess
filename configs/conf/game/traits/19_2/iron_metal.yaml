@@ -88,6 +88,19 @@ breakpoints:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
+          kind: ENEMY_DIED
+          teamLimitKey: iron_metal_exec
+          teamLimitMin: 0
+          teamLimit: 1
+        effects:
+          - kind: SUMMON_UNIT
+            target: HOLDER
+            summonUnitType: iron_maiden
+            summonCount: 1
+            summonNearTarget: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
           kind: ENEMY_BELOW_HP
           below:
             stat: HEALTH

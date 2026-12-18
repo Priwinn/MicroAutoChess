@@ -3,6 +3,7 @@ symbol: CB
 roles:
   - carry
 shopOrder: 94
+shopCardDraw: true
 baseStats:
   health: 900
   basicAD: 30

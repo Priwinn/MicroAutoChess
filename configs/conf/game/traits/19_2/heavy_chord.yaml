@@ -119,9 +119,12 @@ breakpoints:
         cause:
           kind: EVERY_N_SECONDS
           intervalSecs: 3.0
+          requireLivingUnitType: infernal_idol
         effects:
           - kind: DAMAGE_TARGET
             target: N_NEAREST_ENEMIES
             maxTargets: 2
             damageType: MAGICAL
-            spellPowerBase: 140
+            useTraitDamageDealt: heavy_chord
+            resetTraitDamageDealt: true
+            valuePct: 0.15

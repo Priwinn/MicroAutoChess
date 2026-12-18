@@ -1,5 +1,5 @@
 name: Detonation Shot
-description: Fires an explosive shot dealing {damage} physical damage to the target and {splash_damage} to adjacent enemies. Bias Upgrade: Detonation deals 25% bonus damage, and every 3rd cast also splashes enemies within 2 hexes.
+description: Fires an explosive shot dealing {damage} physical damage to the target and {splash_damage} to adjacent enemies. Bias Upgrade: Detonation deals 25% bonus damage, and every 3rd cast splashes enemies within 2 hexes instead.
 spellDelaySecs: 0.2
 range: 4
 ranged: true
@@ -12,13 +12,22 @@ effects:
     attackDamageBase: [190, 285, 440]
     spellPowerBase: [30, 45, 70]
     splashRatio: 0.33
+    forbidUnitTag: bias
   - kind: DAMAGE
     target: TARGET
-    requireUnitTag: bias
     damageType: PHYSICAL
-    attackDamageBase: [47.5, 71.25, 110]
-    spellPowerBase: [7.5, 11.25, 17.5]
+    attackDamageBase: [237.5, 356.25, 550]
+    spellPowerBase: [37.5, 56.25, 87.5]
     splashRatio: 0.33
+    requireUnitTag: bias
+    skipOnNthCast: 3
+  - kind: DAMAGE
+    target: TARGET
+    damageType: PHYSICAL
+    attackDamageBase: [237.5, 356.25, 550]
+    spellPowerBase: [37.5, 56.25, 87.5]
+    requireUnitTag: bias
+    everyNthCast: 3
   - kind: DAMAGE
     target: ENEMIES_IN_RANGE_OF_TARGET
     radius: 2
@@ -26,8 +35,8 @@ effects:
     everyNthCast: 3
     requireUnitTag: bias
     damageType: PHYSICAL
-    attackDamageBase: [63, 94, 145]
-    spellPowerBase: [10, 15, 23]
+    attackDamageBase: [78.375, 117.56, 181.5]
+    spellPowerBase: [12.375, 18.56, 28.875]
 visual:
   projectile: true
   showBurst: true

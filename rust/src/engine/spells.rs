@@ -31,6 +31,22 @@ pub enum PostSpellAction {
         sp_scale: f64,
         hp_scale: f64,
     },
+    EmitMeta {
+        source: UnitRef,
+        meta_kind: String,
+        meta_key: Option<String>,
+        meta_amount: f64,
+        meta_amount_random_max: i32,
+        meta_per_gold_step: i32,
+        meta_max_gold_steps: i32,
+        meta_require_rerolled: bool,
+        meta_threshold_value: f64,
+        meta_threshold_step: f64,
+        meta_threshold_consume: bool,
+        meta_on_threshold_gold: i32,
+        meta_on_threshold_component: i32,
+        meta_on_threshold_form: Option<String>,
+    },
 }
 
 /// Runtime spell instance. All behavior, scaling, targeting, description
@@ -117,11 +133,18 @@ impl Spell {
     /// Armor and MR remain direct caster-stat ratios.
     fn caster_ratio_bonus(&self, effect: &SpellEffectConfig, source: &UnitRef) -> f64 {
         let b = source.borrow();
+        let stack_bonus = effect
+            .damage_per_stack_key
+            .as_deref()
+            .and_then(|k| b.persistent_stacks.get(k).copied())
+            .map(|stacks| stacks * effect.damage_per_stack_ad_base.at_level(self.level) * b.get_attack_damage() / 100.0)
+            .unwrap_or(0.0);
         effect.attack_damage_base.at_level(self.level) * b.get_attack_damage() / 100.0
             + effect.spell_power_base.at_level(self.level) * b.get_spell_power() / 100.0
             + effect.max_health_ratio.at_level(self.level) * b.get_max_health()
             + effect.defense_ratio.at_level(self.level) * b.get_defense()
             + effect.resistance_ratio.at_level(self.level) * b.get_resistance()
+            + stack_bonus
     }
 
     fn missing_health_multiplier(&self, effect: &SpellEffectConfig, source: &UnitRef) -> f64 {
@@ -1599,6 +1622,19 @@ impl Spell {
                 if effect.require_not_summon && sb.is_summon {
                     continue;
                 }
+                if let Some(req_trait) = &effect.require_trait {
+                    let tier = sb.active_trait_tiers.get(req_trait.as_str()).copied().unwrap_or(0);
+                    let min_tier = effect.require_trait_tier.max(1);
+                    if tier < min_tier {
+                        continue;
+                    }
+                }
+            }
+            if effect.cast_mod > 0 {
+                let rem = (self.cast_count.saturating_sub(1)) % effect.cast_mod;
+                if rem != effect.cast_mod_rem {
+                    continue;
+                }
             }
             if effect.on_kill_recast_scale > 0.0 {
                 recast_scale = effect.on_kill_recast_scale;
@@ -1831,9 +1867,16 @@ impl Spell {
                     if targets.is_empty() {
                         return;
                     }
+                    let persistent_bonus_hits = effect
+                        .bonus_hits_per_stack_key
+                        .as_deref()
+                        .and_then(|k| source.borrow().persistent_stacks.get(k).copied())
+                        .map(|s| (s / effect.bonus_hits_stack_step.max(1) as f64).floor() as i32)
+                        .unwrap_or(0);
                     let mut hits = ((effect.hit_count.at_level(self.level).round() as i32).max(1)
                         + Self::bonus_stat_hits(effect, source)
-                        + (self.cast_count.saturating_sub(1)) * effect.bonus_hits_per_cast)
+                        + (self.cast_count.saturating_sub(1)) * effect.bonus_hits_per_cast
+                        + persistent_bonus_hits)
                         .max(1);
                     if effect.max_hit_count > 0 {
                         hits = hits.min(effect.max_hit_count);
@@ -2486,6 +2529,31 @@ impl Spell {
                     ad_scale: effect.summon_ad_scale.at_level(self.level),
                     sp_scale: effect.summon_sp_scale.at_level(self.level),
                     hp_scale: effect.summon_hp_scale.at_level(self.level),
+                });
+            }
+            SpellEffectKind::EMIT_META => {
+                let Some(mk) = effect.meta_kind.clone() else { return };
+                let amt = if effect.meta_amount_by_star.is_empty() {
+                    effect.meta_amount
+                } else {
+                    let idx = (self.level.max(1) - 1) as usize;
+                    effect.meta_amount_by_star[idx.min(effect.meta_amount_by_star.len() - 1)]
+                };
+                self.pending_actions.push(PostSpellAction::EmitMeta {
+                    source: source.clone(),
+                    meta_kind: mk,
+                    meta_key: effect.meta_key.clone(),
+                    meta_amount: amt,
+                    meta_amount_random_max: effect.meta_amount_random_max,
+                    meta_per_gold_step: effect.meta_per_gold_step,
+                    meta_max_gold_steps: effect.meta_max_gold_steps,
+                    meta_require_rerolled: effect.meta_require_rerolled,
+                    meta_threshold_value: effect.meta_threshold_value,
+                    meta_threshold_step: effect.meta_threshold_step,
+                    meta_threshold_consume: effect.meta_threshold_consume,
+                    meta_on_threshold_gold: effect.meta_on_threshold_gold,
+                    meta_on_threshold_component: effect.meta_on_threshold_component,
+                    meta_on_threshold_form: effect.meta_on_threshold_form.clone(),
                 });
             }
         }

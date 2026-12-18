@@ -377,7 +377,7 @@ fn staged_19_2_unit_roster_is_config_complete_and_isolated() {
         .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
         .collect();
 
-    assert_eq!(stems.len(), 90, "expected 90 staged 19_2 unit files (88 shoppable Wave 0-4 + 2 summon templates), got {}", stems.len());
+    assert_eq!(stems.len(), 96, "expected 96 staged 19_2 unit files (94 shoppable Wave 0-5 + 2 summon templates), got {}", stems.len());
 
     let gp = GameParams::default();
     let mut seen_symbols: HashSet<String> = gp
@@ -427,7 +427,7 @@ fn staged_19_2_unit_roster_is_config_complete_and_isolated() {
             "staged 19_2 roster must not be auto-loaded into default units"
         );
     }
-    assert_eq!(shoppable_count, 88, "expected 88 shoppable 19_2 units (Waves 0-4)");
+    assert_eq!(shoppable_count, 94, "expected 94 shoppable 19_2 units (Waves 0-5)");
     assert_eq!(summon_template_count, 2, "expected 2 non-shoppable 19_2 summon templates");
 
     // Validate 3-letter symbols are accepted and 4-letter symbols are rejected.
@@ -452,7 +452,7 @@ fn roster_overlay_19_2_validates_and_runs_headless_match() {
     // Preserves non-shoppable PvE monsters while replacing shoppable units with all 65 staged 19_2 units.
     assert!(gp.units.contains_key(&UnitType::new("minion")));
     assert!(!gp.units.contains_key(&UnitType::new("warrior")));
-    assert_eq!(gp.shoppable_unit_types().len(), 88);
+    assert_eq!(gp.shoppable_unit_types().len(), 94);
     assert!(gp.units.contains_key(&UnitType::new("umbra")));
     assert!(gp.units.contains_key(&UnitType::new("velvet_arcanist")));
     assert!(gp.trait_definitions.contains_key(&TraitType::new("summer_band")));
@@ -816,6 +816,92 @@ fn wave4_primitives_switch_form_summon_and_can_attack_false() {
     // round_reset restores base form.
     drake.borrow_mut().round_reset();
     assert_eq!(drake.borrow().active_form, None);
+}
+
+#[test]
+fn wave5_19_2_units_meta_bridge_and_cost_override_test() {
+    use microautochess::board::{Board, BoardKind};
+    use microautochess::combat::{CombatEngine, CombatMetaEvent};
+    use microautochess::player::Player;
+    use std::cell::RefCell;
+
+    let gp = Rc::new(GameParams::with_roster_overlay("19_2").unwrap());
+    // Tier-6 cost overrides & 2-slot colossus check.
+    for key in ["sonic_maestra", "void_conductor", "plume_dancer", "jazz_raider"] {
+        let u = microautochess::unit::Unit::new(UnitType::new(key), UnitRarity::LEGENDARY, Team::TEAM_1, gp.clone());
+        assert_eq!(u.borrow().get_cost(), 7, "{key} must have 1-star cost 7");
+    }
+    assert_eq!(gp.units[&UnitType::new("void_conductor")].board_slots, 2);
+
+    let board = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p2 = Player::new(2, Team::TEAM_2, gp.clone());
+    p1.borrow_mut().gold = 50;
+    p1.borrow_mut().rerolls_this_turn = 1;
+
+    // Persistent stat stack check on confetti_mage.
+    let mage = microautochess::unit::Unit::new(UnitType::new("confetti_mage"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let base_sp = mage.borrow().get_spell_power();
+    mage.borrow_mut().persistent_stacks.insert("stat:spell_power".into(), 12.0);
+    mage.borrow_mut().round_reset();
+    assert_eq!(mage.borrow().persistent_stacks.get("stat:spell_power").copied(), Some(12.0));
+
+    let t1_specs = [
+        ("royalty_brawler", (2, 2)),
+        ("shuffle_blade", (2, 3)),
+        ("jazz_raider", (2, 4)),
+        ("chime_traveler", (0, 1)),
+        ("indie_singer", (0, 2)),
+        ("card_barista", (0, 3)),
+    ];
+    for (key, pos) in t1_specs {
+        let ut = UnitType::new(key);
+        let rarity = gp.units[&ut].rarity.unwrap();
+        let u = microautochess::unit::Unit::new(ut, rarity, Team::TEAM_1, gp.clone());
+        u.borrow_mut().position = Some(pos);
+        u.borrow_mut().initial_position = Some(pos);
+        board.borrow_mut().cells.get_mut(&pos).unwrap().place_unit(&u);
+        p1.borrow_mut().units_on_board.insert(pos, Some(u));
+    }
+    mage.borrow_mut().position = Some((0, 4));
+    mage.borrow_mut().initial_position = Some((0, 4));
+    board.borrow_mut().cells.get_mut(&(0, 4)).unwrap().place_unit(&mage);
+    p1.borrow_mut().units_on_board.insert((0, 4), Some(mage.clone()));
+
+    let t2_specs = [
+        ("umbra", (4, 2)),
+        ("frontier_lariat", (4, 3)),
+        ("fawn_guard", (4, 4)),
+        ("beach_croc", (4, 5)),
+        ("chord_archer", (6, 2)),
+    ];
+    for (key, pos) in t2_specs {
+        let ut = UnitType::new(key);
+        let rarity = gp.units[&ut].rarity.unwrap();
+        let u = microautochess::unit::Unit::new(ut, rarity, Team::TEAM_2, gp.clone());
+        u.borrow_mut().position = Some(pos);
+        u.borrow_mut().initial_position = Some(pos);
+        board.borrow_mut().cells.get_mut(&pos).unwrap().place_unit(&u);
+        p2.borrow_mut().units_on_board.insert(pos, Some(u));
+    }
+
+    let mut engine = CombatEngine::new(board, p1, p2, Some(55), None, Some(gp));
+    // Persistent stat applied at combat start.
+    assert!((mage.borrow().get_spell_power() - (base_sp + 12.0)).abs() < 1e-6);
+    // card_barista should have emitted +2 gold at combat start since p1 rerolled this turn.
+    assert!(
+        engine.meta_events.iter().any(|e| matches!(e, CombatMetaEvent::GrantGold { team: Team::TEAM_1, amount: 2 })),
+        "expected card_barista combat-start gold meta event when rerolled"
+    );
+
+    let winner = engine.simulate_combat_max(500);
+    assert!(winner == 1 || winner == 2, "Wave 5 smoke combat should resolve cleanly (got {winner})");
+    // Expect at least one XP or Fame stack event emitted during combat casts.
+    assert!(
+        engine.meta_events.len() >= 2,
+        "expected multiple meta events emitted by Wave 5 units, got {:?}",
+        engine.meta_events
+    );
 }
 
 #[test]

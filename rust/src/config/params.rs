@@ -105,6 +105,7 @@ pub struct UnitFormConfig {
     pub defense_bonus: f64,
     pub resistance_bonus: f64,
     pub omnivamp_bonus: f64,
+    pub damage_reduction_bonus: f64,
     pub range: Option<f64>,
     pub spell_name: Option<String>,
     pub can_attack: Option<bool>,
@@ -144,7 +145,24 @@ pub struct UnitRegistryEntry {
     /// Named alternate combat forms reachable via `SWITCH_FORM`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub forms: BTreeMap<String, UnitFormConfig>,
+    /// Optional 1-star shop cost override (e.g. `7` for tier-6 units).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_override: Option<i32>,
+    /// Whether this unit requires unlocking before appearing in the shop (when `enforceUnitUnlocks` is true).
+    #[serde(default)]
+    pub unlockable: bool,
+    /// Board slots consumed by this unit (default `1`; e.g. `2` for colossus units).
+    #[serde(default = "default_one")]
+    pub board_slots: i32,
     pub rarity: Option<UnitRarity>,
+}
+
+fn default_one() -> i32 {
+    1
+}
+
+fn default_max_star_level() -> i32 {
+    3
 }
 
 impl Default for UnitRegistryEntry {
@@ -160,6 +178,9 @@ impl Default for UnitRegistryEntry {
             can_attack: true,
             untargetable: false,
             forms: BTreeMap::new(),
+            cost_override: None,
+            unlockable: false,
+            board_slots: 1,
             rarity: None,
         }
     }
@@ -279,6 +300,8 @@ pub enum SpellEffectKind {
     SWITCH_FORM,
     /// Summon temporary combat unit(s) near caster or target.
     SUMMON_UNIT,
+    /// Emit a combat-to-match meta event (gold, player HP, XP, component, or persistent unit stack).
+    EMIT_META,
 }
 
 /// A spell/effect scaling coefficient that can be a single value or a per-star
@@ -526,6 +549,38 @@ pub struct SpellEffectConfig {
     #[serde(default)]
     pub summon_hp_scale: ScalingValue,
     pub summon_near_target: bool,
+    // Wave 5 trait-gating, cycling, persistent stacks & meta bridge
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_trait: Option<String>,
+    pub require_trait_tier: i32,
+    /// Run only when `cast_mod > 0 && (cast_count - 1) % cast_mod == cast_mod_rem`.
+    pub cast_mod: i32,
+    pub cast_mod_rem: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bonus_hits_per_stack_key: Option<String>,
+    pub bonus_hits_stack_step: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage_per_stack_key: Option<String>,
+    #[serde(default)]
+    pub damage_per_stack_ad_base: ScalingValue,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta_key: Option<String>,
+    pub meta_amount: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meta_amount_by_star: Vec<f64>,
+    pub meta_amount_random_max: i32,
+    pub meta_per_gold_step: i32,
+    pub meta_max_gold_steps: i32,
+    pub meta_require_rerolled: bool,
+    pub meta_threshold_value: f64,
+    pub meta_threshold_step: f64,
+    pub meta_threshold_consume: bool,
+    pub meta_on_threshold_gold: i32,
+    pub meta_on_threshold_component: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta_on_threshold_form: Option<String>,
 }
 
 impl Default for SpellEffectConfig {
@@ -636,6 +691,28 @@ impl Default for SpellEffectConfig {
             summon_sp_scale: ScalingValue::default(),
             summon_hp_scale: ScalingValue::default(),
             summon_near_target: false,
+            require_trait: None,
+            require_trait_tier: 1,
+            cast_mod: 0,
+            cast_mod_rem: 0,
+            bonus_hits_per_stack_key: None,
+            bonus_hits_stack_step: 1,
+            damage_per_stack_key: None,
+            damage_per_stack_ad_base: ScalingValue::default(),
+            meta_kind: None,
+            meta_key: None,
+            meta_amount: 0.0,
+            meta_amount_by_star: Vec::new(),
+            meta_amount_random_max: 0,
+            meta_per_gold_step: 0,
+            meta_max_gold_steps: 0,
+            meta_require_rerolled: false,
+            meta_threshold_value: 0.0,
+            meta_threshold_step: 0.0,
+            meta_threshold_consume: false,
+            meta_on_threshold_gold: 0,
+            meta_on_threshold_component: 0,
+            meta_on_threshold_form: None,
         }
     }
 }
@@ -789,6 +866,12 @@ pub struct GameParams {
     pub star_attack_multipliers: Vec<f64>,
     /// Cost multiplier per star above 1 (3 copies combine; auto-battler: 3).
     pub star_cost_multiplier: i32,
+    /// Maximum star level a unit can merge up to (default `3`; set `4` for 4-star ascension).
+    #[serde(default = "default_max_star_level")]
+    pub max_star_level: i32,
+    /// When true, `unlockable: true` units only appear in shops after being added to `Player.unlocked_units`.
+    #[serde(default)]
+    pub enforce_unit_unlocks: bool,
     /// Gold lost on sellback of a combined unit (auto-battler: 1).
     pub sellback_penalty: i32,
     /// Base combat simulation frames per second used to convert all

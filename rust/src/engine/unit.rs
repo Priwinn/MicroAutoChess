@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Weak;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -95,6 +95,13 @@ pub struct Unit {
     pub summon_owner_id: Option<i32>,
     pub summon_remaining_frames: Option<i32>,
     pub summon_remaining_attacks: Option<i32>,
+    /// Cross-round persistent per-unit counters/stacks (e.g. `"stat:spell_power"`, `"takedowns"`, `"fame"`, `"beats"`).
+    /// NOT cleared by `round_reset()`.
+    pub persistent_stacks: BTreeMap<String, f64>,
+    /// Original owning unit ID when cloned into a combat engine (so meta events write back accurately).
+    pub origin_unit_id: Option<i32>,
+    /// Active trait tier map (1-based breakpoint tier, 0 = inactive) populated at combat start.
+    pub active_trait_tiers: BTreeMap<String, i32>,
     pub current_target: Option<Weak<RefCell<Unit>>>,
     pub buffs: HashMap<String, f64>,
     pub active_status_effects: Vec<StatusEffect>,
@@ -136,6 +143,9 @@ impl Unit {
             summon_owner_id: None,
             summon_remaining_frames: None,
             summon_remaining_attacks: None,
+            persistent_stacks: BTreeMap::new(),
+            origin_unit_id: None,
+            active_trait_tiers: BTreeMap::new(),
             current_target: None,
             buffs: HashMap::new(),
             active_status_effects: Vec::new(),
@@ -646,16 +656,25 @@ impl Unit {
         })
     }
 
+    pub fn base_unit_cost(&self) -> i32 {
+        self.params
+            .units
+            .get(&self.unit_type)
+            .and_then(|u| u.cost_override)
+            .unwrap_or(self.rarity as i32)
+    }
+
     pub fn get_cost(&self) -> i32 {
-        (self.rarity as i32) * self.params.star_cost_multiplier.pow((self.level - 1).max(0) as u32)
+        self.base_unit_cost() * self.params.star_cost_multiplier.pow((self.level - 1).max(0) as u32)
     }
 
     pub fn get_sell_value(&self) -> i32 {
-        if (self.rarity as i32) == 1 {
+        let base = self.base_unit_cost();
+        if base == 1 {
             return self.get_cost();
         }
         if self.level == 1 {
-            self.rarity as i32
+            base
         } else {
             (self.get_cost() - self.params.sellback_penalty).max(0)
         }
@@ -721,6 +740,7 @@ impl Unit {
         self.movement_overflow = 0.0;
         self.damage_dealt_this_combat = 0.0;
         self.recent_damage_taken.clear();
+        self.active_trait_tiers.clear();
         if self.active_form.take().is_some() {
             if let Some(cfg) = self.params.units.get(&self.unit_type).map(|u| &u.base_stats) {
                 self.base_stats.range = cfg.range;
@@ -1157,6 +1177,9 @@ impl Unit {
                     um.summon_owner_id = b.summon_owner_id;
                     um.summon_remaining_frames = b.summon_remaining_frames;
                     um.summon_remaining_attacks = b.summon_remaining_attacks;
+                    um.persistent_stacks = b.persistent_stacks.clone();
+                    um.origin_unit_id = b.origin_unit_id;
+                    um.active_trait_tiers = b.active_trait_tiers.clone();
                     um.spell_crit = b.spell_crit;
                     um.overflow_pending = b.overflow_pending;
                     um.position = b.position;

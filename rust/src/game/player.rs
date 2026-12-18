@@ -91,6 +91,8 @@ pub struct Player {
     pub units_on_board: BTreeMap<Pos, Option<UnitRef>>,
     pub item_inventory: Vec<ItemRef>,
     pub component_bag: ComponentBag,
+    /// Unit types explicitly unlocked by this player (used when `params.enforce_unit_unlocks` is true).
+    pub unlocked_units: std::collections::BTreeSet<crate::types::UnitType>,
 }
 
 pub fn ptr_key_unit(u: &UnitRef) -> usize {
@@ -124,6 +126,7 @@ impl Player {
             units_on_board: BTreeMap::new(),
             item_inventory: Vec::new(),
             component_bag,
+            unlocked_units: std::collections::BTreeSet::new(),
             params: params.clone(),
         };
         let max_units = p.max_units_on_board;
@@ -296,6 +299,7 @@ impl Player {
                     p.loss_streak,
                     p.rerolls_this_turn,
                     p.component_bag.clone(),
+                    p.unlocked_units.clone(),
                     p.params.clone(),
                 ),
             )
@@ -313,6 +317,7 @@ impl Player {
             loss_streak,
             rerolls,
             component_bag,
+            unlocked_units,
             params,
         ) = scalars;
         let bench_size = params.bench_size;
@@ -337,6 +342,7 @@ impl Player {
             units_on_board: BTreeMap::new(),
             item_inventory: Vec::new(),
             component_bag,
+            unlocked_units,
         }));
         {
             let p = player.borrow();

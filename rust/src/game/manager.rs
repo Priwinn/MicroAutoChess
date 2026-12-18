@@ -347,6 +347,7 @@ impl PvPGameManager {
         let mut sorted = alive;
         sorted.sort();
         for pid in sorted {
+            self.get_player(pid).borrow_mut().rerolls_this_turn = 0;
             self.generate_shop_for_player(pid);
         }
         self.action_log
@@ -431,7 +432,10 @@ impl PvPGameManager {
 
     fn team_alive(&self, host_id: i32, team: Team) -> bool {
         let units = self.get_board(host_id).borrow().get_units_by_team(team);
-        units.iter().any(|u| u.borrow().is_alive())
+        units.iter().any(|u| {
+            let b = u.borrow();
+            b.is_alive() && !b.is_summon
+        })
     }
 
     /// Winner by remaining health sum (1 = TEAM_1, 2 = TEAM_2, 0 = tie),
@@ -445,7 +449,10 @@ impl PvPGameManager {
             board
                 .get_units_by_team(team)
                 .iter()
-                .filter(|u| u.borrow().is_alive())
+                .filter(|u| {
+                    let b = u.borrow();
+                    b.is_alive() && !b.is_summon
+                })
                 .map(|u| u.borrow().current_health)
                 .sum()
         };
@@ -731,6 +738,7 @@ impl PvPGameManager {
         self.phase = PvPGamePhase::PREPARATION;
         self.phase_start_time = Instant::now();
         for pid in alive_sorted {
+            self.get_player(*pid).borrow_mut().rerolls_this_turn = 0;
             if self.locked_shops.contains(pid) {
                 self.locked_shops.remove(pid);
             } else {
@@ -1009,7 +1017,11 @@ impl PvPGameManager {
         if player.borrow().gold < self.params.reroll_cost {
             return PlayerActionResult::fail("Not enough gold to reroll");
         }
-        player.borrow_mut().gold -= self.params.reroll_cost;
+        {
+            let mut pb = player.borrow_mut();
+            pb.gold -= self.params.reroll_cost;
+            pb.rerolls_this_turn += 1;
+        }
         self.return_shop_units_to_bag(action.player_id);
         self.generate_shop_for_player(action.player_id);
         self.action_log.push(format!("[Round {}] {}", self.current_round, action_display(action)));
@@ -1151,7 +1163,28 @@ impl PvPGameManager {
             let p = player.borrow();
             (p.level, p.team)
         };
-        let shop = self.unit_bag.generate_shop(level, team, self.params.shop_size);
+        let mut shop = self.unit_bag.generate_shop(level, team, self.params.shop_size);
+        if self.params.enforce_unit_unlocks {
+            let unlocked = player.borrow().unlocked_units.clone();
+            for slot in &mut shop {
+                for _ in 0..50 {
+                    let ut = slot.borrow().unit_type;
+                    let is_locked = self
+                        .params
+                        .units
+                        .get(&ut)
+                        .map(|e| e.unlockable && !unlocked.contains(&ut))
+                        .unwrap_or(false);
+                    if !is_locked {
+                        break;
+                    }
+                    self.unit_bag.return_unit(slot);
+                    if let Some(replacement) = self.unit_bag.generate_shop(level, team, 1).into_iter().next() {
+                        *slot = replacement;
+                    }
+                }
+            }
+        }
         player.borrow_mut().shop_units = shop.into_iter().map(Some).collect();
     }
 
@@ -1214,6 +1247,10 @@ impl PvPGameManager {
         let combat_team2 = Player::new(team2_source.borrow().player_id, Team::TEAM_2, self.params.clone());
         combat_team1.borrow_mut().max_units_on_board = team1_source.borrow().max_units_on_board;
         combat_team2.borrow_mut().max_units_on_board = team2_source.borrow().max_units_on_board;
+        combat_team1.borrow_mut().gold = team1_source.borrow().gold;
+        combat_team2.borrow_mut().gold = team2_source.borrow().gold;
+        combat_team1.borrow_mut().rerolls_this_turn = team1_source.borrow().rerolls_this_turn;
+        combat_team2.borrow_mut().rerolls_this_turn = team2_source.borrow().rerolls_this_turn;
 
         // Clone benches (team remapped) for rendering parity.
         for (src, dst, team) in [(&team1_source, &combat_team1, Team::TEAM_1), (&team2_source, &combat_team2, Team::TEAM_2)] {
@@ -1224,8 +1261,10 @@ impl PvPGameManager {
                 .filter_map(|(k, u)| u.as_ref().map(|x| (*k, x.clone())))
                 .collect();
             for (k, u) in bench_pairs {
+                let orig_id = u.borrow().id;
                 let clone = crate::unit::Unit::clone_one(&u);
                 clone.borrow_mut().team = team;
+                clone.borrow_mut().origin_unit_id = Some(orig_id);
                 dst.borrow_mut().bench.insert(k, Some(clone));
             }
         }
@@ -1243,8 +1282,10 @@ impl PvPGameManager {
             let mirror = src.borrow().team != team;
             let units: Vec<UnitRef> = src.borrow().units_on_board.values().flatten().cloned().collect();
             for u in units {
+                let orig_id = u.borrow().id;
                 let clone = crate::unit::Unit::clone_one(&u);
                 clone.borrow_mut().team = team;
+                clone.borrow_mut().origin_unit_id = Some(orig_id);
                 if mirror {
                     let pos_opt = clone.borrow().position;
                     if let Some(pos) = pos_opt {
@@ -1638,14 +1679,20 @@ impl PvPGameManager {
                 .borrow()
                 .get_units_by_team(Team::TEAM_1)
                 .iter()
-                .filter(|u| u.borrow().is_alive())
+                .filter(|u| {
+                    let b = u.borrow();
+                    b.is_alive() && !b.is_summon
+                })
                 .count() as i32,
             2 => self
                 .get_board(pairing.player1_id)
                 .borrow()
                 .get_units_by_team(Team::TEAM_2)
                 .iter()
-                .filter(|u| u.borrow().is_alive())
+                .filter(|u| {
+                    let b = u.borrow();
+                    b.is_alive() && !b.is_summon
+                })
                 .count() as i32,
             _ => 0,
         };
@@ -1685,6 +1732,95 @@ impl PvPGameManager {
                 "[Round {}] Player {} takes {} damage (HP: {})",
                 self.current_round, loser_id, damage, hp
             ));
+        }
+        // Apply combat-to-match meta events back to the real non-ghost owning players.
+        let meta_events = self
+            .combat_engines
+            .get_mut(&pairing.player1_id)
+            .map(|e| std::mem::take(&mut e.meta_events))
+            .unwrap_or_default();
+        let owner_for_team = |team: Team| -> Option<i32> {
+            let pid = if team == host_team {
+                pairing.player1_id
+            } else if pairing.is_ghost_match || pairing.player2_id <= 0 {
+                return None;
+            } else {
+                pairing.player2_id
+            };
+            if self.players.contains_key(&pid) {
+                Some(pid)
+            } else {
+                None
+            }
+        };
+        for ev in meta_events {
+            match ev {
+                crate::combat::CombatMetaEvent::GrantGold { team, amount } => {
+                    if let Some(pid) = owner_for_team(team) {
+                        self.get_player(pid).borrow_mut().gold += amount;
+                    }
+                }
+                crate::combat::CombatMetaEvent::GrantPlayerHp { team, amount } => {
+                    if let Some(pid) = owner_for_team(team) {
+                        let p = self.get_player(pid);
+                        let mut pb = p.borrow_mut();
+                        if pb.health > 0 {
+                            pb.health = (pb.health + amount).max(1);
+                        }
+                    }
+                }
+                crate::combat::CombatMetaEvent::GrantXp { team, amount } => {
+                    if let Some(pid) = owner_for_team(team) {
+                        self.get_player(pid).borrow_mut().gain_experience(amount);
+                    }
+                }
+                crate::combat::CombatMetaEvent::GrantRandomComponent { team, count } => {
+                    if let Some(pid) = owner_for_team(team) {
+                        let p = self.get_player(pid);
+                        let mut pb = p.borrow_mut();
+                        for _ in 0..count.max(0) {
+                            let total = pb.component_bag.total();
+                            if total <= 0 {
+                                break;
+                            }
+                            let roll = self.rng.next_int(total);
+                            if let Some(it) = pb.component_bag.take_at_index(roll) {
+                                pb.item_inventory.push(Rc::new(RefCell::new(Item::new(it))));
+                            }
+                        }
+                    }
+                }
+                crate::combat::CombatMetaEvent::IncrementUnitStack {
+                    team,
+                    source_unit_type,
+                    origin_unit_id,
+                    key,
+                    delta,
+                } => {
+                    if let Some(pid) = owner_for_team(team) {
+                        let p = self.get_player(pid);
+                        let pb = p.borrow();
+                        let target_unit = origin_unit_id
+                            .and_then(|oid| {
+                                pb.units_on_board
+                                    .values()
+                                    .flatten()
+                                    .find(|u| u.borrow().id == oid)
+                                    .cloned()
+                            })
+                            .or_else(|| {
+                                pb.units_on_board
+                                    .values()
+                                    .flatten()
+                                    .find(|u| u.borrow().unit_type == source_unit_type)
+                                    .cloned()
+                            });
+                        if let Some(tu) = target_unit {
+                            *tu.borrow_mut().persistent_stacks.entry(key).or_insert(0.0) += delta;
+                        }
+                    }
+                }
+            }
         }
     }
 

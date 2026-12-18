@@ -109,6 +109,23 @@ impl ActionTiming {
     }
 }
 
+/// Combat-to-match meta events emitted by spells/passives during combat and
+/// applied back onto real `Player` state by `PvPGameManager::record_combat_result`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CombatMetaEvent {
+    GrantGold { team: Team, amount: i32 },
+    GrantPlayerHp { team: Team, amount: i32 },
+    GrantXp { team: Team, amount: i32 },
+    GrantRandomComponent { team: Team, count: i32 },
+    IncrementUnitStack {
+        team: Team,
+        source_unit_type: crate::types::UnitType,
+        origin_unit_id: Option<i32>,
+        key: String,
+        delta: f64,
+    },
+}
+
 pub struct CombatEngine {
     board: BoardRef,
     player1: PlayerRef,
@@ -132,6 +149,11 @@ pub struct CombatEngine {
     /// Temporary combat-only summoned units / placeables (placed on `board.cells`,
     /// never inserted into `player.units_on_board`).
     pub summons: Vec<UnitRef>,
+    /// Combat-to-match meta events (gold, HP, XP, components, persistent stacks).
+    pub meta_events: Vec<CombatMetaEvent>,
+    /// Snapshot of each team's owning player gold & shop-reroll flag at combat start.
+    pub team_player_gold: HashMap<Team, i32>,
+    pub team_rerolled_this_round: HashMap<Team, bool>,
 }
 
 /// Context for one cause/effect trigger.
@@ -200,6 +222,10 @@ impl CombatEngine {
             },
             None => ActionTiming::default(),
         });
+        let p1_gold = p1.borrow().gold;
+        let p2_gold = p2.borrow().gold;
+        let p1_rerolled = p1.borrow().rerolls_this_turn > 0;
+        let p2_rerolled = p2.borrow().rerolls_this_turn > 0;
         let mut engine = CombatEngine {
             board,
             player1: p1,
@@ -219,10 +245,14 @@ impl CombatEngine {
             item_periodic_next: HashMap::new(),
             item_event_cursor: 0,
             summons: Vec::new(),
+            meta_events: Vec::new(),
+            team_player_gold: HashMap::from([(Team::TEAM_1, p1_gold), (Team::TEAM_2, p2_gold)]),
+            team_rerolled_this_round: HashMap::from([(Team::TEAM_1, p1_rerolled), (Team::TEAM_2, p2_rerolled)]),
         };
         engine.set_teams();
         engine.apply_trait_bonuses();
         engine.apply_unit_passives();
+        engine.apply_persistent_stat_stacks();
         // Item bonuses are NOT applied as status effects here anymore: unit
         // getters include equipped-item bonuses live (see Unit::item_stat_*),
         // so prep and combat clones both count them exactly once.
@@ -427,6 +457,7 @@ impl CombatEngine {
                     ("def", StatType::DEFENSE, f.defense_bonus),
                     ("res", StatType::RESISTANCE, f.resistance_bonus),
                     ("ov", StatType::LIFE_STEAL, f.omnivamp_bonus),
+                    ("dr", StatType::DAMAGE_REDUCTION, f.damage_reduction_bonus),
                 ];
                 for (label, stat, val) in bonuses {
                     if val.abs() > 1e-9 {
@@ -599,12 +630,196 @@ impl CombatEngine {
         spawned
     }
 
+    fn apply_persistent_stat_stacks(&self) {
+        for u in units_of(&self.player1).into_iter().chain(units_of(&self.player2)) {
+            let (id, team, stacks) = {
+                let b = u.borrow();
+                (b.id, b.team, b.persistent_stacks.clone())
+            };
+            let mut ub = u.borrow_mut();
+            for (k, v) in stacks {
+                if v.abs() <= 1e-9 {
+                    continue;
+                }
+                let stat = match k.as_str() {
+                    "stat:spell_power" => Some(StatType::SPELL_POWER),
+                    "stat:ad" => Some(StatType::AD),
+                    "stat:health" => Some(StatType::HEALTH),
+                    "stat:defense" => Some(StatType::DEFENSE),
+                    "stat:resistance" => Some(StatType::RESISTANCE),
+                    "stat:attack_speed" => Some(StatType::ATTACK_SPEED),
+                    "stat:damage_reduction" => Some(StatType::DAMAGE_REDUCTION),
+                    _ => None,
+                };
+                if let Some(st) = stat {
+                    let eff = StatusEffect::create_stat_buff(
+                        &format!("Persistent:{k}"),
+                        id,
+                        team,
+                        st,
+                        v,
+                        StatusEffect::PERMANENT_DURATION,
+                        false,
+                        v < 0.0,
+                    );
+                    ub.active_status_effects.push(eff);
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn process_emit_meta(
+        &mut self,
+        source: &UnitRef,
+        meta_kind: &str,
+        meta_key: Option<&str>,
+        meta_amount: f64,
+        meta_amount_random_max: i32,
+        meta_per_gold_step: i32,
+        meta_max_gold_steps: i32,
+        meta_require_rerolled: bool,
+        meta_threshold_value: f64,
+        meta_threshold_step: f64,
+        meta_threshold_consume: bool,
+        meta_on_threshold_gold: i32,
+        meta_on_threshold_component: i32,
+        meta_on_threshold_form: Option<&str>,
+    ) {
+        let (team, ut, origin_id) = {
+            let b = source.borrow();
+            if b.is_summon {
+                return;
+            }
+            (b.team, b.unit_type, b.origin_unit_id)
+        };
+        if meta_require_rerolled && !self.team_rerolled_this_round.get(&team).copied().unwrap_or(false) {
+            return;
+        }
+        let mut amt = if meta_amount_random_max > 0 {
+            let lo = meta_amount.max(1.0) as i32;
+            let hi = meta_amount_random_max.max(lo);
+            (lo + self.rng.next_int(hi - lo + 1)) as f64
+        } else {
+            meta_amount
+        };
+        if meta_per_gold_step > 0 {
+            let gold = self.team_player_gold.get(&team).copied().unwrap_or(0);
+            let mut steps = (gold / meta_per_gold_step).max(0);
+            if meta_max_gold_steps > 0 {
+                steps = steps.min(meta_max_gold_steps);
+            }
+            amt += steps as f64;
+        }
+        match meta_kind {
+            "gold" => {
+                if amt as i32 != 0 {
+                    self.meta_events.push(CombatMetaEvent::GrantGold { team, amount: amt as i32 });
+                }
+            }
+            "player_hp" => {
+                if amt as i32 != 0 {
+                    self.meta_events.push(CombatMetaEvent::GrantPlayerHp { team, amount: amt as i32 });
+                }
+            }
+            "xp" => {
+                if amt as i32 != 0 {
+                    self.meta_events.push(CombatMetaEvent::GrantXp { team, amount: amt as i32 });
+                }
+            }
+            "component" => {
+                if amt as i32 > 0 {
+                    self.meta_events.push(CombatMetaEvent::GrantRandomComponent { team, count: amt as i32 });
+                }
+            }
+            "unit_stack" => {
+                let Some(key) = meta_key else { return };
+                let (new_val, threshold_hit) = {
+                    let mut sb = source.borrow_mut();
+                    let cur = sb.persistent_stacks.get(key).copied().unwrap_or(0.0);
+                    if meta_threshold_value > 0.0 && !meta_threshold_consume && cur >= meta_threshold_value {
+                        // Already reached permanent threshold (e.g. Platinum): emit threshold reward instead.
+                        (cur, true)
+                    } else {
+                        let updated = cur + amt;
+                        let thresh = if meta_threshold_step > 0.0 {
+                            let count_key = format!("{key}__thresh_hits");
+                            let hits = sb.persistent_stacks.get(&count_key).copied().unwrap_or(0.0);
+                            meta_threshold_value + hits * meta_threshold_step
+                        } else {
+                            meta_threshold_value
+                        };
+                        if meta_threshold_value > 0.0 && updated >= thresh {
+                            if meta_threshold_consume {
+                                sb.persistent_stacks.insert(key.to_string(), (updated - thresh).max(0.0));
+                                let count_key = format!("{key}__thresh_hits");
+                                *sb.persistent_stacks.entry(count_key).or_insert(0.0) += 1.0;
+                            } else {
+                                sb.persistent_stacks.insert(key.to_string(), updated);
+                            }
+                            (updated, true)
+                        } else {
+                            sb.persistent_stacks.insert(key.to_string(), updated);
+                            (updated, false)
+                        }
+                    }
+                };
+                let _ = new_val;
+                if !meta_threshold_consume {
+                    self.meta_events.push(CombatMetaEvent::IncrementUnitStack {
+                        team,
+                        source_unit_type: ut,
+                        origin_unit_id: origin_id,
+                        key: key.to_string(),
+                        delta: amt,
+                    });
+                }
+                if threshold_hit {
+                    if meta_on_threshold_gold > 0 {
+                        self.meta_events.push(CombatMetaEvent::GrantGold { team, amount: meta_on_threshold_gold });
+                    }
+                    if meta_on_threshold_component > 0 {
+                        self.meta_events.push(CombatMetaEvent::GrantRandomComponent { team, count: meta_on_threshold_component });
+                    }
+                    if let Some(fk) = meta_on_threshold_form {
+                        self.switch_unit_form(source, Some(fk.to_string()));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn snapshot_traits(&mut self) {
         let gp = self.params.as_deref();
         let t1 = units_of(&self.player1);
         let t2 = units_of(&self.player2);
-        self.trait_snapshots.insert(Team::TEAM_1, traits::get_trait_summary(&t1, gp));
-        self.trait_snapshots.insert(Team::TEAM_2, traits::get_trait_summary(&t2, gp));
+        let s1 = traits::get_trait_summary(&t1, gp);
+        let s2 = traits::get_trait_summary(&t2, gp);
+        let populate = |units: &[UnitRef], summaries: &[TraitSummary]| {
+            let mut tiers: std::collections::BTreeMap<String, i32> = std::collections::BTreeMap::new();
+            for s in summaries {
+                let tier = match s.active_breakpoint {
+                    Some(ab) => s
+                        .breakpoints
+                        .iter()
+                        .position(|&bp| bp == ab)
+                        .map(|i| (i + 1) as i32)
+                        .unwrap_or(1),
+                    None => 0,
+                };
+                if tier > 0 {
+                    tiers.insert(s.trait_type.as_str().to_string(), tier);
+                }
+            }
+            for u in units {
+                u.borrow_mut().active_trait_tiers = tiers.clone();
+            }
+        };
+        populate(&t1, &s1);
+        populate(&t2, &s2);
+        self.trait_snapshots.insert(Team::TEAM_1, s1);
+        self.trait_snapshots.insert(Team::TEAM_2, s2);
     }
 
     fn reset_unit_health(&self) {
@@ -1426,6 +1641,39 @@ impl CombatEngine {
                             ad_scale,
                             sp_scale,
                             hp_scale,
+                        );
+                    }
+                    crate::spells::PostSpellAction::EmitMeta {
+                        source,
+                        meta_kind,
+                        meta_key,
+                        meta_amount,
+                        meta_amount_random_max,
+                        meta_per_gold_step,
+                        meta_max_gold_steps,
+                        meta_require_rerolled,
+                        meta_threshold_value,
+                        meta_threshold_step,
+                        meta_threshold_consume,
+                        meta_on_threshold_gold,
+                        meta_on_threshold_component,
+                        meta_on_threshold_form,
+                    } => {
+                        self.process_emit_meta(
+                            &source,
+                            &meta_kind,
+                            meta_key.as_deref(),
+                            meta_amount,
+                            meta_amount_random_max,
+                            meta_per_gold_step,
+                            meta_max_gold_steps,
+                            meta_require_rerolled,
+                            meta_threshold_value,
+                            meta_threshold_step,
+                            meta_threshold_consume,
+                            meta_on_threshold_gold,
+                            meta_on_threshold_component,
+                            meta_on_threshold_form.as_deref(),
                         );
                     }
                 }
@@ -3078,6 +3326,31 @@ impl CombatEngine {
                         spec.summon_hp_scale.at_level(level),
                     );
                 }
+                EffectKind::EMIT_META => {
+                    let Some(mk) = spec.meta_kind.as_deref() else { continue };
+                    let level = holder.borrow().level.max(1);
+                    let amt = if spec.meta_amount_by_star.is_empty() {
+                        spec.meta_amount
+                    } else {
+                        spec.meta_amount_by_star[((level - 1) as usize).min(spec.meta_amount_by_star.len() - 1)]
+                    };
+                    self.process_emit_meta(
+                        holder,
+                        mk,
+                        spec.meta_key.as_deref(),
+                        amt,
+                        spec.meta_amount_random_max,
+                        spec.meta_per_gold_step,
+                        spec.meta_max_gold_steps,
+                        spec.meta_require_rerolled,
+                        spec.meta_threshold_value,
+                        spec.meta_threshold_step,
+                        spec.meta_threshold_consume,
+                        spec.meta_on_threshold_gold,
+                        spec.meta_on_threshold_component,
+                        spec.meta_on_threshold_form.as_deref(),
+                    );
+                }
                 EffectKind::EQUIP_RANDOM_ITEMS => unreachable!(),
             }
         }
@@ -3123,6 +3396,9 @@ impl CombatEngine {
             item_periodic_next: self.item_periodic_next.clone(),
             item_event_cursor: self.item_event_cursor,
             summons: crate::unit::Unit::clone_set(&self.summons, &mut unit_map, &mut item_map),
+            meta_events: self.meta_events.clone(),
+            team_player_gold: self.team_player_gold.clone(),
+            team_rerolled_this_round: self.team_rerolled_this_round.clone(),
         };
 
         let remap = |u: &Option<UnitRef>| -> Option<UnitRef> {

@@ -293,10 +293,13 @@ impl Board {
     }
 
     pub fn check_unit_level_up(&mut self, unit: &UnitRef) {
-        let (team, ut, lvl) = {
+        let (team, ut, lvl, max_star) = {
             let b = unit.borrow();
-            (b.team, b.unit_type, b.level)
+            (b.team, b.unit_type, b.level, b.params.max_star_level.max(1))
         };
+        if lvl >= max_star {
+            return;
+        }
         let mut same: Vec<UnitRef> = Vec::new();
         if let Some(p) = self.players.get(&team).cloned() {
             let pb = p.borrow();
@@ -317,7 +320,16 @@ impl Board {
             return;
         }
         let leveled = crate::unit::Unit::clone_one(&same[0]);
-        leveled.borrow_mut().level_up();
+        {
+            let mut lb = leveled.borrow_mut();
+            lb.level_up();
+            // Combine persistent cross-round stacks across the two consumed copies.
+            for u in &same[1..3] {
+                for (k, v) in &u.borrow().persistent_stacks {
+                    *lb.persistent_stacks.entry(k.clone()).or_insert(0.0) += v;
+                }
+            }
+        }
         // Items on the two consumed copies must not disappear: keep the
         // first copy's items on the leveled clone, then transfer the other
         // copies' items onto the combined unit (up to max item slots) or

@@ -326,6 +326,35 @@ pub struct EffectSpec {
     pub summon_hp_scale: ScalingValue,
     #[serde(default)]
     pub summon_near_target: bool,
+    // Wave 5 meta bridge fields
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta_key: Option<String>,
+    #[serde(default)]
+    pub meta_amount: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meta_amount_by_star: Vec<f64>,
+    #[serde(default)]
+    pub meta_amount_random_max: i32,
+    #[serde(default)]
+    pub meta_per_gold_step: i32,
+    #[serde(default)]
+    pub meta_max_gold_steps: i32,
+    #[serde(default)]
+    pub meta_require_rerolled: bool,
+    #[serde(default)]
+    pub meta_threshold_value: f64,
+    #[serde(default)]
+    pub meta_threshold_step: f64,
+    #[serde(default)]
+    pub meta_threshold_consume: bool,
+    #[serde(default)]
+    pub meta_on_threshold_gold: i32,
+    #[serde(default)]
+    pub meta_on_threshold_component: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta_on_threshold_form: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -358,6 +387,8 @@ pub enum EffectKind {
     SWITCH_FORM,
     /// Summon temporary combat unit(s) near the holder or target.
     SUMMON_UNIT,
+    /// Emit a combat-to-match meta event (gold, player HP, XP, component, or persistent unit stack).
+    EMIT_META,
 }
 
 /// One configurable item special effect: a cause plus what happens.
@@ -866,6 +897,7 @@ fn describe_effect(spec: &EffectSpec, cause_kind: CauseKind) -> String {
         EffectKind::CONVERT_STAT => "convert bonus stat into another stat".to_string(),
         EffectKind::SWITCH_FORM => format!("transform into {}", spec.form_key.as_deref().unwrap_or("alternate form")),
         EffectKind::SUMMON_UNIT => format!("summon {} {}", spec.summon_count.max(1), spec.summon_unit_type.as_deref().unwrap_or("unit")),
+        EffectKind::EMIT_META => format!("grant {}", spec.meta_kind.as_deref().unwrap_or("meta reward")),
     }
 }
 

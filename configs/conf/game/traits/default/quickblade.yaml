@@ -1,0 +1,14 @@
+name: Quickblade
+breakpoints:
+  - requiredCount: 2
+    bonuses:
+      - stat: ATTACK_SPEED
+        value: 0.15
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+  - requiredCount: 3
+    bonuses:
+      - stat: ATTACK_SPEED
+        value: 0.3
+        isMultiplicative: false
+        scope: TRAIT_OWNERS

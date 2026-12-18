@@ -1,0 +1,34 @@
+name: Serpent's Fang
+symbol: SF
+description: "+150 Health, +15 SP, +10% Attack Speed, +20% Crit Chance"
+bonuses:
+  - stat: HEALTH
+    value: 150
+    isMultiplicative: false
+  - stat: SPELL_POWER
+    value: 15
+    isMultiplicative: false
+  - stat: ATTACK_SPEED
+    value: 0.1
+    isMultiplicative: false
+  - stat: CRIT_RATE
+    value: 0.2
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - ogre_belt
+  - huntsman_bow
+order: 24
+specialEffects:
+  -
+    cause:
+      kind: BASIC_ATTACK
+    effects:
+      - kind: GAIN_MANA
+        value: 2
+  -
+    cause:
+      kind: BASIC_ATTACK_CRIT
+    effects:
+      - kind: GAIN_MANA
+        value: 2

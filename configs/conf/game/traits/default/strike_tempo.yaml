@@ -1,0 +1,74 @@
+name: Strike Tempo
+breakpoints:
+  - requiredCount: 2
+    bonuses:
+      - stat: ATTACK_SPEED
+        value: 0.10
+        isMultiplicative: false
+        scope: ALL_TEAM
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 2.0
+        effects:
+          - kind: GAIN_STAT
+            stat: ATTACK_SPEED
+            value: 0.05
+            maxStacks: 5
+            durationSecs: 0
+  - requiredCount: 3
+    bonuses:
+      - stat: ATTACK_SPEED
+        value: 0.10
+        isMultiplicative: false
+        scope: ALL_TEAM
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 2.0
+        effects:
+          - kind: GAIN_STAT
+            stat: ATTACK_SPEED
+            value: 0.08
+            maxStacks: 5
+            durationSecs: 0
+  - requiredCount: 4
+    bonuses:
+      - stat: ATTACK_SPEED
+        value: 0.10
+        isMultiplicative: false
+        scope: ALL_TEAM
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 2.0
+        effects:
+          - kind: GAIN_STAT
+            stat: ATTACK_SPEED
+            value: 0.15
+            maxStacks: 5
+            durationSecs: 0
+  - requiredCount: 5
+    bonuses:
+      - stat: ATTACK_SPEED
+        value: 0.10
+        isMultiplicative: false
+        scope: ALL_TEAM
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 2.0
+        effects:
+          - kind: GAIN_STAT
+            stat: ATTACK_SPEED
+            value: 0.22
+            maxStacks: 5
+            durationSecs: 0

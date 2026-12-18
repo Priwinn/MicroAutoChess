@@ -1,0 +1,10 @@
+name: Linked Mail
+symbol: LK
+description: "+20 Defense"
+bonuses:
+  - stat: DEFENSE
+    value: 20
+    isMultiplicative: false
+isCombined: false
+order: 1
+glyph: VEST

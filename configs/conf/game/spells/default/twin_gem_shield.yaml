@@ -1,0 +1,24 @@
+name: Twin Gem Shield
+description: Grants a {shield_amount} shield for {shield_duration} seconds to self and the lowest-Health damaged ally within 2 hexes.
+spellDelaySecs: 0.1
+range: 2
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: SHIELD
+    target: CASTER
+    spellPowerBase: [275, 350, 500, 650]
+    durationSecs: 4.0
+  - kind: SHIELD
+    target: LOWEST_HEALTH_ALLY_IN_RANGE
+    radius: 2
+    damagedOnly: true
+    spellPowerBase: [275, 350, 500, 650]
+    durationSecs: 4.0
+visual:
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.2
+  burstAlpha: 0.45
+  color: [250, 210, 120]

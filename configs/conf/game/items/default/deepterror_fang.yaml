@@ -1,0 +1,38 @@
+name: Deepterror Fang
+symbol: DF
+description: "+10 AD, +20 Resistance, +10% Attack Speed"
+bonuses:
+  - stat: AD
+    value: 10
+    isMultiplicative: false
+  - stat: RESISTANCE
+    value: 20
+    isMultiplicative: false
+  - stat: ATTACK_SPEED
+    value: 0.1
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - warding_cloak
+  - huntsman_bow
+order: 21
+specialEffects:
+  -
+    cause:
+      kind: BASIC_ATTACK
+    effects:
+      - kind: GAIN_STAT
+        stat: AD
+        value: 3.5
+        maxStacks: 15
+        isMultiplicative: false
+  -
+    cause:
+      kind: BASIC_ATTACK
+      count: 15
+    effects:
+      - kind: GAIN_STAT
+        stat: ATTACK_SPEED
+        value: 0.15
+        maxStacks: 1
+        isMultiplicative: false

@@ -1,0 +1,15 @@
+name: Kingsbane
+symbol: KB
+description: "+60 AD, +15 additional AD from all sources"
+bonuses:
+  - stat: AD
+    value: 60
+    isMultiplicative: false
+  - stat: AD
+    value: 15
+    isMultiplicative: true
+isCombined: true
+recipe:
+  - warriors_blade
+  - warriors_blade
+order: 8

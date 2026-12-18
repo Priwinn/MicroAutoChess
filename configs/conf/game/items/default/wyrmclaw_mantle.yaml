@@ -1,0 +1,29 @@
+name: Wyrmclaw Mantle
+symbol: WM
+description: "+60 Resistance"
+bonuses:
+  - stat: RESISTANCE
+    value: 60
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - warding_cloak
+  - warding_cloak
+order: 19
+specialEffects:
+  -
+    cause:
+      kind: PASSIVE
+    effects:
+      - kind: GAIN_STAT
+        stat: HEALTH
+        value: 0
+        maxStacks: 1
+        valuePct: 0.06
+  -
+    cause:
+      kind: EVERY_N_SECONDS
+      intervalSecs: 2.0
+    effects:
+      - kind: HEAL_SELF
+        valuePct: 0.025

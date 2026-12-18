@@ -1,0 +1,24 @@
+name: Assassin
+symbol: S
+roles:
+  - reaper
+shopOrder: 4
+baseStats:
+  health: 800
+  basicAD: 60
+  ad: 100
+  spellPower: 100
+  defense: 25
+  resistance: 30
+  range: 1
+  critRate: 0.5
+  critDmg: 1.4
+  maxMana: 50
+  baseAttackSpeed: 1.2
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: shadow_step
+traits:
+  - quickblade
+  - vitality
+rarity: COMMON

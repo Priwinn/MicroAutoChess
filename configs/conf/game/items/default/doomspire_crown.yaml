@@ -1,0 +1,15 @@
+name: Doomspire Crown
+symbol: DS
+description: "+60 SP, +15 additional SP from all sources"
+bonuses:
+  - stat: SPELL_POWER
+    value: 60
+    isMultiplicative: false
+  - stat: SPELL_POWER
+    value: 15
+    isMultiplicative: true
+isCombined: true
+recipe:
+  - archmage_rod
+  - archmage_rod
+order: 28

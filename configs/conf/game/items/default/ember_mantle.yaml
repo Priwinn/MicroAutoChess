@@ -1,0 +1,42 @@
+name: Ember Mantle
+symbol: EM
+description: "+20 Defense, +150 Health"
+bonuses:
+  - stat: DEFENSE
+    value: 20
+    isMultiplicative: false
+  - stat: HEALTH
+    value: 150
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - linked_mail
+  - ogre_belt
+order: 16
+specialEffects:
+  -
+    cause:
+      kind: PASSIVE
+    effects:
+      - kind: GAIN_STAT
+        stat: HEALTH
+        value: 0
+        maxStacks: 1
+        valuePct: 0.08
+  -
+    cause:
+      kind: EVERY_N_SECONDS
+      intervalSecs: 2.0
+    effects:
+      - kind: APPLY_STATUS
+        status: burn
+        valuePct: 0.01
+        durationSecs: 10
+        target: NEAREST_ENEMY_IN_AURA
+        auraRange: 2
+      - kind: APPLY_STATUS
+        status: wound
+        valuePct: 0.33
+        durationSecs: 10
+        target: NEAREST_ENEMY_IN_AURA
+        auraRange: 2

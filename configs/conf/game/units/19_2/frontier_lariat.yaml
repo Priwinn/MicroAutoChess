@@ -1,0 +1,23 @@
+name: Frontier Lariat
+symbol: FrL
+roles:
+  - tank
+shopOrder: 5
+baseStats:
+  health: 1400
+  basicAD: 60
+  ad: 100
+  spellPower: 100
+  defense: 60
+  resistance: 60
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 155
+  baseAttackSpeed: 0.65
+  baseMoveSpeed: 2.5
+  initialMana: 70
+  spellName: horned_slam
+traits:
+  - frontier
+rarity: EPIC

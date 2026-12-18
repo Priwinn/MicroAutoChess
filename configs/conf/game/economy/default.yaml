@@ -73,4 +73,4 @@ carouselCostRanges:
     - 5
     - 5
 carouselFullItemChance: 0.15
-carouselTimerSeconds: 0
+carouselTimerSecs: 0

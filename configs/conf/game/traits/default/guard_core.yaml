@@ -1,0 +1,56 @@
+name: Guard Core
+breakpoints:
+  - requiredCount: 2
+    bonuses:
+      - stat: DEFENSE
+        value: 15
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: RESISTANCE
+        value: 15
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: DEFENSE
+        value: 7
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+      - stat: RESISTANCE
+        value: 7
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+  - requiredCount: 4
+    bonuses:
+      - stat: DEFENSE
+        value: 15
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: RESISTANCE
+        value: 15
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: DEFENSE
+        value: 40
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+      - stat: RESISTANCE
+        value: 40
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+  - requiredCount: 6
+    bonuses:
+      - stat: DEFENSE
+        value: 15
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: RESISTANCE
+        value: 15
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: DEFENSE
+        value: 90
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+      - stat: RESISTANCE
+        value: 90
+        isMultiplicative: false
+        scope: TRAIT_OWNERS

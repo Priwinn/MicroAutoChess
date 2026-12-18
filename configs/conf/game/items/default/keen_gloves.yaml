@@ -1,0 +1,10 @@
+name: Keen Gloves
+symbol: KG
+description: "+20% Crit Chance"
+bonuses:
+  - stat: CRIT_RATE
+    value: 0.2
+    isMultiplicative: false
+isCombined: false
+order: 6
+glyph: GLOVES

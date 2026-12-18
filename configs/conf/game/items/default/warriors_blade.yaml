@@ -1,0 +1,10 @@
+name: Warrior's Blade
+symbol: WB
+description: "+10 AD"
+bonuses:
+  - stat: AD
+    value: 10
+    isMultiplicative: false
+isCombined: false
+order: 0
+glyph: SWORD

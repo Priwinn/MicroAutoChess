@@ -1,0 +1,31 @@
+name: Crusader's Flail
+symbol: CF
+description: "+150 Health, +10% Attack Speed, +20% Crit Chance, +5% Damage Amp"
+bonuses:
+  - stat: HEALTH
+    value: 150
+    isMultiplicative: false
+  - stat: ATTACK_SPEED
+    value: 0.1
+    isMultiplicative: false
+  - stat: CRIT_RATE
+    value: 0.2
+    isMultiplicative: false
+  - stat: DAMAGE_AMP
+    value: 0.05
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - keen_gloves
+  - ogre_belt
+order: 40
+specialEffects:
+  -
+    cause:
+      kind: BASIC_ATTACK_CRIT
+    effects:
+      - kind: GAIN_STAT
+        stat: DAMAGE_AMP
+        value: 0.05
+        maxStacks: 4
+        durationSecs: 5

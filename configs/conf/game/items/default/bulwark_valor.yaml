@@ -1,0 +1,62 @@
+name: Bulwark Valor
+symbol: BV
+description: "+20 Defense, +10% Attack Speed"
+bonuses:
+  - stat: DEFENSE
+    value: 20
+    isMultiplicative: false
+  - stat: ATTACK_SPEED
+    value: 0.1
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - linked_mail
+  - huntsman_bow
+order: 17
+specialEffects:
+  -
+    cause:
+      kind: BASIC_ATTACK
+    effects:
+      - kind: GAIN_STAT
+        stat: AD
+        value: 2
+        maxStacks: 25
+        isMultiplicative: false
+        fullStackEffects:
+          - kind: GAIN_STAT
+            stat: HEALTH
+            value: 0
+            maxStacks: 1
+            valuePct: 0.15
+          - kind: CC_IMMUNE
+        stackKey: ad
+      - kind: GAIN_STAT
+        stat: SPELL_POWER
+        value: 2
+        maxStacks: 25
+        isMultiplicative: false
+        stackKey: ap
+  -
+    cause:
+      kind: TAKE_DAMAGE
+    effects:
+      - kind: GAIN_STAT
+        stat: AD
+        value: 2
+        maxStacks: 25
+        isMultiplicative: false
+        fullStackEffects:
+          - kind: GAIN_STAT
+            stat: HEALTH
+            value: 0
+            maxStacks: 1
+            valuePct: 0.15
+          - kind: CC_IMMUNE
+        stackKey: ad
+      - kind: GAIN_STAT
+        stat: SPELL_POWER
+        value: 2
+        maxStacks: 25
+        isMultiplicative: false
+        stackKey: ap

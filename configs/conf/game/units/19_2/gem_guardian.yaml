@@ -1,0 +1,24 @@
+name: Gem Guardian
+symbol: GG
+roles:
+  - tank
+shopOrder: 1
+baseStats:
+  health: 700
+  basicAD: 65
+  ad: 100
+  spellPower: 100
+  defense: 40
+  resistance: 40
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 90
+  baseAttackSpeed: 0.65
+  baseMoveSpeed: 2.5
+  initialMana: 30
+  spellName: twin_gem_shield
+traits:
+  - summer_band
+  - heavy_guard
+rarity: COMMON

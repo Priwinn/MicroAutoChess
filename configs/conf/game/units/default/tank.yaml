@@ -1,0 +1,24 @@
+name: Tank
+symbol: T
+roles:
+  - tank
+shopOrder: 3
+baseStats:
+  health: 1500
+  basicAD: 50
+  ad: 100
+  spellPower: 100
+  defense: 60
+  resistance: 60
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 100
+  baseAttackSpeed: 0.8
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: aegis_ward
+traits:
+  - bulwark
+  - aegis_aura
+rarity: COMMON

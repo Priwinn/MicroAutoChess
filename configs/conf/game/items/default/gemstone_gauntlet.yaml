@@ -1,0 +1,22 @@
+name: Gemstone Gauntlet
+symbol: GM
+description: "+35 SP, +35% Crit Chance, spells can critically strike"
+bonuses:
+  - stat: SPELL_POWER
+    value: 35
+    isMultiplicative: false
+  - stat: CRIT_RATE
+    value: 0.35
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - keen_gloves
+  - archmage_rod
+order: 33
+specialEffects:
+  -
+    cause:
+      kind: COMBAT_START
+    effects:
+      - kind: ENABLE_SPELL_CRIT
+        value: 0.1

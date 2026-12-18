@@ -1,0 +1,25 @@
+name: Furybrand
+symbol: FB
+description: "+10% Attack Speed, +10 SP"
+bonuses:
+  - stat: ATTACK_SPEED
+    value: 0.1
+    isMultiplicative: false
+  - stat: SPELL_POWER
+    value: 10
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - huntsman_bow
+  - archmage_rod
+order: 27
+specialEffects:
+  -
+    cause:
+      kind: EVERY_N_SECONDS
+      intervalSecs: 1.0
+    effects:
+      - kind: GAIN_STAT
+        stat: ATTACK_SPEED
+        value: 0.07
+        isMultiplicative: false

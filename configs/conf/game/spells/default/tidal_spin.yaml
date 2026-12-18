@@ -1,0 +1,24 @@
+name: Tidal Spin
+description: Gains {effect_1} bonus max Health for the rest of combat. Deals {damage} physical damage to adjacent enemies.
+spellDelaySecs: 0.2
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: STAT_BUFF
+    target: CASTER
+    stat: HEALTH
+    spellPowerBase: [180, 230, 325]
+    durationSecs: 0
+  - kind: DAMAGE
+    target: ENEMIES_ADJACENT_TO_CASTER
+    damageType: PHYSICAL
+    maxHealthRatio: 0.08
+    attackDamageBase: [100, 145, 240]
+visual:
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.4
+  burstAlpha: 0.45
+  color: [110, 200, 120]

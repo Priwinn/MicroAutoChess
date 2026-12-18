@@ -1,9 +1,0 @@
-traitType: FARSHOT
-name: Farshot
-breakpoints:
-  - requiredCount: 2
-    bonuses:
-      - stat: AD
-        value: 20
-        isMultiplicative: false
-        scope: TRAIT_OWNERS

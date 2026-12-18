@@ -1,0 +1,10 @@
+name: Ogre Belt
+symbol: Og
+description: "+150 Health"
+bonuses:
+  - stat: HEALTH
+    value: 150
+    isMultiplicative: false
+isCombined: false
+order: 3
+glyph: BELT

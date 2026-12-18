@@ -1,58 +1,58 @@
 pveRounds:
   - name: Minions I
     monsters:
-      - unitType: MINION
+      - unitType: minion
         count: 2
         level: 1
     gold: 2
     components: 1
   - name: Minions II
     monsters:
-      - unitType: MINION
+      - unitType: minion
         count: 2
         level: 1
-      - unitType: WOLF
+      - unitType: wolf
         count: 1
         level: 1
     gold: 3
     components: 1
   - name: Stone Golems
     monsters:
-      - unitType: STONE_GOLEM
+      - unitType: stone_golem
         count: 3
         level: 1
     gold: 4
     components: 1
   - name: Wolves
     monsters:
-      - unitType: WOLF
+      - unitType: wolf
         count: 4
         level: 1
     gold: 5
     components: 1
   - name: Raptors
     monsters:
-      - unitType: RAPTOR
+      - unitType: raptor
         count: 4
         level: 1
     gold: 5
     components: 2
   - name: Drake
     monsters:
-      - unitType: DRAKE
+      - unitType: drake
         count: 1
         level: 1
-      - unitType: RAPTOR
+      - unitType: raptor
         count: 2
         level: 1
     gold: 8
     components: 2
   - name: Herald
     monsters:
-      - unitType: HERALD
+      - unitType: herald
         count: 1
         level: 1
-      - unitType: STONE_GOLEM
+      - unitType: stone_golem
         count: 2
         level: 1
     gold: 10

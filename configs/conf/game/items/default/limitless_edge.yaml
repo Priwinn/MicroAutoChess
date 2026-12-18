@@ -1,0 +1,22 @@
+name: Limitless Edge
+symbol: LE
+description: "+35 AD, +35% Crit Chance, spells can critically strike"
+bonuses:
+  - stat: AD
+    value: 35
+    isMultiplicative: false
+  - stat: CRIT_RATE
+    value: 0.35
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - keen_gloves
+  - warriors_blade
+order: 32
+specialEffects:
+  -
+    cause:
+      kind: COMBAT_START
+    effects:
+      - kind: ENABLE_SPELL_CRIT
+        value: 0.1

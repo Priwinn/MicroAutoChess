@@ -1,0 +1,41 @@
+name: Gloomshroud
+symbol: GS
+description: "+20 Resistance, +250 Health"
+bonuses:
+  - stat: RESISTANCE
+    value: 20
+    isMultiplicative: false
+  - stat: HEALTH
+    value: 250
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - warding_cloak
+  - ogre_belt
+order: 20
+specialEffects:
+  -
+    cause:
+      kind: COMBAT_START
+    effects:
+      - kind: GAIN_STAT
+        stat: DEFENSE
+        value: 15
+        maxStacks: 1
+        durationSecs: 15
+      - kind: GAIN_STAT
+        stat: RESISTANCE
+        value: 15
+        maxStacks: 1
+        durationSecs: 15
+  -
+    cause:
+      kind: AURA
+    effects:
+      - kind: GAIN_STAT
+        stat: DEFENSE
+        value: -0.3
+        target: ENEMIES_IN_AURA
+        auraRange: 2
+        maxStacks: 1
+        pctOfStat: true

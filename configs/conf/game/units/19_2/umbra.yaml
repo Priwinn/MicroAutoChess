@@ -1,0 +1,24 @@
+name: Umbra
+symbol: U
+roles:
+  - tank
+shopOrder: 4
+baseStats:
+  health: 1100
+  basicAD: 55
+  ad: 100
+  spellPower: 100
+  defense: 50
+  resistance: 50
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 135
+  baseAttackSpeed: 0.6
+  baseMoveSpeed: 2.5
+  initialMana: 75
+  spellName: shield_quake
+traits:
+  - sound_mix
+  - heavy_guard
+rarity: RARE

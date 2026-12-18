@@ -1,0 +1,25 @@
+name: Stormforged Spear
+symbol: SS
+description: "+18 AD, +18 SP, +1 Mana Regen"
+bonuses:
+  - stat: AD
+    value: 18
+    isMultiplicative: false
+  - stat: SPELL_POWER
+    value: 18
+    isMultiplicative: false
+  - stat: MANA_REGEN
+    value: 1
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - mana_spring
+  - warriors_blade
+order: 37
+specialEffects:
+  -
+    cause:
+      kind: BASIC_ATTACK
+    effects:
+      - kind: GAIN_MANA
+        value: 5

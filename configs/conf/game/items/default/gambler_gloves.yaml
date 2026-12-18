@@ -1,0 +1,22 @@
+name: Gambler Gloves
+symbol: GG
+description: "+150 Health, +20% Crit Chance"
+bonuses:
+  - stat: HEALTH
+    value: 150
+    isMultiplicative: false
+  - stat: CRIT_RATE
+    value: 0.2
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - keen_gloves
+  - keen_gloves
+order: 41
+specialEffects:
+  -
+    cause:
+      kind: COMBAT_START
+    effects:
+      - kind: EQUIP_RANDOM_ITEMS
+        value: 2

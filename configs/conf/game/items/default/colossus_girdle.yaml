@@ -1,0 +1,28 @@
+name: Colossus Girdle
+symbol: CG
+description: "+45 AD, +300 Health"
+bonuses:
+  - stat: AD
+    value: 45
+    isMultiplicative: false
+  - stat: HEALTH
+    value: 300
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - warriors_blade
+  - ogre_belt
+order: 11
+specialEffects:
+  -
+    cause:
+      kind: TAKE_DAMAGE
+      below:
+        stat: HEALTH
+        pct: 0.6
+    effects:
+      - kind: SHIELD_SELF
+        valuePct: 0.4
+        durationSecs: 4.0
+        decay: true
+    oncePerCombat: true

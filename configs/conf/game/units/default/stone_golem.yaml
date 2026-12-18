@@ -1,0 +1,20 @@
+name: Stone Golem
+symbol: SG
+roles: []
+baseStats:
+  health: 900
+  basicAD: 15
+  ad: 100
+  spellPower: 100
+  defense: 10
+  resistance: 10
+  range: 1
+  critRate: 0
+  critDmg: 1.4
+  maxMana: 100
+  baseAttackSpeed: 0.6
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: skull_bash
+traits: []
+rarity: null

@@ -1,0 +1,53 @@
+name: Shifting Helm
+symbol: SH
+description: "+20 Resistance, +3 Mana Regen, +15% Mana Gain"
+bonuses:
+  - stat: RESISTANCE
+    value: 20
+    isMultiplicative: false
+  - stat: MANA_REGEN
+    value: 3
+    isMultiplicative: false
+  - stat: MANA_AMP
+    value: 0.15
+    isMultiplicative: false
+isCombined: true
+recipe:
+  - mana_spring
+  - warding_cloak
+order: 29
+specialEffects:
+  -
+    cause:
+      kind: COMBAT_START
+    effects:
+      - kind: GAIN_STAT
+        stat: DEFENSE
+        value: 30
+        maxStacks: 1
+        roles:
+          - tank
+          - fighter
+      - kind: GAIN_STAT
+        stat: RESISTANCE
+        value: 30
+        maxStacks: 1
+        roles:
+          - tank
+          - fighter
+      - kind: GAIN_STAT
+        stat: AD
+        value: 10
+        maxStacks: 1
+        isMultiplicative: false
+        excludeRoles:
+          - tank
+          - fighter
+      - kind: GAIN_STAT
+        stat: SPELL_POWER
+        value: 10
+        maxStacks: 1
+        isMultiplicative: false
+        excludeRoles:
+          - tank
+          - fighter

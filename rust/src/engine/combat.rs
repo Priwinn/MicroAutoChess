@@ -170,6 +170,10 @@ pub struct CombatEngine {
     team_trigger_counts: HashMap<(Team, String), i32>,
     /// Tracks `(team, listener_key, fx_idx, target_id)` for `teamOncePerTarget` listeners.
     team_target_once_used: std::collections::HashSet<(Team, String, usize, i32)>,
+    /// Cumulative damage dealt this combat by team, by `(team, unit_type)`, and by `(team, trait_key)`.
+    pub team_total_damage_dealt: HashMap<Team, f64>,
+    pub team_unit_damage_dealt: HashMap<(Team, crate::types::UnitType), f64>,
+    pub team_trait_damage_dealt: HashMap<(Team, String), f64>,
     item_periodic_next: HashMap<(i32, i32, i32), i32>,
     item_event_cursor: usize,
     /// Temporary combat-only summoned units / placeables (placed on `board.cells`,
@@ -284,6 +288,9 @@ impl CombatEngine {
             item_target_once_used: std::collections::HashSet::new(),
             team_trigger_counts: HashMap::new(),
             team_target_once_used: std::collections::HashSet::new(),
+            team_total_damage_dealt: HashMap::new(),
+            team_unit_damage_dealt: HashMap::new(),
+            team_trait_damage_dealt: HashMap::new(),
             item_periodic_next: HashMap::new(),
             item_event_cursor: 0,
             summons: Vec::new(),
@@ -458,15 +465,46 @@ impl CombatEngine {
     /// Install configured inherent unit passive cause/effect listeners
     /// (`units.<TYPE>.specialEffects`) before combat-start dispatch runs.
     fn apply_unit_passives(&self) {
-        let p1_flags = self.player1.borrow().flags.clone();
-        let p2_flags = self.player2.borrow().flags.clone();
+        let (p1_flags, p1_counters) = {
+            let p = self.player1.borrow();
+            (p.flags.clone(), p.trait_counters.clone())
+        };
+        let (p2_flags, p2_counters) = {
+            let p = self.player2.borrow();
+            (p.flags.clone(), p.trait_counters.clone())
+        };
+        let init_unit = |u: &UnitRef, flags: &std::collections::BTreeSet<String>, counters: &std::collections::BTreeMap<String, f64>| {
+            let is_tok = {
+                let mut ub = u.borrow_mut();
+                ub.active_player_flags = flags.clone();
+                ub.active_player_counters = counters.clone();
+                ub.is_placeable_token()
+            };
+            if is_tok {
+                let (uid, uteam) = {
+                    let ub = u.borrow();
+                    (ub.id, ub.team)
+                };
+                let eff = StatusEffect::create_stat_buff(
+                    "Token:untargetable",
+                    uid,
+                    uteam,
+                    StatType::HEALTH,
+                    0.0,
+                    StatusEffect::PERMANENT_DURATION,
+                    false,
+                    false,
+                )
+                .with_tags(&[StatusTag::Untargetable, StatusTag::Invulnerable]);
+                u.borrow_mut().active_status_effects.push(eff);
+            }
+            self.install_unit_passives(u);
+        };
         for u in units_of(&self.player1) {
-            u.borrow_mut().active_player_flags = p1_flags.clone();
-            self.install_unit_passives(&u);
+            init_unit(&u, &p1_flags, &p1_counters);
         }
         for u in units_of(&self.player2) {
-            u.borrow_mut().active_player_flags = p2_flags.clone();
-            self.install_unit_passives(&u);
+            init_unit(&u, &p2_flags, &p2_counters);
         }
     }
 
@@ -711,8 +749,8 @@ impl CombatEngine {
             None
         };
         let rem_attacks = if max_attacks > 0 { Some(max_attacks) } else { None };
-        let hp_mult = gp.star_multiplier(&gp.star_health_multipliers, owner_level).max(1e-6);
-        let atk_mult = gp.star_multiplier(&gp.star_attack_multipliers, owner_level).max(1e-6);
+        let hp_mult = gp.star_health_multiplier(owner_level).max(1e-6);
+        let atk_mult = gp.star_attack_multiplier(owner_level).max(1e-6);
         let mut spawned = Vec::with_capacity(n);
         for (_, pos) in empty_cells.into_iter().take(n) {
             let summon = crate::unit::Unit::new(ut, crate::types::UnitRarity::COMMON, owner_team, gp.clone());
@@ -975,10 +1013,12 @@ impl CombatEngine {
         let t2 = units_of(&self.player2);
         let s1 = traits::get_trait_summary(&t1, gp);
         let s2 = traits::get_trait_summary(&t2, gp);
-        let populate = |units: &[UnitRef], summaries: &[TraitSummary]| {
+        let p1_counters = self.player1.borrow().trait_counters.clone();
+        let p2_counters = self.player2.borrow().trait_counters.clone();
+        let populate = |units: &[UnitRef], summaries: &[TraitSummary], counters: &std::collections::BTreeMap<String, f64>| {
             let mut tiers: std::collections::BTreeMap<String, i32> = std::collections::BTreeMap::new();
             for s in summaries {
-                let tier = match s.active_breakpoint {
+                let mut tier = match s.active_breakpoint {
                     Some(ab) => s
                         .breakpoints
                         .iter()
@@ -988,6 +1028,18 @@ impl CombatEngine {
                     None => 0,
                 };
                 if tier > 0 {
+                    if let Some(def) = gp.and_then(|g| g.trait_definitions.get(&s.trait_type)) {
+                        if let Some(ck) = &def.tier_override_counter_key {
+                            let val = counters.get(ck).copied().unwrap_or(0.0);
+                            let mut over = 1i32;
+                            for &th in &def.tier_override_thresholds {
+                                if val >= th {
+                                    over += 1;
+                                }
+                            }
+                            tier = tier.max(over);
+                        }
+                    }
                     tiers.insert(s.trait_type.as_str().to_string(), tier);
                 }
             }
@@ -995,8 +1047,8 @@ impl CombatEngine {
                 u.borrow_mut().active_trait_tiers = tiers.clone();
             }
         };
-        populate(&t1, &s1);
-        populate(&t2, &s2);
+        populate(&t1, &s1, &p1_counters);
+        populate(&t2, &s2, &p2_counters);
         self.trait_snapshots.insert(Team::TEAM_1, s1);
         self.trait_snapshots.insert(Team::TEAM_2, s2);
     }
@@ -1082,7 +1134,10 @@ impl CombatEngine {
     }
 
     fn team_has_alive_units(&self, player: &PlayerRef) -> bool {
-        units_of(player).iter().any(|u| u.borrow().is_alive())
+        units_of(player).iter().any(|u| {
+            let b = u.borrow();
+            b.is_alive() && !b.is_placeable_token()
+        })
     }
 
     /// Combat is over when a side has no alive units (including empty at
@@ -2138,7 +2193,7 @@ impl CombatEngine {
         let frame = self.frame_number;
         let (cur_hp, max_hp, bonus_hp, hpos_opt, hteam, hid) = {
             let b = holder.borrow();
-            let mult = b.params.star_multiplier(&b.params.star_health_multipliers, b.level);
+            let mult = b.params.star_health_multiplier(b.level);
             let base_hp = b.base_stats.health * mult;
             let mh = b.get_max_health();
             (b.current_health, mh, (mh - base_hp).max(0.0), b.position, b.team, b.id)
@@ -2325,6 +2380,37 @@ impl CombatEngine {
         for (source_label, source_tag, fx_idx, fx) in pending {
             if let Some(req_ut) = &fx.cause.require_unit_type {
                 if !holder.borrow().unit_type.as_str().eq_ignore_ascii_case(req_ut) {
+                    continue;
+                }
+            }
+            if let Some(req_living) = &fx.cause.require_living_unit_type {
+                let hteam = holder.borrow().team;
+                let has_living = self.all_alive_units().iter().any(|u| {
+                    let ub = u.borrow();
+                    ub.team == hteam && ub.unit_type.as_str().eq_ignore_ascii_case(req_living)
+                });
+                if !has_living {
+                    continue;
+                }
+            }
+            if let Some(req_adj) = &fx.cause.require_adjacent_unit_type {
+                let (hteam, hpos_opt) = {
+                    let hb = holder.borrow();
+                    (hb.team, hb.position)
+                };
+                let Some(hpos) = hpos_opt else { continue };
+                let max_r = fx.cause.adjacent_range.max(1) as f64;
+                let board = self.board.borrow();
+                let has_adj = self.all_alive_units().iter().any(|u| {
+                    let ub = u.borrow();
+                    if ub.team != hteam || !ub.unit_type.as_str().eq_ignore_ascii_case(req_adj) {
+                        return false;
+                    }
+                    ub.position
+                        .map(|p| board.l1_distance(hpos, p) <= max_r)
+                        .unwrap_or(false)
+                });
+                if !has_adj {
                     continue;
                 }
             }
@@ -2653,6 +2739,20 @@ impl CombatEngine {
                             }
                         }
                         if let Some(s) = source {
+                            if *damage > 0.0 {
+                                let (steam, sut) = {
+                                    let sb = s.borrow();
+                                    (sb.team, sb.unit_type)
+                                };
+                                *self.team_total_damage_dealt.entry(steam).or_insert(0.0) += *damage;
+                                *self.team_unit_damage_dealt.entry((steam, sut)).or_insert(0.0) += *damage;
+                                for tt in crate::traits::unit_traits_with_items(s, self.params.as_deref()) {
+                                    *self
+                                        .team_trait_damage_dealt
+                                        .entry((steam, tt.as_str().to_string()))
+                                        .or_insert(0.0) += *damage;
+                                }
+                            }
                             let ctx = ItemEffectCtx { target: target.clone(), damage: *damage, ..Default::default() };
                             self.fire_item_effects(s, CauseKind::DEAL_DAMAGE, &ctx);
                             self.fire_granted_cause_effects(s, CauseKind::DAMAGE_TAKEN_OR_DEALT, &ctx);
@@ -3212,11 +3312,13 @@ impl CombatEngine {
             let idx = (level - 1) as usize;
             spec.values_by_star[idx.min(spec.values_by_star.len() - 1)]
         };
-        let caster_bonus = spec.attack_damage_base.at_level(level) * b.get_attack_damage() / 100.0
-            + spec.spell_power_base.at_level(level) * b.get_spell_power() / 100.0
-            + spec.max_health_ratio.at_level(level) * b.get_max_health()
-            + spec.defense_ratio.at_level(level) * b.get_defense()
-            + spec.resistance_ratio.at_level(level) * b.get_resistance();
+        let mult = b.params.star_spell_fallback_multiplier;
+        let no_ext = spec.no_star_extrapolate;
+        let caster_bonus = spec.attack_damage_base.at_level_with_fallback(level, mult, no_ext) * b.get_attack_damage() / 100.0
+            + spec.spell_power_base.at_level_with_fallback(level, mult, no_ext) * b.get_spell_power() / 100.0
+            + spec.max_health_ratio.at_level_with_fallback(level, mult, no_ext) * b.get_max_health()
+            + spec.defense_ratio.at_level_with_fallback(level, mult, no_ext) * b.get_defense()
+            + spec.resistance_ratio.at_level_with_fallback(level, mult, no_ext) * b.get_resistance();
         base + caster_bonus
     }
 
@@ -3279,7 +3381,29 @@ impl CombatEngine {
             return;
         }
 
+        let three_star_trait_mult: f64 = if let Some(tk) = spec.scale_by_three_star_trait.as_deref() {
+            let tt = crate::traits::TraitType::new(tk);
+            let cnt = self
+                .all_alive_units()
+                .iter()
+                .filter(|u| {
+                    let ub = u.borrow();
+                    ub.team == holder_team
+                        && !ub.is_summon
+                        && !ub.is_placeable_token()
+                        && ub.level >= 3
+                        && crate::traits::unit_traits_with_items(u, self.params.as_deref()).contains(&tt)
+                })
+                .count();
+            cnt as f64
+        } else {
+            1.0
+        };
+        let mut reset_trait_dmg_key: Option<String> = None;
         for target in self.resolve_effect_targets(holder, spec, ctx) {
+            if !Rc::ptr_eq(&target, holder) && target.borrow().is_placeable_token() {
+                continue;
+            }
             if !Self::effect_roles_match(&target, spec) {
                 continue;
             }
@@ -3330,6 +3454,15 @@ impl CombatEngine {
                     if spec.scale_by_player_level {
                         let lvl = self.team_player_level.get(&holder_team).copied().unwrap_or(1) as f64;
                         value *= lvl;
+                    }
+                    if let Some(ck) = spec.scale_by_player_counter.as_deref() {
+                        let cv = holder
+                            .borrow()
+                            .active_player_counters
+                            .get(ck)
+                            .copied()
+                            .unwrap_or(0.0);
+                        value *= cv;
                     }
                     if spec.scale_by_active_traits {
                         let gp_opt = self.params.as_deref();
@@ -3512,7 +3645,7 @@ impl CombatEngine {
                         let b = target.borrow();
                         let mh = b.get_max_health();
                         let pct_part = if spec.use_missing_hp { spec.value_pct * (mh - b.current_health).max(0.0) } else { spec.value_pct * mh };
-                        scaled + pct_part
+                        (scaled + pct_part) * three_star_trait_mult
                     };
                     if amount > 0.0 {
                         let dmg = Damage { value: amount, heal: true, frame_number: self.frame_number, spell_name: Some(source_name.clone()), ..Damage::new(amount, self.frame_number) };
@@ -3573,14 +3706,24 @@ impl CombatEngine {
                         if !target.borrow().is_alive() {
                             break;
                         }
-                        let amount = if spec.use_mana_spent {
+                        let amount = if let Some(tk) = spec.use_trait_damage_dealt.as_deref() {
+                            if spec.reset_trait_damage_dealt {
+                                reset_trait_dmg_key = Some(tk.to_string());
+                            }
+                            let td = self
+                                .team_trait_damage_dealt
+                                .get(&(holder_team, tk.to_string()))
+                                .copied()
+                                .unwrap_or(0.0);
+                            eff_value_pct * td
+                        } else if spec.use_mana_spent {
                             spec.value * ctx.mana_spent
                         } else if spec.use_damage_taken {
                             spec.value * ctx.damage
                         } else {
                             let scaled = Self::effect_scaled_value(holder, spec);
                             let b = target.borrow();
-                            (scaled + eff_value_pct * if spec.use_current_hp { b.current_health } else { b.get_max_health() }) * trig_mult
+                            (scaled + eff_value_pct * if spec.use_current_hp { b.current_health } else { b.get_max_health() }) * trig_mult * three_star_trait_mult
                         };
                         if amount > 0.0 {
                             let tid = target.borrow().id;
@@ -3603,13 +3746,18 @@ impl CombatEngine {
                         continue;
                     }
                     match spec.status.as_deref() {
-                        Some("burn") => {
-                            // Burn: value_pct of the target's max Health as
-                            // TRUE damage every second for duration_secs.
+                        Some("burn") | Some("dot") => {
+                            let is_burn = spec.status.as_deref() == Some("burn");
+                            let dtype = spec.damage_type.unwrap_or(DamageType::TRUE);
                             let secs = if duration_secs > 0.0 { duration_secs } else { 5.0 };
                             let per_sec = spec.value_pct * target.borrow().get_max_health();
                             let total_frames = self.seconds_to_frames(secs);
-                            let tags = source_tags(spec, &[StatusTag::Debuff, StatusTag::Dot, StatusTag::Burn], is_aura, source_tag);
+                            let base_tags: &[StatusTag] = if is_burn {
+                                &[StatusTag::Debuff, StatusTag::Dot, StatusTag::Burn]
+                            } else {
+                                &[StatusTag::Debuff, StatusTag::Dot]
+                            };
+                            let tags = source_tags(spec, base_tags, is_aura, source_tag);
                             let mut refreshed = false;
                             {
                                 let mut t = target.borrow_mut();
@@ -3631,7 +3779,7 @@ impl CombatEngine {
                             if !refreshed {
                                 let burn_tick_interval = self.seconds_to_frames(1.0).max(1);
                                 let mut eff = StatusEffect::create_do_t(
-                                    &stack_name, holder_id, holder_team, per_sec, DamageType::TRUE,
+                                    &stack_name, holder_id, holder_team, per_sec, dtype,
                                     total_frames, burn_tick_interval, Some(holder), false, 0.0, 1.0,
                                 )
                                 .with_damage_origin(DamageOrigin::Burn)
@@ -3919,10 +4067,11 @@ impl CombatEngine {
                             continue;
                         }
                         let Some(key) = spec.meta_key.as_deref() else { continue };
+                        let final_delta = if spec.meta_scale_by_damage { amt * ctx.damage } else { amt };
                         self.meta_events.push(CombatMetaEvent::IncrementPlayerCounter {
                             team: holder_team,
                             key: key.to_string(),
-                            delta: amt,
+                            delta: final_delta,
                             threshold: spec.meta_threshold_value,
                             on_threshold_trait_copy: spec.meta_on_threshold_trait_copy.clone(),
                         });
@@ -4042,6 +4191,9 @@ impl CombatEngine {
                 EffectKind::EQUIP_RANDOM_ITEMS => unreachable!(),
             }
         }
+        if let Some(tk) = reset_trait_dmg_key {
+            self.team_trait_damage_dealt.insert((holder_team, tk), 0.0);
+        }
     }
 
     pub fn set_combat_seed(&mut self, seed: Option<i32>) {
@@ -4084,6 +4236,9 @@ impl CombatEngine {
             item_target_once_used: self.item_target_once_used.clone(),
             team_trigger_counts: self.team_trigger_counts.clone(),
             team_target_once_used: self.team_target_once_used.clone(),
+            team_total_damage_dealt: self.team_total_damage_dealt.clone(),
+            team_unit_damage_dealt: self.team_unit_damage_dealt.clone(),
+            team_trait_damage_dealt: self.team_trait_damage_dealt.clone(),
             item_periodic_next: self.item_periodic_next.clone(),
             item_event_cursor: self.item_event_cursor,
             summons: crate::unit::Unit::clone_set(&self.summons, &mut unit_map, &mut item_map),

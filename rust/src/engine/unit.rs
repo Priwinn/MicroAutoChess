@@ -113,6 +113,10 @@ pub struct Unit {
     pub healing_and_shielding_received: f64,
     /// Original star level prior to temporary combat ascension (`EffectKind::ASCEND_STAR`); restored in `round_reset`.
     pub pre_ascend_level: Option<i32>,
+    /// Snapshot of owning player's `trait_counters` at combat start (e.g. `"hype"`).
+    pub active_player_counters: BTreeMap<String, f64>,
+    /// For 0-slot placeable board tokens: the trait that spawned and owns this token.
+    pub bound_token_trait: Option<crate::traits::TraitType>,
     pub current_target: Option<Weak<RefCell<Unit>>>,
     pub buffs: HashMap<String, f64>,
     pub active_status_effects: Vec<StatusEffect>,
@@ -162,6 +166,8 @@ impl Unit {
             placed_order: 0,
             healing_and_shielding_received: 0.0,
             pre_ascend_level: None,
+            active_player_counters: BTreeMap::new(),
+            bound_token_trait: None,
             current_target: None,
             buffs: HashMap::new(),
             active_status_effects: Vec::new(),
@@ -311,7 +317,7 @@ impl Unit {
     /// unit views never showed item stats and combat clones were the sole
     /// consumers. Trait/spell buffs still flow through status effects.)
     fn unconditional_max_health(&self) -> f64 {
-        let mult = self.params.star_multiplier(&self.params.star_health_multipliers, self.level);
+        let mult = self.params.star_health_multiplier(self.level);
         let mut hp = self.base_stats.health * mult + self.stat_buff_additive(StatType::HEALTH);
         for item in &self.equipped_items {
             let ib = item.borrow();
@@ -403,7 +409,7 @@ impl Unit {
     }
 
     pub fn get_max_health(&self) -> f64 {
-        let mult = self.params.star_multiplier(&self.params.star_health_multipliers, self.level);
+        let mult = self.params.star_health_multiplier(self.level);
         (self.base_stats.health * mult
             + self.stat_buff_additive(StatType::HEALTH)
             + self.item_stat_additive(StatType::HEALTH))
@@ -413,7 +419,7 @@ impl Unit {
 
     /// Star-scaled basic AD before the AD stat multiplier.
     pub fn get_basic_ad(&self) -> f64 {
-        let mult = self.params.star_multiplier(&self.params.star_attack_multipliers, self.level);
+        let mult = self.params.star_attack_multiplier(self.level);
         self.base_stats.basic_ad * mult
     }
 
@@ -625,6 +631,22 @@ impl Unit {
         })
     }
 
+    pub fn is_placeable_token(&self) -> bool {
+        self.params
+            .units
+            .get(&self.unit_type)
+            .map(|e| e.is_placeable_token)
+            .unwrap_or(false)
+    }
+
+    pub fn is_movable(&self) -> bool {
+        self.params
+            .units
+            .get(&self.unit_type)
+            .map(|e| e.movable)
+            .unwrap_or(true)
+    }
+
     pub fn get_life_steal(&self) -> f64 {
         self.stat_buff_additive(StatType::LIFE_STEAL)
             + self.item_stat_additive(StatType::LIFE_STEAL)
@@ -813,6 +835,7 @@ impl Unit {
         self.recent_damage_taken.clear();
         self.active_trait_tiers.clear();
         self.active_player_flags.clear();
+        self.active_player_counters.clear();
         self.healing_and_shielding_received = 0.0;
         if let Some(prev_lvl) = self.pre_ascend_level.take() {
             self.level = prev_lvl;
@@ -1329,6 +1352,8 @@ impl Unit {
                     um.placed_order = b.placed_order;
                     um.healing_and_shielding_received = b.healing_and_shielding_received;
                     um.pre_ascend_level = b.pre_ascend_level;
+                    um.active_player_counters = b.active_player_counters.clone();
+                    um.bound_token_trait = b.bound_token_trait;
                     um.spell_crit = b.spell_crit;
                     um.overflow_pending = b.overflow_pending;
                     um.position = b.position;

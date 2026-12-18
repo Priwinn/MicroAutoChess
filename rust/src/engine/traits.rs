@@ -163,6 +163,72 @@ fn default_one_i32() -> i32 {
     1
 }
 
+/// Spawn-placement policy for a trait-granted 0-slot board token.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TokenPlacement {
+    /// First empty hex on the player's half of the board (row-major).
+    #[default]
+    FirstEmpty,
+    /// Randomly choose one of the two back-row corners of the player's half
+    /// (falling back to the other corner, then back row, then first empty hex).
+    RandomBackCorner,
+}
+
+/// 0-slot board token maintained on `Player.units_on_board` while this breakpoint is active.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraitGrantedToken {
+    pub unit_type: crate::types::UnitType,
+    #[serde(default = "default_one_i32")]
+    pub count: i32,
+    #[serde(default)]
+    pub placement: TokenPlacement,
+}
+
+/// One reward threshold step on a trait's persistent `Player.trait_counters` track.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RewardTrackStep {
+    pub value: f64,
+    pub gold: i32,
+    pub xp: i32,
+    pub player_hp: i32,
+    pub components: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_type: Option<crate::items::ItemType>,
+    /// Optional trait key; empty = any shoppable unit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub random_unit_trait: Option<String>,
+    pub random_unit_count: i32,
+}
+
+/// Config-defined progression track driven by `Player.trait_counters[counter_key]`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RewardTrackDefinition {
+    pub counter_key: String,
+    /// When true, once the last threshold is crossed, subtract it and repeat.
+    pub repeatable: bool,
+    pub thresholds: Vec<RewardTrackStep>,
+    /// Optional post-combat PvP delta added to `counter_key` on win / loss (filtered by flag if set).
+    pub on_win_delta: f64,
+    pub on_loss_delta: f64,
+    /// Optional flag gate for win/loss delta (e.g. `record_side_b`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub win_loss_require_flag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub win_loss_forbid_flag: Option<String>,
+    /// Optional: after PvP combat, add total team damage dealt (plus `damageBonusMult - 1` extra for `damageBonusUnitType`).
+    pub add_team_damage_dealt: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage_bonus_unit_type: Option<crate::types::UnitType>,
+    pub damage_bonus_mult: f64,
+    /// Optional: require a specific player counter threshold to raise this trait's effective tier (e.g. `[1.0, 4.0]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tier_override_thresholds: Vec<f64>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TraitBreakpoint {
@@ -181,6 +247,9 @@ pub struct TraitBreakpoint {
     /// Reusable selector tokens maintained in `Player.item_inventory` while this breakpoint is active.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub granted_selectors: Vec<TraitGrantedSelector>,
+    /// Draggable 0-slot board tokens maintained on the board while this breakpoint is active.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub granted_tokens: Vec<TraitGrantedToken>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -205,6 +274,14 @@ pub struct TraitDefinition {
     /// Optional per-emblem bonuses contributed by each equipped emblem granting this trait.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub emblem_bonuses: Vec<TraitBonus>,
+    /// Optional persistent player reward track associated with this trait.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reward_track: Option<RewardTrackDefinition>,
+    /// Optional counter-driven effective tier override (e.g. Indie Pop Rising Star / Superstar at 1 / 4 three-stars).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier_override_counter_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tier_override_thresholds: Vec<f64>,
     #[serde(default)]
     pub breakpoints: Vec<TraitBreakpoint>,
 }
@@ -338,11 +415,11 @@ pub fn count_traits(
     let mut seen: HashSet<crate::types::UnitType> = HashSet::new();
     let mut seen_unit_trait: HashSet<(crate::types::UnitType, TraitType)> = HashSet::new();
     for u in board_units {
-        let (alive, ut, level) = {
+        let (alive, ut, level, is_token) = {
             let b = u.borrow();
-            (b.is_alive(), b.unit_type, b.level.max(1))
+            (b.is_alive(), b.unit_type, b.level.max(1), b.is_placeable_token())
         };
-        if !alive {
+        if !alive || is_token {
             continue;
         }
         let is_first_copy = seen.insert(ut);
@@ -683,4 +760,110 @@ pub fn get_trait_summary(
             .then_with(|| b.current_count.cmp(&a.current_count))
     });
     summaries
+}
+
+/// Synchronize 0-slot board tokens (`TraitBreakpoint.granted_tokens`)
+/// with the player's currently active trait breakpoints.
+pub fn reconcile_trait_tokens(
+    player: &PlayerRef,
+    board: &crate::BoardRef,
+    mut rng: Option<&mut crate::rng::DeterministicRandom>,
+) {
+    let (gp, team, board_units) = {
+        let p = player.borrow();
+        let units: Vec<UnitRef> = p.units_on_board.values().flatten().cloned().collect();
+        (p.params.clone(), p.team, units)
+    };
+    let counts = count_traits(&board_units, Some(&gp));
+    let active = get_active_breakpoints(&counts, Some(&gp));
+    let mut desired: std::collections::BTreeMap<(TraitType, crate::types::UnitType), (i32, TokenPlacement)> =
+        std::collections::BTreeMap::new();
+    for (tt, (_, bp)) in &active {
+        for gt in &bp.granted_tokens {
+            if gt.count > 0 {
+                let entry = desired.entry((*tt, gt.unit_type)).or_insert((0, gt.placement));
+                entry.0 += gt.count;
+                entry.1 = gt.placement;
+            }
+        }
+    }
+    // Remove excess or inactive tokens (board).
+    let mut existing: std::collections::BTreeMap<(TraitType, crate::types::UnitType), Vec<UnitRef>> =
+        std::collections::BTreeMap::new();
+    for u in &board_units {
+        let b = u.borrow();
+        if let Some(bt) = b.bound_token_trait {
+            existing.entry((bt, b.unit_type)).or_default().push(u.clone());
+        }
+    }
+    let mut to_remove: Vec<UnitRef> = Vec::new();
+    for (key, list) in existing.iter_mut() {
+        list.sort_by_key(|u| u.borrow().id);
+        let want = desired.get(key).map(|(c, _)| *c).unwrap_or(0).max(0) as usize;
+        while list.len() > want {
+            if let Some(extra) = list.pop() {
+                to_remove.push(extra);
+            }
+        }
+    }
+    for extra in to_remove {
+        let pos_opt = extra.borrow().position;
+        if let Some(pos) = pos_opt {
+            board.borrow_mut().remove_unit_from_cell(pos);
+        }
+        player.borrow_mut().remove_unit(&extra);
+    }
+    // Spawn missing tokens on the player's half of the board.
+    for ((tt, ut), (want, placement)) in desired {
+        let have = existing.get(&(tt, ut)).map(|v| v.len() as i32).unwrap_or(0);
+        if have >= want {
+            continue;
+        }
+        let (width, height, owned_positions) = {
+            let b = board.borrow();
+            (b.width, b.height, b.get_initial_positions(team))
+        };
+        let back_row = if team == Team::TEAM_1 { 0 } else { (height - 1).max(0) };
+        let mut fallback: Vec<crate::Pos> = owned_positions;
+        fallback.sort_by_key(|&(col, row)| ((row - back_row).abs(), col));
+        for _ in have..want {
+            let mut order: Vec<crate::Pos> = Vec::new();
+            if placement == TokenPlacement::RandomBackCorner && width > 0 {
+                let left = (0, back_row);
+                let right = ((width - 1).max(0), back_row);
+                let pick_right = match rng.as_deref_mut() {
+                    Some(r) => r.next_int(2) == 1,
+                    None => (player.borrow().player_id.unsigned_abs() % 2) == 1,
+                };
+                if pick_right {
+                    order.push(right);
+                    order.push(left);
+                } else {
+                    order.push(left);
+                    order.push(right);
+                }
+            }
+            for &p in &fallback {
+                if !order.contains(&p) {
+                    order.push(p);
+                }
+            }
+            let tok = crate::unit::Unit::new(ut, crate::types::UnitRarity::COMMON, team, gp.clone());
+            tok.borrow_mut().bound_token_trait = Some(tt);
+            let mut placed = false;
+            for pos in order {
+                let empty = {
+                    let b = board.borrow();
+                    b.is_empty_cell(pos) && !b.is_planned_cell(pos)
+                };
+                if empty && board.borrow_mut().place_board_unit(&tok, pos) {
+                    placed = true;
+                    break;
+                }
+            }
+            if !placed {
+                break;
+            }
+        }
+    }
 }

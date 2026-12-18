@@ -293,11 +293,11 @@ impl Board {
     }
 
     pub fn check_unit_level_up(&mut self, unit: &UnitRef) {
-        let (team, ut, lvl, max_star) = {
+        let (team, ut, lvl, max_star, is_token) = {
             let b = unit.borrow();
-            (b.team, b.unit_type, b.level, b.params.max_star_level.max(1))
+            (b.team, b.unit_type, b.level, b.params.max_star_level.max(1), b.is_placeable_token())
         };
-        if lvl >= max_star {
+        if is_token || lvl >= max_star {
             return;
         }
         let mut same: Vec<UnitRef> = Vec::new();
@@ -337,7 +337,14 @@ impl Board {
         // Remap reusable selector `selected_unit_id` from any consumed copy onto the leveled unit.
         let consumed_ids: [i32; 3] = [same[0].borrow().id, same[1].borrow().id, same[2].borrow().id];
         let leveled_id = leveled.borrow().id;
+        let new_level = leveled.borrow().level;
         if let Some(p) = self.players.get(&team).cloned() {
+            if new_level == 3 {
+                *p.borrow_mut()
+                    .trait_counters
+                    .entry("three_star_count".to_string())
+                    .or_insert(0.0) += 1.0;
+            }
             for it in &p.borrow().item_inventory {
                 let mut ib = it.borrow_mut();
                 if let Some(sid) = ib.selected_unit_id {
@@ -410,15 +417,38 @@ impl Board {
         if (from_pos.0 >= 0 && !valid.contains(&from_pos)) || (to_pos.0 >= 0 && !valid.contains(&to_pos)) {
             return false;
         }
+        // Immovable tokens/units cannot be moved or swapped during preparation.
+        if from_pos.0 >= 0 {
+            if let Some(fu) = self.cell_unit(from_pos) {
+                if !fu.borrow().is_movable() {
+                    return false;
+                }
+            }
+        }
+        if to_pos.0 >= 0 {
+            if let Some(tu) = self.cell_unit(to_pos) {
+                if !tu.borrow().is_movable() {
+                    return false;
+                }
+            }
+        }
 
         // bench -> board
         if from_pos.0 < 0 && to_pos.0 >= 0 {
-            let Some(bench_unit) = self.remove_bench_unit(team, from_pos.1) else { return false };
             let to_unit = self.cell_unit(to_pos);
             let to_is_friendly = to_unit
                 .as_ref()
                 .map(|u| u.borrow().team == team)
                 .unwrap_or(false);
+            if to_is_friendly
+                && to_unit
+                    .as_ref()
+                    .map(|u| u.borrow().is_placeable_token())
+                    .unwrap_or(false)
+            {
+                return false;
+            }
+            let Some(bench_unit) = self.remove_bench_unit(team, from_pos.1) else { return false };
             if to_is_friendly {
                 let _ = self.remove_unit(to_pos);
             }
@@ -445,6 +475,9 @@ impl Board {
         // board -> bench
         if from_pos.0 >= 0 && to_pos.0 < 0 {
             let Some(from_unit) = self.cell_unit(from_pos) else { return false };
+            if from_unit.borrow().is_placeable_token() {
+                return false;
+            }
             let _ = self.remove_unit(from_pos);
             if let Some(to_unit) = self.get_bench_unit(team, to_pos.1) {
                 let _ = self.remove_bench_unit(team, to_pos.1);

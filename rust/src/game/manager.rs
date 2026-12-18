@@ -451,7 +451,7 @@ impl PvPGameManager {
                 .iter()
                 .filter(|u| {
                     let b = u.borrow();
-                    b.is_alive() && !b.is_summon
+                    b.is_alive() && !b.is_summon && !b.is_placeable_token()
                 })
                 .map(|u| u.borrow().current_health)
                 .sum()
@@ -970,6 +970,9 @@ impl PvPGameManager {
         if !owned {
             return PlayerActionResult::fail("Unit does not belong to this player");
         }
+        if unit.borrow().is_placeable_token() {
+            return PlayerActionResult::fail("Cannot sell a placeable board token");
+        }
         let refund = unit.borrow().get_sell_value();
         let (was_on_board, upos, ut) = {
             let b = unit.borrow();
@@ -1003,6 +1006,8 @@ impl PvPGameManager {
         self.unit_bag.return_unit(unit);
         if was_on_board {
             traits::recalculate_trait_bonuses(&player);
+            let board = self.get_board(action.player_id);
+            traits::reconcile_trait_tokens(&player, &board, Some(&mut self.rng));
         }
         self.action_log
             .push(format!("[Round {}] {} (+{} gold)", self.current_round, action_display(action), refund));
@@ -1043,6 +1048,7 @@ impl PvPGameManager {
             return PlayerActionResult::fail("Move failed — invalid position or unit");
         }
         traits::recalculate_trait_bonuses(&player);
+        traits::reconcile_trait_tokens(&player, &board, Some(&mut self.rng));
         self.action_log.push(format!("[Round {}] {}", self.current_round, action_display(action)));
         PlayerActionResult::ok("Unit moved")
     }
@@ -1115,6 +1121,9 @@ impl PvPGameManager {
             return PlayerActionResult::fail("Unit does not belong to this player");
         }
         let item_def = item.borrow().get_definition(Some(&self.params));
+        if unit.borrow().is_placeable_token() {
+            return PlayerActionResult::fail("Cannot equip items onto a placeable board token");
+        }
         if item_def.is_consumable {
             // Validate trait requirement if any.
             if let Some(req_trait) = &item_def.consume_require_trait {
@@ -1213,6 +1222,8 @@ impl PvPGameManager {
         player.borrow_mut().item_inventory.retain(|x| !Rc::ptr_eq(x, item));
         unit.borrow_mut().equipped_items.push(item.clone());
         traits::recalculate_trait_bonuses(&player);
+        let board = self.get_board(action.player_id);
+        traits::reconcile_trait_tokens(&player, &board, Some(&mut self.rng));
         self.action_log.push(format!("[Round {}] {}", self.current_round, action_display(action)));
         PlayerActionResult::ok(&format!(
             "Equipped {} on {:?}",
@@ -1321,6 +1332,12 @@ impl PvPGameManager {
         combat_team2.borrow_mut().rerolls_this_turn = team2_source.borrow().rerolls_this_turn;
         combat_team1.borrow_mut().flags = team1_source.borrow().flags.clone();
         combat_team2.borrow_mut().flags = team2_source.borrow().flags.clone();
+        combat_team1.borrow_mut().trait_counters = team1_source.borrow().trait_counters.clone();
+        combat_team2.borrow_mut().trait_counters = team2_source.borrow().trait_counters.clone();
+        self.resolve_shop_card_draws(pairing.player1_id);
+        if !pairing.is_ghost_match {
+            self.resolve_shop_card_draws(pairing.player2_id);
+        }
 
         // Clone benches (team remapped) for rendering parity.
         for (src, dst, team) in [(&team1_source, &combat_team1, Team::TEAM_1), (&team2_source, &combat_team2, Team::TEAM_2)] {
@@ -1753,7 +1770,7 @@ impl PvPGameManager {
                 .iter()
                 .filter(|u| {
                     let b = u.borrow();
-                    b.is_alive() && !b.is_summon
+                    b.is_alive() && !b.is_summon && !b.is_placeable_token()
                 })
                 .count() as i32,
             2 => self
@@ -1763,7 +1780,7 @@ impl PvPGameManager {
                 .iter()
                 .filter(|u| {
                     let b = u.borrow();
-                    b.is_alive() && !b.is_summon
+                    b.is_alive() && !b.is_summon && !b.is_placeable_token()
                 })
                 .count() as i32,
             _ => 0,
@@ -1806,10 +1823,16 @@ impl PvPGameManager {
             ));
         }
         // Apply combat-to-match meta events back to the real non-ghost owning players.
-        let meta_events = self
+        let (meta_events, total_dmg, unit_dmg) = self
             .combat_engines
             .get_mut(&pairing.player1_id)
-            .map(|e| std::mem::take(&mut e.meta_events))
+            .map(|e| {
+                (
+                    std::mem::take(&mut e.meta_events),
+                    e.team_total_damage_dealt.clone(),
+                    e.team_unit_damage_dealt.clone(),
+                )
+            })
             .unwrap_or_default();
         let owner_for_team = |team: Team| -> Option<i32> {
             let pid = if team == host_team {
@@ -2054,6 +2077,264 @@ impl PvPGameManager {
                     }
                 }
             }
+        }
+        // Apply post-combat reward-track counter deltas (win/loss, team damage) & evaluate thresholds.
+        let is_pvp = pairing.player2_id > 0;
+        let opp_team = host_team.opposite();
+        for (pid, team, won, lost) in [
+            (pairing.player1_id, host_team, mapped_winner == 1, mapped_winner == 2),
+            (
+                if pairing.is_ghost_match { -1 } else { pairing.player2_id },
+                opp_team,
+                mapped_winner == 2,
+                mapped_winner == 1,
+            ),
+        ] {
+            if pid > 0 && self.players.contains_key(&pid) {
+                if is_pvp {
+                    self.apply_post_combat_reward_tracks(pid, team, won, lost, &total_dmg, &unit_dmg);
+                }
+                self.evaluate_reward_tracks(pid);
+            }
+        }
+    }
+
+    fn spawn_bench_unit_for_player(
+        &mut self,
+        pid: i32,
+        unit_type: Option<crate::types::UnitType>,
+        trait_key: Option<&str>,
+    ) {
+        let resolved = unit_type.or_else(|| {
+            let mut cands: Vec<crate::types::UnitType> = self
+                .params
+                .units
+                .iter()
+                .filter(|(_, e)| {
+                    if e.rarity.is_none() || e.is_placeable_token {
+                        return false;
+                    }
+                    match trait_key {
+                        Some(tk) if !tk.is_empty() => e.traits.contains(&traits::TraitType::new(tk)),
+                        _ => true,
+                    }
+                })
+                .map(|(ut, _)| *ut)
+                .collect();
+            cands.sort();
+            if cands.is_empty() {
+                None
+            } else {
+                let idx = self.rng.next_int(cands.len() as i32) as usize;
+                Some(cands[idx])
+            }
+        });
+        let Some(ut) = resolved else { return };
+        let rarity = self
+            .params
+            .units
+            .get(&ut)
+            .and_then(|e| e.rarity)
+            .unwrap_or(crate::types::UnitRarity::COMMON);
+        let p = self.get_player(pid);
+        let pteam = p.borrow().team;
+        let empty_slot = p.borrow().bench.iter().find(|(_, v)| v.is_none()).map(|(k, _)| *k);
+        if let Some(slot) = empty_slot {
+            let u = crate::unit::Unit::new(ut, rarity, pteam, self.params.clone());
+            p.borrow_mut().add_unit_to_bench(&u, slot);
+            let b = self.get_board(pid);
+            b.borrow_mut().check_unit_level_up(&u);
+        }
+    }
+
+    fn apply_post_combat_reward_tracks(
+        &mut self,
+        pid: i32,
+        team: Team,
+        won: bool,
+        lost: bool,
+        total_dmg: &HashMap<Team, f64>,
+        unit_dmg: &HashMap<(Team, crate::types::UnitType), f64>,
+    ) {
+        let p = self.get_player(pid);
+        let (board_units, flags) = {
+            let pb = p.borrow();
+            (pb.units_on_board.values().flatten().cloned().collect::<Vec<_>>(), pb.flags.clone())
+        };
+        let counts = traits::count_traits(&board_units, Some(&self.params));
+        let active = traits::get_active_breakpoints(&counts, Some(&self.params));
+        let mut deltas: Vec<(String, f64)> = Vec::new();
+        for (_, (def, _)) in active {
+            let Some(rt) = &def.reward_track else { continue };
+            let flag_ok = rt
+                .win_loss_require_flag
+                .as_deref()
+                .map(|f| flags.contains(f))
+                .unwrap_or(true)
+                && rt
+                    .win_loss_forbid_flag
+                    .as_deref()
+                    .map(|f| !flags.contains(f))
+                    .unwrap_or(true);
+            if flag_ok {
+                if won && rt.on_win_delta != 0.0 {
+                    deltas.push((rt.counter_key.clone(), rt.on_win_delta));
+                }
+                if lost && rt.on_loss_delta != 0.0 {
+                    deltas.push((rt.counter_key.clone(), rt.on_loss_delta));
+                }
+            }
+            if rt.add_team_damage_dealt {
+                let mut add = total_dmg.get(&team).copied().unwrap_or(0.0);
+                if let Some(but) = rt.damage_bonus_unit_type {
+                    if rt.damage_bonus_mult > 1.0 {
+                        let extra = unit_dmg.get(&(team, but)).copied().unwrap_or(0.0);
+                        add += extra * (rt.damage_bonus_mult - 1.0);
+                    }
+                }
+                if add > 0.0 {
+                    deltas.push((rt.counter_key.clone(), add));
+                }
+            }
+        }
+        let mut pb = p.borrow_mut();
+        for (k, d) in deltas {
+            *pb.trait_counters.entry(k).or_insert(0.0) += d;
+        }
+    }
+
+    pub fn evaluate_reward_tracks(&mut self, pid: i32) {
+        let mut tracks: Vec<traits::RewardTrackDefinition> = self
+            .params
+            .trait_definitions
+            .values()
+            .filter_map(|d| d.reward_track.clone())
+            .collect();
+        tracks.sort_by(|a, b| a.counter_key.cmp(&b.counter_key));
+        let p = self.get_player(pid);
+        for rt in tracks {
+            if rt.thresholds.is_empty() || rt.counter_key.is_empty() {
+                continue;
+            }
+            let step_key = format!("__track_step:{}", rt.counter_key);
+            loop {
+                let (val, claimed) = {
+                    let pb = p.borrow();
+                    (
+                        pb.trait_counters.get(&rt.counter_key).copied().unwrap_or(0.0),
+                        pb.trait_counters.get(&step_key).copied().unwrap_or(0.0) as usize,
+                    )
+                };
+                let Some(step) = rt.thresholds.get(claimed) else {
+                    break;
+                };
+                if val < step.value {
+                    break;
+                }
+                {
+                    let mut pb = p.borrow_mut();
+                    pb.gold += step.gold;
+                    pb.experience += step.xp;
+                    if step.player_hp != 0 {
+                        pb.health = (pb.health + step.player_hp).clamp(1, 100);
+                    }
+                    for _ in 0..step.components.max(0) {
+                        let total = pb.component_bag.total();
+                        if total > 0 {
+                            let idx = self.rng.next_int(total);
+                            if let Some(it) = pb.component_bag.take_at_index(idx) {
+                                pb.item_inventory.push(Rc::new(RefCell::new(Item::new(it))));
+                            }
+                        }
+                    }
+                    if let Some(it) = step.item_type {
+                        pb.item_inventory.push(Rc::new(RefCell::new(Item::new(it))));
+                    }
+                    if rt.repeatable && claimed + 1 == rt.thresholds.len() {
+                        *pb.trait_counters.entry(rt.counter_key.clone()).or_insert(0.0) -= step.value;
+                        pb.trait_counters.insert(step_key.clone(), 0.0);
+                    } else {
+                        pb.trait_counters.insert(step_key.clone(), (claimed + 1) as f64);
+                    }
+                }
+                for _ in 0..step.random_unit_count.max(0) {
+                    self.spawn_bench_unit_for_player(pid, None, step.random_unit_trait.as_deref());
+                }
+            }
+        }
+    }
+
+    /// Resolve `shopCardDraw` units (e.g. `card_barista`) at combat start when the player rerolled this round.
+    pub fn resolve_shop_card_draws(&mut self, pid: i32) {
+        if pid <= 0 || !self.players.contains_key(&pid) {
+            return;
+        }
+        let p = self.get_player(pid);
+        let (has_drawer, rerolled, shop_snapshot) = {
+            let pb = p.borrow();
+            let hd = pb.units_on_board.values().flatten().any(|u| {
+                self.params
+                    .units
+                    .get(&u.borrow().unit_type)
+                    .map(|e| e.shop_card_draw)
+                    .unwrap_or(false)
+            });
+            let snap: Vec<(crate::types::UnitType, i32)> = pb
+                .shop_units
+                .iter()
+                .flatten()
+                .map(|u| {
+                    let ub = u.borrow();
+                    (ub.unit_type, ub.cost.max(1))
+                })
+                .collect();
+            (hd, pb.rerolls_this_turn > 0, snap)
+        };
+        if !has_drawer || !rerolled || shop_snapshot.is_empty() {
+            return;
+        }
+        let mut gold_gain = 0i32;
+        let mut comp_gain = 0i32;
+        let mut copies: Vec<crate::types::UnitType> = Vec::new();
+        for (ut, cost) in shop_snapshot {
+            let roll = self.rng.next_double();
+            match cost {
+                1..=3 => {
+                    gold_gain += if roll < 0.7 { cost } else { 1 };
+                }
+                4 => {
+                    if roll < 0.35 {
+                        comp_gain += 1;
+                    } else {
+                        gold_gain += 3;
+                    }
+                }
+                _ => {
+                    if roll < 0.30 {
+                        copies.push(ut);
+                    } else if roll < 0.65 {
+                        comp_gain += 1;
+                    } else {
+                        gold_gain += 5;
+                    }
+                }
+            }
+        }
+        {
+            let mut pb = p.borrow_mut();
+            pb.gold += gold_gain;
+            for _ in 0..comp_gain {
+                let total = pb.component_bag.total();
+                if total > 0 {
+                    let idx = self.rng.next_int(total);
+                    if let Some(it) = pb.component_bag.take_at_index(idx) {
+                        pb.item_inventory.push(Rc::new(RefCell::new(Item::new(it))));
+                    }
+                }
+            }
+        }
+        for ut in copies {
+            self.spawn_bench_unit_for_player(pid, Some(ut), None);
         }
     }
 

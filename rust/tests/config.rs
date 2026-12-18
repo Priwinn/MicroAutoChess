@@ -282,11 +282,15 @@ fn traits_are_config_backed_registry_entries() {
             require_living_owner: false,
             per_member_bonuses: std::collections::BTreeMap::new(),
             emblem_bonuses: Vec::new(),
+            reward_track: None,
+            tier_override_counter_key: None,
+            tier_override_thresholds: Vec::new(),
             breakpoints: vec![TraitBreakpoint {
                 required_count: 2,
                 per_member_bonus_mult: 0.0,
                 per_member_owner_extra_mult: 0.0,
                 granted_selectors: Vec::new(),
+                granted_tokens: Vec::new(),
                 bonuses: vec![TraitBonus {
                     stat: TraitBonusStat::AD,
                     value: 25.0,
@@ -386,7 +390,7 @@ fn staged_19_2_unit_roster_is_config_complete_and_isolated() {
         .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
         .collect();
 
-    assert_eq!(stems.len(), 99, "expected 99 staged 19_2 unit files (94 shoppable Wave 0-5 + 5 summon templates), got {}", stems.len());
+    assert_eq!(stems.len(), 101, "expected 101 staged 19_2 unit files (94 shoppable Wave 0-5 + 7 summon/token templates), got {}", stems.len());
 
     let gp = GameParams::default();
     let mut seen_symbols: HashSet<String> = gp
@@ -437,7 +441,7 @@ fn staged_19_2_unit_roster_is_config_complete_and_isolated() {
         );
     }
     assert_eq!(shoppable_count, 94, "expected 94 shoppable 19_2 units (Waves 0-5)");
-    assert_eq!(summon_template_count, 5, "expected 5 non-shoppable 19_2 summon templates");
+    assert_eq!(summon_template_count, 7, "expected 7 non-shoppable 19_2 summon/token templates");
 
     // Validate 3-letter symbols are accepted and 4-letter symbols are rejected.
     let mut ok = GameParams::default();
@@ -830,7 +834,7 @@ fn wave4_primitives_switch_form_summon_and_can_attack_false() {
 #[test]
 fn wave5_19_2_units_meta_bridge_and_cost_override_test() {
     use microautochess::board::{Board, BoardKind};
-    use microautochess::combat::{CombatEngine, CombatMetaEvent};
+    use microautochess::combat::CombatEngine;
     use microautochess::player::Player;
     use std::cell::RefCell;
 
@@ -894,21 +898,18 @@ fn wave5_19_2_units_meta_bridge_and_cost_override_test() {
         p2.borrow_mut().units_on_board.insert(pos, Some(u));
     }
 
-    let mut engine = CombatEngine::new(board, p1, p2, Some(55), None, Some(gp));
+    let mut engine = CombatEngine::new(board, p1, p2, Some(55), None, Some(gp.clone()));
     // Persistent stat applied at combat start.
     assert!((mage.borrow().get_spell_power() - (base_sp + 12.0)).abs() < 1e-6);
-    // card_barista should have emitted +2 gold at combat start since p1 rerolled this turn.
-    assert!(
-        engine.meta_events.iter().any(|e| matches!(e, CombatMetaEvent::GrantGold { team: Team::TEAM_1, amount: 2 })),
-        "expected card_barista combat-start gold meta event when rerolled"
-    );
+    // card_barista uses shop_card_draw (resolved in PvPGameManager::resolve_shop_card_draws).
+    assert!(gp.units[&UnitType::new("card_barista")].shop_card_draw);
 
     let winner = engine.simulate_combat_max(500);
     assert!(winner == 1 || winner == 2, "Wave 5 smoke combat should resolve cleanly (got {winner})");
     // Expect at least one XP or Fame stack event emitted during combat casts.
     assert!(
-        engine.meta_events.len() >= 2,
-        "expected multiple meta events emitted by Wave 5 units, got {:?}",
+        !engine.meta_events.is_empty(),
+        "expected meta events emitted by Wave 5 units, got {:?}",
         engine.meta_events
     );
 }
@@ -1501,4 +1502,153 @@ fn wave_p3_combat_trait_fidelity_test() {
         eng_im.summons.iter().any(|s| s.borrow().unit_type == UnitType::new("iron_ghoul")),
         "Iron Metal 3 must summon an iron_ghoul"
     );
+}
+
+#[test]
+fn wave_p4_tokens_four_star_tracks_and_followups_test() {
+    use microautochess::board::{Board, BoardKind};
+    use microautochess::combat::CombatEngine;
+    use microautochess::dto::{PlayerAction, PlayerActionType};
+    use microautochess::items::Item;
+    use microautochess::manager::PvPGameManager;
+    use microautochess::params::ScalingValue;
+    use microautochess::player::Player;
+    use microautochess::traits;
+    use microautochess::types::{PvPGamePhase, UnitRarity};
+    use microautochess::unit::Unit;
+    use std::cell::RefCell;
+
+    // 1. Generalized 4-star+ fallback scaling.
+    let varying = ScalingValue::PerStar(vec![100.0, 150.0, 225.0]);
+    assert!((varying.at_level_with_fallback(3, 1.5, false) - 225.0).abs() < 1e-6);
+    assert!((varying.at_level_with_fallback(4, 1.5, false) - 337.5).abs() < 1e-6);
+    assert!((varying.at_level_with_fallback(4, 1.5, true) - 225.0).abs() < 1e-6); // no_extrapolate
+    let constant = ScalingValue::PerStar(vec![2.0, 2.0, 2.0]);
+    assert!((constant.at_level_with_fallback(4, 1.5, false) - 2.0).abs() < 1e-6); // stays clamped
+    let scalar = ScalingValue::Scalar(50.0);
+    assert!((scalar.at_level_with_fallback(4, 1.5, false) - 50.0).abs() < 1e-6);
+
+    let gp = Rc::new(GameParams::with_roster_overlay("19_2").unwrap());
+    assert_eq!(gp.max_star_level, 4);
+    assert!((gp.star_health_multiplier(4) - 5.83).abs() < 1e-6);
+    assert!((gp.star_health_multiplier(5) - 5.83 * 1.8).abs() < 1e-6);
+    assert!((gp.star_attack_multiplier(4) - 3.38).abs() < 1e-6);
+
+    // 2. 0-slot draggable placeable tokens (Stage Lead Spotlight Hex).
+    let mut mgr = PvPGameManager::new(2, Some(gp.clone()), Some(101));
+    mgr.start_game();
+    mgr.phase = PvPGamePhase::PREPARATION;
+    let p1 = mgr.get_player(1);
+    let b1 = mgr.get_board(1);
+    p1.borrow_mut().max_units_on_board = 4;
+    let sl1 = Unit::new(UnitType::new("solar_marshal"), UnitRarity::UNCOMMON, Team::TEAM_1, gp.clone());
+    let sl2 = Unit::new(UnitType::new("stage_luminary"), UnitRarity::EPIC, Team::TEAM_1, gp.clone());
+    assert!(b1.borrow_mut().place_board_unit(&sl1, (1, 0)));
+    assert!(b1.borrow_mut().place_board_unit(&sl2, (2, 0)));
+    traits::recalculate_trait_bonuses(&p1);
+    let mut tok_rng = microautochess::rng::DeterministicRandom::new(7);
+    traits::reconcile_trait_tokens(&p1, &b1, Some(&mut tok_rng));
+    let tokens: Vec<_> = p1
+        .borrow()
+        .units_on_board
+        .values()
+        .flatten()
+        .filter(|u| u.borrow().unit_type == UnitType::new("spotlight_hex"))
+        .cloned()
+        .collect();
+    assert_eq!(tokens.len(), 1, "Stage Lead 2 must spawn 1 spotlight_hex token");
+    assert_eq!(p1.borrow().used_board_slots(), 2, "spotlight_hex must consume 0 board slots");
+    let tok = tokens[0].clone();
+    let tok_pos = tok.borrow().position.unwrap();
+    let max_x = b1.borrow().width - 1;
+    assert!(
+        tok_pos == (0, 0) || tok_pos == (max_x, 0),
+        "spotlight_hex must spawn in a back-row corner, got {tok_pos:?}"
+    );
+    // Token is immovable: cannot be dragged to an empty hex or swapped with a unit.
+    let mut mv_act = PlayerAction::new(1, PlayerActionType::MOVE_UNIT);
+    mv_act.from_position = Some(tok_pos);
+    mv_act.to_position = Some((3, 0));
+    mgr.enqueue_action(mv_act);
+    mgr.process_pending_actions();
+    assert!(!mgr.get_last_action_result(1).unwrap().success, "spotlight_hex must not be movable");
+    let mut swap_act = PlayerAction::new(1, PlayerActionType::MOVE_UNIT);
+    swap_act.from_position = Some((1, 0));
+    swap_act.to_position = Some(tok_pos);
+    mgr.enqueue_action(swap_act);
+    mgr.process_pending_actions();
+    assert!(!mgr.get_last_action_result(1).unwrap().success, "spotlight_hex must not be swappable");
+
+    // Token cannot be sold or equipped with items.
+    let mut sell_act = PlayerAction::new(1, PlayerActionType::SELL_UNIT);
+    sell_act.target_unit = Some(tok.clone());
+    mgr.enqueue_action(sell_act);
+    mgr.process_pending_actions();
+    assert!(!mgr.get_last_action_result(1).unwrap().success);
+
+    let it = Rc::new(RefCell::new(Item::new(gp.basic_item_types()[0])));
+    p1.borrow_mut().item_inventory.push(it.clone());
+    let mut eq_act = PlayerAction::new(1, PlayerActionType::EQUIP_ITEM);
+    eq_act.equip_item = Some(it);
+    eq_act.equip_target_unit = Some(tok.clone());
+    mgr.enqueue_action(eq_act);
+    mgr.process_pending_actions();
+    assert!(!mgr.get_last_action_result(1).unwrap().success);
+
+    // Removing 1 Stage Lead unit despawns the spotlight_hex token.
+    let sl2_pos = sl2.borrow().position.unwrap();
+    b1.borrow_mut().remove_unit(sl2_pos);
+    traits::recalculate_trait_bonuses(&p1);
+    traits::reconcile_trait_tokens(&p1, &b1, Some(&mut tok_rng));
+    assert!(
+        !p1.borrow()
+            .units_on_board
+            .values()
+            .flatten()
+            .any(|u| u.borrow().unit_type == UnitType::new("spotlight_hex")),
+        "dropping Stage Lead below 2 must despawn spotlight_hex"
+    );
+
+    // 3. Shared reward tracks: repeatable volt_spark_combats + Hype threshold.
+    let g0 = p1.borrow().gold;
+    let inv0 = p1.borrow().item_inventory.len();
+    p1.borrow_mut().trait_counters.insert("volt_spark_combats".into(), 2.0);
+    mgr.evaluate_reward_tracks(1);
+    assert_eq!(p1.borrow().gold, g0 + 3, "volt_spark track grants 3 gold at 2 combats");
+    assert_eq!(p1.borrow().item_inventory.len(), inv0 + 1, "volt_spark track grants 1 component");
+    assert!((p1.borrow().trait_counters["volt_spark_combats"] - 0.0).abs() < 1e-6);
+
+    // 4. Kobuko (hype_bear) gains 75% of Hype counter as bonus HP.
+    let b_hb = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p_hb1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p_hb2 = Player::new(2, Team::TEAM_2, gp.clone());
+    p_hb1.borrow_mut().max_units_on_board = 4;
+    p_hb2.borrow_mut().max_units_on_board = 4;
+    p_hb1.borrow_mut().trait_counters.insert("hype".into(), 200.0);
+    b_hb.borrow_mut().players.insert(Team::TEAM_1, p_hb1.clone());
+    b_hb.borrow_mut().players.insert(Team::TEAM_2, p_hb2.clone());
+    let bear = Unit::new(UnitType::new("hype_bear"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let dummy = Unit::new(UnitType::new("umbra"), UnitRarity::EPIC, Team::TEAM_2, gp.clone());
+    assert!(b_hb.borrow_mut().place_board_unit(&bear, (0, 0)));
+    assert!(b_hb.borrow_mut().place_board_unit(&dummy, (5, 0)));
+    let base_bear_hp = gp.units[&UnitType::new("hype_bear")].base_stats.health;
+    let _eng_hb = CombatEngine::new(b_hb, p_hb1, p_hb2, Some(29), None, Some(gp.clone()));
+    assert!(
+        (bear.borrow().get_max_health() - (base_bear_hp + 150.0)).abs() < 1e-3,
+        "expected +150 HP (75% of 200 Hype), got {}",
+        bear.borrow().get_max_health()
+    );
+
+    // 5. Card Barista shop-card draw when rerolled.
+    let cb = Unit::new(UnitType::new("card_barista"), UnitRarity::LEGENDARY, Team::TEAM_1, gp.clone());
+    assert!(b1.borrow_mut().place_board_unit(&cb, (3, 0)));
+    p1.borrow_mut().rerolls_this_turn = 1;
+    let g_before = p1.borrow().gold;
+    let inv_before = p1.borrow().item_inventory.len();
+    let bench_before = p1.borrow().bench.values().flatten().count();
+    mgr.resolve_shop_card_draws(1);
+    let gained_anything = p1.borrow().gold > g_before
+        || p1.borrow().item_inventory.len() > inv_before
+        || p1.borrow().bench.values().flatten().count() > bench_before;
+    assert!(gained_anything, "card_barista must grant loot when shop was rerolled");
 }

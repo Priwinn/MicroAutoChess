@@ -153,9 +153,18 @@ pub struct UnitRegistryEntry {
     /// Whether this unit requires unlocking before appearing in the shop (when `enforceUnitUnlocks` is true).
     #[serde(default)]
     pub unlockable: bool,
-    /// Board slots consumed by this unit (default `1`; e.g. `2` for colossus units).
+    /// Board slots consumed by this unit (default `1`; e.g. `2` for colossus units, `0` for placeable tokens).
     #[serde(default = "default_one")]
     pub board_slots: i32,
+    /// When true, this unit is a draggable, non-sellable, untargetable 0-slot board token (excluded from combat victory, traits, and targeting).
+    #[serde(default)]
+    pub is_placeable_token: bool,
+    /// When false, the player cannot drag or swap this unit/token during preparation (e.g. a fixed corner Spotlight Hex).
+    #[serde(default = "default_true")]
+    pub movable: bool,
+    /// When true, at combat start if the player rerolled this round, draw 1 loot card per unit currently in their shop.
+    #[serde(default)]
+    pub shop_card_draw: bool,
     pub rarity: Option<UnitRarity>,
 }
 
@@ -165,6 +174,18 @@ fn default_one() -> i32 {
 
 fn default_max_star_level() -> i32 {
     3
+}
+
+fn default_star_health_fallback() -> f64 {
+    1.8
+}
+
+fn default_star_attack_fallback() -> f64 {
+    1.5
+}
+
+fn default_star_spell_fallback() -> f64 {
+    1.5
 }
 
 impl Default for UnitRegistryEntry {
@@ -183,6 +204,9 @@ impl Default for UnitRegistryEntry {
             cost_override: None,
             unlockable: false,
             board_slots: 1,
+            is_placeable_token: false,
+            movable: true,
+            shop_card_draw: false,
             rarity: None,
         }
     }
@@ -332,6 +356,35 @@ impl ScalingValue {
                     let idx = (level.max(1) - 1) as usize;
                     values[idx.min(values.len() - 1)]
                 }
+            }
+        }
+    }
+
+    /// Like `at_level`, but when `level > values.len()` and the table actually
+    /// varies across star levels (and `no_extrapolate` is false), extrapolates
+    /// by multiplying `last * mult^(level - len)`. `Scalar` and constant
+    /// `PerStar` tables (e.g. `[2, 2, 2]`) remain clamped.
+    pub fn at_level_with_fallback(&self, level: i32, mult: f64, no_extrapolate: bool) -> f64 {
+        match self {
+            Self::Scalar(v) => *v,
+            Self::PerStar(values) => {
+                if values.is_empty() {
+                    return 0.0;
+                }
+                let idx = (level.max(1) - 1) as usize;
+                if idx < values.len() {
+                    return values[idx];
+                }
+                let last = *values.last().unwrap();
+                if no_extrapolate || mult <= 0.0 || !mult.is_finite() {
+                    return last;
+                }
+                let first = values[0];
+                if values.iter().all(|v| (*v - first).abs() < 1e-9) {
+                    return last;
+                }
+                let extra = (idx + 1 - values.len()) as i32;
+                last * mult.powi(extra)
             }
         }
     }
@@ -604,6 +657,9 @@ pub struct SpellEffectConfig {
     pub meta_on_threshold_emblem: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta_on_threshold_form: Option<String>,
+    /// When true, prevents `ScalingValue` magnitude fields from extrapolating beyond their authored star table.
+    #[serde(default)]
+    pub no_star_extrapolate: bool,
 }
 
 impl Default for SpellEffectConfig {
@@ -746,6 +802,7 @@ impl Default for SpellEffectConfig {
             meta_on_threshold_component: 0,
             meta_on_threshold_emblem: 0,
             meta_on_threshold_form: None,
+            no_star_extrapolate: false,
         }
     }
 }
@@ -897,6 +954,15 @@ pub struct GameParams {
     /// 100/180/324% and AD 100/150/225% at 1/2/3 stars.
     pub star_health_multipliers: Vec<f64>,
     pub star_attack_multipliers: Vec<f64>,
+    /// Fallback per-star ratio used when a unit's star level exceeds `star_health_multipliers.len()` (default `1.8`).
+    #[serde(default = "default_star_health_fallback")]
+    pub star_health_fallback_ratio: f64,
+    /// Fallback per-star ratio used when a unit's star level exceeds `star_attack_multipliers.len()` (default `1.5`).
+    #[serde(default = "default_star_attack_fallback")]
+    pub star_attack_fallback_ratio: f64,
+    /// Fallback per-star multiplier for varying spell/effect magnitude tables above their authored length (default `1.5`).
+    #[serde(default = "default_star_spell_fallback")]
+    pub star_spell_fallback_multiplier: f64,
     /// Cost multiplier per star above 1 (3 copies combine; auto-battler: 3).
     pub star_cost_multiplier: i32,
     /// Maximum star level a unit can merge up to (default `3`; set `4` for 4-star ascension).
@@ -1084,6 +1150,9 @@ impl GameParams {
                 units.insert((*entry_key).to_string(), v);
             }
         }
+        root.insert("maxStarLevel".to_string(), serde_json::json!(4));
+        root.insert("starHealthMultipliers".to_string(), serde_json::json!([1.0, 1.8, 3.24, 5.83]));
+        root.insert("starAttackMultipliers".to_string(), serde_json::json!([1.0, 1.5, 2.25, 3.38]));
         let gp: GameParams =
             serde_json::from_value(merged).map_err(|e| format!("invalid 19_2 roster config: {e}"))?;
         gp.validate()?;
@@ -1345,6 +1414,41 @@ impl GameParams {
     pub fn star_multiplier(&self, table: &[f64], level: i32) -> f64 {
         let idx = (level - 1).clamp(0, table.len() as i32 - 1);
         table[idx as usize]
+    }
+
+    /// Star stat multiplier for a unit level, extrapolating past `table.len()` via `fallback_ratio`.
+    pub fn star_multiplier_with_fallback(&self, table: &[f64], level: i32, fallback_ratio: f64) -> f64 {
+        if table.is_empty() {
+            return 1.0;
+        }
+        let idx = (level.max(1) - 1) as usize;
+        if idx < table.len() {
+            table[idx]
+        } else {
+            let extra = (idx + 1 - table.len()) as i32;
+            let ratio = if fallback_ratio > 0.0 && fallback_ratio.is_finite() {
+                fallback_ratio
+            } else {
+                1.0
+            };
+            table[table.len() - 1] * ratio.powi(extra)
+        }
+    }
+
+    pub fn star_health_multiplier(&self, level: i32) -> f64 {
+        self.star_multiplier_with_fallback(
+            &self.star_health_multipliers,
+            level,
+            self.star_health_fallback_ratio,
+        )
+    }
+
+    pub fn star_attack_multiplier(&self, level: i32) -> f64 {
+        self.star_multiplier_with_fallback(
+            &self.star_attack_multipliers,
+            level,
+            self.star_attack_fallback_ratio,
+        )
     }
 
     pub fn to_json(&self) -> String {

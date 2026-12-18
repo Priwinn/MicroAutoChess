@@ -230,6 +230,14 @@ pub struct CauseSpec {
     /// When true, this listener fires at most once per distinct victim (`ctx.target`) across the entire team.
     #[serde(default)]
     pub team_once_per_target: bool,
+    /// Optional unit-type key that must be alive on the holder's team for this trigger to fire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_living_unit_type: Option<String>,
+    /// Optional unit-type key that must be within `adjacentRange` hexes (default 1) of the holder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_adjacent_unit_type: Option<String>,
+    #[serde(default)]
+    pub adjacent_range: i32,
 }
 
 /// Who an effect applies to.
@@ -464,6 +472,24 @@ pub struct EffectSpec {
     /// For `ASCEND_STAR`: temporary combat star level to promote to (default 4).
     #[serde(default)]
     pub ascend_level: i32,
+    /// When true, prevents `ScalingValue` magnitude fields from extrapolating beyond their authored star table.
+    #[serde(default)]
+    pub no_star_extrapolate: bool,
+    /// For `EMIT_META` `player_counter`: multiply `metaAmount` by `ctx.damage`.
+    #[serde(default)]
+    pub meta_scale_by_damage: bool,
+    /// For `GAIN_STAT`: multiply granted stat value by the holder's active player counter with this key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_by_player_counter: Option<String>,
+    /// For `HEAL_SELF` / `DAMAGE_TARGET`: multiply base amount by the count of living 3★+ allies with this trait.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_by_three_star_trait: Option<String>,
+    /// For `DAMAGE_TARGET`: read and consume accumulated team damage dealt by this trait since the last reset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_trait_damage_dealt: Option<String>,
+    /// For `DAMAGE_TARGET` with `useTraitDamageDealt`: reset the accumulated trait damage counter after firing.
+    #[serde(default)]
+    pub reset_trait_damage_dealt: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

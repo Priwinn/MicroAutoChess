@@ -137,17 +137,19 @@ impl Spell {
     /// Armor and MR remain direct caster-stat ratios.
     fn caster_ratio_bonus(&self, effect: &SpellEffectConfig, source: &UnitRef) -> f64 {
         let b = source.borrow();
+        let mult = b.params.star_spell_fallback_multiplier;
+        let no_ext = effect.no_star_extrapolate;
         let stack_bonus = effect
             .damage_per_stack_key
             .as_deref()
             .and_then(|k| b.persistent_stacks.get(k).copied())
-            .map(|stacks| stacks * effect.damage_per_stack_ad_base.at_level(self.level) * b.get_attack_damage() / 100.0)
+            .map(|stacks| stacks * effect.damage_per_stack_ad_base.at_level_with_fallback(self.level, mult, no_ext) * b.get_attack_damage() / 100.0)
             .unwrap_or(0.0);
-        effect.attack_damage_base.at_level(self.level) * b.get_attack_damage() / 100.0
-            + effect.spell_power_base.at_level(self.level) * b.get_spell_power() / 100.0
-            + effect.max_health_ratio.at_level(self.level) * b.get_max_health()
-            + effect.defense_ratio.at_level(self.level) * b.get_defense()
-            + effect.resistance_ratio.at_level(self.level) * b.get_resistance()
+        effect.attack_damage_base.at_level_with_fallback(self.level, mult, no_ext) * b.get_attack_damage() / 100.0
+            + effect.spell_power_base.at_level_with_fallback(self.level, mult, no_ext) * b.get_spell_power() / 100.0
+            + effect.max_health_ratio.at_level_with_fallback(self.level, mult, no_ext) * b.get_max_health()
+            + effect.defense_ratio.at_level_with_fallback(self.level, mult, no_ext) * b.get_defense()
+            + effect.resistance_ratio.at_level_with_fallback(self.level, mult, no_ext) * b.get_resistance()
             + stack_bonus
     }
 
@@ -224,15 +226,17 @@ impl Spell {
         unit: Option<&crate::unit::Unit>,
         level: i32,
     ) -> f64 {
+        let no_ext = effect.no_star_extrapolate;
         match unit {
             Some(u) => {
-                let mut total = effect.attack_damage_base.at_level(level) * u.get_attack_damage() / 100.0
-                    + effect.spell_power_base.at_level(level) * u.get_spell_power() / 100.0
-                    + effect.max_health_ratio.at_level(level) * u.get_max_health()
-                    + effect.defense_ratio.at_level(level) * u.get_defense()
-                    + effect.resistance_ratio.at_level(level) * u.get_resistance();
+                let mult = u.params.star_spell_fallback_multiplier;
+                let mut total = effect.attack_damage_base.at_level_with_fallback(level, mult, no_ext) * u.get_attack_damage() / 100.0
+                    + effect.spell_power_base.at_level_with_fallback(level, mult, no_ext) * u.get_spell_power() / 100.0
+                    + effect.max_health_ratio.at_level_with_fallback(level, mult, no_ext) * u.get_max_health()
+                    + effect.defense_ratio.at_level_with_fallback(level, mult, no_ext) * u.get_defense()
+                    + effect.resistance_ratio.at_level_with_fallback(level, mult, no_ext) * u.get_resistance();
                 if effect.adaptive_higher_stat {
-                    let ab = effect.adaptive_base.at_level(level);
+                    let ab = effect.adaptive_base.at_level_with_fallback(level, mult, no_ext);
                     if u.get_ad() >= u.get_spell_power() {
                         total += ab * u.get_attack_damage() / 100.0;
                     } else {
@@ -1760,7 +1764,11 @@ impl Spell {
                 };
                 let adaptive_bonus = if effect.adaptive_higher_stat {
                     let sb = source.borrow();
-                    let ab = effect.adaptive_base.at_level(self.level);
+                    let ab = effect.adaptive_base.at_level_with_fallback(
+                        self.level,
+                        source.borrow().params.star_spell_fallback_multiplier,
+                        effect.no_star_extrapolate,
+                    );
                     if sb.get_spell_power() > sb.get_ad() {
                         ab * sb.get_spell_power() / 100.0
                     } else {
@@ -2204,7 +2212,11 @@ impl Spell {
                         .max(1);
                 let tags = self.effect_tags(&[StatusTag::Debuff, StatusTag::Dot], &effect.tags);
                 let targets = self.effect_targets(effect, source, board, selected);
-                let hp_ratio = effect.target_max_health_ratio.at_level(self.level);
+                let hp_ratio = effect.target_max_health_ratio.at_level_with_fallback(
+                    self.level,
+                    source.borrow().params.star_spell_fallback_multiplier,
+                    effect.no_star_extrapolate,
+                );
                 for t in targets {
                     if !t.borrow().is_alive() {
                         continue;

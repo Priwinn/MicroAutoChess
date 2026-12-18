@@ -132,6 +132,7 @@ fn set_quickblade_special_effects(gp: &mut GameParams, specials: Vec<TraitSpecia
         per_member_bonus_mult: 0.0,
         per_member_owner_extra_mult: 0.0,
         granted_selectors: Vec::new(),
+        granted_tokens: Vec::new(),
     }];
 }
 

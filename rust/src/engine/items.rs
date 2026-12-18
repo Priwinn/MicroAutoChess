@@ -171,6 +171,8 @@ pub struct CauseSpec {
     /// For TAKE_DAMAGE: only fire while the selected stat is at/below this
     /// configured threshold (typically `{stat: HEALTH, pct: 0.5}` for 50% HP).
     pub below: Option<PercentThreshold>,
+    /// Optional threshold requiring the selected stat to be strictly above `pct` of max.
+    pub above: Option<PercentThreshold>,
     /// Optional minimum absolute max Health required for this cause to trigger (0 = none).
     pub min_max_health: f64,
     /// For ALLY_DIED: optional unit-type key filter (case-insensitive) matching the dying ally.
@@ -182,6 +184,10 @@ pub struct CauseSpec {
     pub front_rows: i32,
     /// When true, only fires if the holder currently has no living adjacent allies.
     pub require_no_adjacent_allies: bool,
+    /// For `ALLY_DIED`: only fires if the dying ally was the team's strongest copy of its unit type.
+    pub require_strongest_target: bool,
+    /// Only fires if the holder is the team's strongest copy of its unit type.
+    pub require_holder_strongest: bool,
 }
 
 /// Who an effect applies to.
@@ -353,6 +359,8 @@ pub struct EffectSpec {
     #[serde(default)]
     pub meta_require_rerolled: bool,
     #[serde(default)]
+    pub meta_require_pvp: bool,
+    #[serde(default)]
     pub meta_threshold_value: f64,
     #[serde(default)]
     pub meta_threshold_step: f64,
@@ -422,6 +430,8 @@ pub struct ItemSpecialEffect {
     pub cooldown_secs: f64,
     /// Fire at most once per combat.
     pub once_per_combat: bool,
+    /// Fire at most once per distinct target unit (`ctx.target`) per combat.
+    pub once_per_target: bool,
     /// Expire the enclosing listener automatically after firing this many times (0 = unlimited).
     pub max_triggers: i32,
     /// For `BASIC_ATTACK` listeners: suppress the normal basic-attack damage roll and replace it with `effects`.

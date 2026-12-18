@@ -414,6 +414,9 @@ impl Board {
                 }
                 return false;
             }
+            if let Some(p) = self.players.get(&team).cloned() {
+                p.borrow_mut().record_placed_from_bench(&bench_unit);
+            }
             if to_is_friendly {
                 if let Some(u) = &to_unit {
                     self.add_bench_unit(team, u, from_pos.1);
@@ -428,7 +431,14 @@ impl Board {
             let _ = self.remove_unit(from_pos);
             if let Some(to_unit) = self.get_bench_unit(team, to_pos.1) {
                 let _ = self.remove_bench_unit(team, to_pos.1);
-                self.place_board_unit(&to_unit, from_pos);
+                if !self.place_board_unit(&to_unit, from_pos) {
+                    self.add_bench_unit(team, &to_unit, to_pos.1);
+                    self.place_board_unit(&from_unit, from_pos);
+                    return false;
+                }
+                if let Some(p) = self.players.get(&team).cloned() {
+                    p.borrow_mut().record_placed_from_bench(&to_unit);
+                }
             }
             return self.add_bench_unit(team, &from_unit, to_pos.1);
         }

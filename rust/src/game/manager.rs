@@ -1306,7 +1306,7 @@ impl PvPGameManager {
             }
         }
 
-        let engine = CombatEngine::new(
+        let mut engine = CombatEngine::new(
             board,
             combat_team1,
             combat_team2,
@@ -1314,6 +1314,7 @@ impl PvPGameManager {
             None,
             Some(self.params.clone()),
         );
+        engine.is_pvp_combat = pairing.player2_id > 0;
         self.combat_engines.insert(pairing.player1_id, engine);
     }
 
@@ -1434,25 +1435,26 @@ impl PvPGameManager {
     /// Promote overflow board units to normal while board space exists
     /// (level-ups, sells, merges freeing slots). Deterministic roster order.
     pub fn promote_overflow(&self, player: &PlayerRef) {
-        let (mut normal_count, cap, overflow_units) = {
+        let (mut normal_slots, cap, overflow_units) = {
             let p = player.borrow();
-            let mut normal = 0usize;
+            let mut normal = 0i32;
             let mut overflow = Vec::new();
             for u in p.units_on_board.values().flatten() {
                 if u.borrow().overflow_pending {
                     overflow.push(u.clone());
                 } else {
-                    normal += 1;
+                    normal += self.params.unit_board_slots(&u.borrow().unit_type);
                 }
             }
-            (normal, p.max_units_on_board.max(0) as usize, overflow)
+            (normal, p.max_units_on_board.max(0), overflow)
         };
         for u in overflow_units {
-            if normal_count >= cap {
-                break;
+            let need = self.params.unit_board_slots(&u.borrow().unit_type);
+            if normal_slots + need > cap {
+                continue;
             }
             u.borrow_mut().overflow_pending = false;
-            normal_count += 1;
+            normal_slots += need;
         }
     }
 

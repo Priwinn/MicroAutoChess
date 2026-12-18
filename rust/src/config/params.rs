@@ -106,6 +106,8 @@ pub struct UnitFormConfig {
     pub resistance_bonus: f64,
     pub omnivamp_bonus: f64,
     pub damage_reduction_bonus: f64,
+    /// Additive change to `base_stats.max_mana` while in this form (e.g. `-45` for mounted form).
+    pub max_mana_bonus: f64,
     pub range: Option<f64>,
     pub spell_name: Option<String>,
     pub can_attack: Option<bool>,
@@ -574,6 +576,9 @@ pub struct SpellEffectConfig {
     pub meta_per_gold_step: i32,
     pub meta_max_gold_steps: i32,
     pub meta_require_rerolled: bool,
+    pub meta_require_pvp: bool,
+    /// Only run when the caster's current HP fraction is strictly above this threshold (`0.0` = disabled).
+    pub require_hp_above_pct: f64,
     pub meta_threshold_value: f64,
     pub meta_threshold_step: f64,
     pub meta_threshold_consume: bool,
@@ -707,6 +712,8 @@ impl Default for SpellEffectConfig {
             meta_per_gold_step: 0,
             meta_max_gold_steps: 0,
             meta_require_rerolled: false,
+            meta_require_pvp: false,
+            require_hp_above_pct: 0.0,
             meta_threshold_value: 0.0,
             meta_threshold_step: 0.0,
             meta_threshold_consume: false,
@@ -1047,6 +1054,53 @@ impl GameParams {
         let mut v: Vec<UnitType> = self.units.keys().copied().collect();
         v.sort();
         v
+    }
+
+    /// Highest configured rarity/cost tier in `pool_sizes` (or `rarity_probabilities`),
+    /// used to clamp higher-cost units unless explicit entries are supplied.
+    pub fn highest_defined_rarity(&self) -> UnitRarity {
+        let from_pool = self.pool_sizes.keys().copied().max();
+        let from_probs = self
+            .rarity_probabilities
+            .first()
+            .and_then(|r| r.len().checked_sub(1))
+            .map(UnitRarity::from_index);
+        match (from_pool, from_probs) {
+            (Some(a), Some(b)) => a.min(b),
+            (Some(a), None) => a,
+            (None, Some(b)) => b,
+            (None, None) => UnitRarity::LEGENDARY,
+        }
+    }
+
+    /// Effective shop/pool rarity for a unit: any unit whose rarity exceeds the
+    /// highest defined probability/pool tier is treated as that highest defined
+    /// tier (while keeping its own `costOverride` for buy/sell price).
+    pub fn effective_shop_rarity(&self, ut: &UnitType) -> UnitRarity {
+        let raw = self.units.get(ut).and_then(|u| u.rarity).unwrap_or(UnitRarity::COMMON);
+        let max_r = self.highest_defined_rarity();
+        raw.min(max_r)
+    }
+
+    /// Configured shared-bag pool size for a shoppable unit, clamping missing
+    /// higher-cost tiers down to the highest defined pool entry.
+    pub fn pool_size_for_unit(&self, ut: &UnitType) -> i32 {
+        let raw = self.units.get(ut).and_then(|u| u.rarity).unwrap_or(UnitRarity::COMMON);
+        if let Some(&sz) = self.pool_sizes.get(&raw) {
+            return sz;
+        }
+        self.pool_sizes
+            .iter()
+            .filter(|(r, _)| **r <= raw)
+            .max_by_key(|(r, _)| **r)
+            .or_else(|| self.pool_sizes.iter().max_by_key(|(r, _)| **r))
+            .map(|(_, &sz)| sz)
+            .unwrap_or(0)
+    }
+
+    /// Configured board slot cost for a unit (default `1`; `0` for placeables, `2` for colossus units).
+    pub fn unit_board_slots(&self, ut: &UnitType) -> i32 {
+        self.units.get(ut).map(|u| u.board_slots.max(0)).unwrap_or(1)
     }
 
     /// Units that appear in the shop/carousel (those with a rarity), ordered
@@ -1423,9 +1477,16 @@ impl GameParams {
         if self.rarity_probabilities.is_empty() {
             return Err("rarityProbabilities: must contain at least one row (higher levels clamp to the last row)".into());
         }
+        let expected_cols = self.rarity_probabilities[0].len();
+        if expected_cols == 0 {
+            return Err("rarityProbabilities[0]: must contain at least one rarity entry".into());
+        }
         for (i, row) in self.rarity_probabilities.iter().enumerate() {
-            if row.len() != 5 {
-                return Err(format!("rarityProbabilities[{i}]: must have exactly 5 entries (COMMON..LEGENDARY)"));
+            if row.len() != expected_cols {
+                return Err(format!(
+                    "rarityProbabilities[{i}]: must have {expected_cols} entries to match row 0, got {}",
+                    row.len()
+                ));
             }
             let sum: f64 = row.iter().sum();
             if (sum - 1.0).abs() > 1e-6 {
@@ -1434,8 +1495,9 @@ impl GameParams {
         }
         let used_rarities: std::collections::HashSet<UnitRarity> =
             self.units.values().filter_map(|u| u.rarity).collect();
+        let has_any_pool = !self.pool_sizes.is_empty();
         for r in used_rarities {
-            if !self.pool_sizes.contains_key(&r) {
+            if !self.pool_sizes.contains_key(&r) && !has_any_pool {
                 return Err(format!("poolSizes: missing entry for rarity {r:?} (used by units registry)"));
             }
         }

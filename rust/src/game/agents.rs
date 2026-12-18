@@ -147,7 +147,7 @@ fn bench_full(state: &PlayerGameState) -> bool {
 
 fn board_full(state: &PlayerGameState) -> bool {
     let p = state.player.borrow();
-    p.units_on_board.values().filter(|u| u.is_some()).count() >= p.max_units_on_board.max(0) as usize
+    p.used_board_slots() >= p.max_units_on_board.max(0)
 }
 
 fn try_place_one_shuffled(

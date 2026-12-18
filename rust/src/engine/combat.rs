@@ -144,6 +144,8 @@ pub struct CombatEngine {
     item_cooldowns: HashMap<(i32, i32, i32), i32>,
     item_counters: HashMap<(i32, i32, i32), i32>,
     item_once_used: std::collections::HashSet<(i32, i32, i32)>,
+    /// Tracks `(holder_id, listener_key, fx_idx, target_id)` for `oncePerTarget` listeners.
+    item_target_once_used: std::collections::HashSet<(i32, String, usize, i32)>,
     item_periodic_next: HashMap<(i32, i32, i32), i32>,
     item_event_cursor: usize,
     /// Temporary combat-only summoned units / placeables (placed on `board.cells`,
@@ -155,6 +157,8 @@ pub struct CombatEngine {
     pub team_player_gold: HashMap<Team, i32>,
     pub team_player_level: HashMap<Team, i32>,
     pub team_rerolled_this_round: HashMap<Team, bool>,
+    /// True for player-vs-player combats (false for PvE monster rounds).
+    pub is_pvp_combat: bool,
 }
 
 /// Context for one cause/effect trigger.
@@ -194,6 +198,14 @@ fn cause_below_matches(cur_hp: f64, max_hp: f64, fx: &ItemSpecialEffect) -> bool
         // Trigger only while HEALTH is at/below the configured threshold
         // (e.g. max HP * 0.5 for 50% HP).
         if max_hp > 0.0 && cur_hp > max_hp * below.pct {
+            return false;
+        }
+    }
+    if let Some(above) = &fx.cause.above {
+        if above.stat != StatType::HEALTH {
+            return false;
+        }
+        if max_hp > 0.0 && cur_hp <= max_hp * above.pct {
             return false;
         }
     }
@@ -245,6 +257,7 @@ impl CombatEngine {
             item_cooldowns: HashMap::new(),
             item_counters: HashMap::new(),
             item_once_used: std::collections::HashSet::new(),
+            item_target_once_used: std::collections::HashSet::new(),
             item_periodic_next: HashMap::new(),
             item_event_cursor: 0,
             summons: Vec::new(),
@@ -252,6 +265,7 @@ impl CombatEngine {
             team_player_gold: HashMap::from([(Team::TEAM_1, p1_gold), (Team::TEAM_2, p2_gold)]),
             team_player_level: HashMap::from([(Team::TEAM_1, p1_level), (Team::TEAM_2, p2_level)]),
             team_rerolled_this_round: HashMap::from([(Team::TEAM_1, p1_rerolled), (Team::TEAM_2, p2_rerolled)]),
+            is_pvp_combat: true,
         };
         engine.set_teams();
         engine.apply_trait_bonuses();
@@ -438,6 +452,9 @@ impl CombatEngine {
             .as_ref()
             .and_then(|f| f.range)
             .unwrap_or(entry.base_stats.range);
+        let new_max_mana = (entry.base_stats.max_mana
+            + form_cfg.as_ref().map(|f| f.max_mana_bonus).unwrap_or(0.0))
+        .max(0.0);
         let new_spell = crate::spells::create_spell(&new_spell_name, Some(&gp));
         if let Some(ref s) = new_spell {
             s.borrow_mut().update_level(level);
@@ -449,6 +466,10 @@ impl CombatEngine {
             });
             ub.active_form = if form_cfg.is_some() { target_key.clone() } else { None };
             ub.base_stats.range = new_range;
+            ub.base_stats.max_mana = new_max_mana;
+            if new_max_mana > 0.0 && ub.current_mana > new_max_mana {
+                ub.current_mana = new_max_mana;
+            }
             if new_spell.is_some() {
                 ub.base_stats.spell = new_spell;
             }
@@ -683,6 +704,7 @@ impl CombatEngine {
         meta_per_gold_step: i32,
         meta_max_gold_steps: i32,
         meta_require_rerolled: bool,
+        meta_require_pvp: bool,
         meta_threshold_value: f64,
         meta_threshold_step: f64,
         meta_threshold_consume: bool,
@@ -697,6 +719,9 @@ impl CombatEngine {
             }
             (b.team, b.unit_type, b.origin_unit_id)
         };
+        if meta_require_pvp && !self.is_pvp_combat {
+            return;
+        }
         if meta_require_rerolled && !self.team_rerolled_this_round.get(&team).copied().unwrap_or(false) {
             return;
         }
@@ -1656,6 +1681,7 @@ impl CombatEngine {
                         meta_per_gold_step,
                         meta_max_gold_steps,
                         meta_require_rerolled,
+                        meta_require_pvp,
                         meta_threshold_value,
                         meta_threshold_step,
                         meta_threshold_consume,
@@ -1672,6 +1698,7 @@ impl CombatEngine {
                             meta_per_gold_step,
                             meta_max_gold_steps,
                             meta_require_rerolled,
+                            meta_require_pvp,
                             meta_threshold_value,
                             meta_threshold_step,
                             meta_threshold_consume,
@@ -2004,6 +2031,13 @@ impl CombatEngine {
                     if fx.once_per_combat && cause_once_used[si] {
                         continue;
                     }
+                    if fx.once_per_target {
+                        let Some(tid) = ctx.target.as_ref().map(|t| t.borrow().id) else { continue };
+                        let tkey = (hid, cause_source.clone(), cause_fx_base + si, tid);
+                        if self.item_target_once_used.contains(&tkey) {
+                            continue;
+                        }
+                    }
                     if cause == CauseKind::EVERY_N_SECONDS {
                         let interval = self.seconds_to_frames(fx.cause.interval_secs.max(0.1));
                         let next = cause_next_frames[si];
@@ -2108,6 +2142,48 @@ impl CombatEngine {
             }
         }
         for (source_label, source_tag, fx_idx, fx) in pending {
+            if fx.cause.require_holder_strongest {
+                let (h_ut, h_team) = {
+                    let b = holder.borrow();
+                    (b.unit_type, b.team)
+                };
+                let team_units = if h_team == Team::TEAM_1 {
+                    units_of(&self.player1)
+                } else {
+                    units_of(&self.player2)
+                };
+                let is_strongest = crate::unit::strongest_unit_of_type(&team_units, h_ut)
+                    .map(|u| Rc::ptr_eq(&u, holder))
+                    .unwrap_or(false);
+                if !is_strongest {
+                    continue;
+                }
+            }
+            if cause == CauseKind::ALLY_DIED && fx.cause.require_strongest_target {
+                let Some(dead_u) = ctx.target.as_ref() else { continue };
+                let (d_ut, d_team) = {
+                    let b = dead_u.borrow();
+                    (b.unit_type, b.team)
+                };
+                let team_units = if d_team == Team::TEAM_1 {
+                    units_of(&self.player1)
+                } else {
+                    units_of(&self.player2)
+                };
+                let is_strongest = crate::unit::strongest_unit_of_type(&team_units, d_ut)
+                    .map(|u| Rc::ptr_eq(&u, dead_u))
+                    .unwrap_or(false);
+                if !is_strongest {
+                    continue;
+                }
+            }
+            if fx.once_per_target {
+                let Some(tid) = ctx.target.as_ref().map(|t| t.borrow().id) else { continue };
+                let tkey = (hid, source_label.clone(), fx_idx, tid);
+                if !self.item_target_once_used.insert(tkey) {
+                    continue;
+                }
+            }
             for (spec_idx, spec) in fx.effects.iter().enumerate() {
                 self.apply_effect(
                     holder,
@@ -2411,6 +2487,31 @@ impl CombatEngine {
                     let ally_ctx = ItemEffectCtx { target: Some(t.clone()), ..Default::default() };
                     for ally in &allies {
                         self.fire_item_effects(ally, CauseKind::ALLY_DIED, &ally_ctx);
+                    }
+                    // Remove teamwide trait buffs for traits with `requireLivingOwner` when the last owner dies.
+                    let gp_opt = self.params.clone();
+                    if let Some(gp) = gp_opt {
+                        let dead_ut = t.borrow().unit_type;
+                        let dead_traits = crate::unit::Unit::get_traits(dead_ut, Some(&gp));
+                        for tt in dead_traits {
+                            let Some(def) = gp.trait_definitions.get(&tt) else { continue };
+                            if !def.require_living_owner {
+                                continue;
+                            }
+                            let any_owner_alive = allies.iter().any(|a| {
+                                let aut = a.borrow().unit_type;
+                                crate::unit::Unit::get_traits(aut, Some(&gp)).contains(&tt)
+                            });
+                            if !any_owner_alive {
+                                let exact = format!("Trait:{}", def.name);
+                                let prefix = format!("Trait:{}:", def.name);
+                                for ally in &allies {
+                                    ally.borrow_mut().active_status_effects.retain(|e| {
+                                        e.name != exact && !e.name.starts_with(&prefix)
+                                    });
+                                }
+                            }
+                        }
                     }
                 }
                 if let Some(k) = killer {
@@ -3477,6 +3578,7 @@ impl CombatEngine {
                         spec.meta_per_gold_step,
                         spec.meta_max_gold_steps,
                         spec.meta_require_rerolled,
+                        spec.meta_require_pvp,
                         spec.meta_threshold_value,
                         spec.meta_threshold_step,
                         spec.meta_threshold_consume,
@@ -3553,6 +3655,7 @@ impl CombatEngine {
             item_cooldowns: self.item_cooldowns.clone(),
             item_counters: self.item_counters.clone(),
             item_once_used: self.item_once_used.clone(),
+            item_target_once_used: self.item_target_once_used.clone(),
             item_periodic_next: self.item_periodic_next.clone(),
             item_event_cursor: self.item_event_cursor,
             summons: crate::unit::Unit::clone_set(&self.summons, &mut unit_map, &mut item_map),
@@ -3560,6 +3663,7 @@ impl CombatEngine {
             team_player_gold: self.team_player_gold.clone(),
             team_player_level: self.team_player_level.clone(),
             team_rerolled_this_round: self.team_rerolled_this_round.clone(),
+            is_pvp_combat: self.is_pvp_combat,
         };
 
         let remap = |u: &Option<UnitRef>| -> Option<UnitRef> {

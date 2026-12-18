@@ -377,7 +377,7 @@ impl PvPGameManager {
                 p.max_units_on_board,
                 p.team,
                 p.bench.values().filter(|u| u.is_some()).count() as i32,
-                p.units_on_board.values().filter(|u| u.is_some()).count() as i32,
+                p.used_board_slots(),
                 owned,
             )
         };
@@ -428,8 +428,16 @@ impl PvPGameManager {
                     if *to == from {
                         continue;
                     }
-                    if from_bench && to.0 >= 0 && board_used >= max_units && board.borrow().is_empty_cell(*to) {
-                        continue;
+                    if from_bench && to.0 >= 0 {
+                        let need = self.params.unit_board_slots(&u.borrow().unit_type);
+                        let freed = board
+                            .borrow()
+                            .cell_unit(*to)
+                            .map(|tu| self.params.unit_board_slots(&tu.borrow().unit_type))
+                            .unwrap_or(0);
+                        if board_used - freed + need > max_units {
+                            continue;
+                        }
                     }
                     result.push(PlayerActionDto::move_unit(player_id, from, *to));
                 }

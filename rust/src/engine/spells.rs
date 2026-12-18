@@ -40,6 +40,7 @@ pub enum PostSpellAction {
         meta_per_gold_step: i32,
         meta_max_gold_steps: i32,
         meta_require_rerolled: bool,
+        meta_require_pvp: bool,
         meta_threshold_value: f64,
         meta_threshold_step: f64,
         meta_threshold_consume: bool,
@@ -1629,6 +1630,12 @@ impl Spell {
                         continue;
                     }
                 }
+                if effect.require_hp_above_pct > 0.0 {
+                    let mh = sb.get_max_health().max(1.0);
+                    if sb.current_health / mh <= effect.require_hp_above_pct {
+                        continue;
+                    }
+                }
             }
             if effect.cast_mod > 0 {
                 let rem = (self.cast_count.saturating_sub(1)) % effect.cast_mod;
@@ -2548,6 +2555,7 @@ impl Spell {
                     meta_per_gold_step: effect.meta_per_gold_step,
                     meta_max_gold_steps: effect.meta_max_gold_steps,
                     meta_require_rerolled: effect.meta_require_rerolled,
+                    meta_require_pvp: effect.meta_require_pvp,
                     meta_threshold_value: effect.meta_threshold_value,
                     meta_threshold_step: effect.meta_threshold_step,
                     meta_threshold_consume: effect.meta_threshold_consume,

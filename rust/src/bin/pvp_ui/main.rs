@@ -2698,7 +2698,7 @@ impl PvPUi {
                 let mut s = HashSet::new();
                 for p in b.players.values() {
                     let pb = p.borrow();
-                    let cnt = pb.units_on_board.values().filter(|u| u.is_some()).count() as i32;
+                    let cnt = pb.used_board_slots();
                     if cnt > pb.max_units_on_board {
                         for (pos, u) in pb.units_on_board.iter().filter_map(|(pos, u)| u.as_ref().map(|u| (pos, u))) {
                             if u.borrow().overflow_pending {

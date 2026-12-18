@@ -86,6 +86,9 @@ pub struct Player {
     pub loss_streak: i32,
     pub shop_units: Vec<Option<UnitRef>>,
     pub rerolls_this_turn: i32,
+    /// Monotonic counter incremented whenever a unit is placed from bench onto the board
+    /// (used for TFT's "last placed from bench" strongest-unit tiebreaker).
+    pub next_placed_order: u64,
     pub params: Rc<GameParams>,
     pub bench: BTreeMap<i32, Option<UnitRef>>,
     pub units_on_board: BTreeMap<Pos, Option<UnitRef>>,
@@ -122,6 +125,7 @@ impl Player {
             loss_streak: 0,
             shop_units: vec![None; 5],
             rerolls_this_turn: 0,
+            next_placed_order: 1,
             bench,
             units_on_board: BTreeMap::new(),
             item_inventory: Vec::new(),
@@ -156,8 +160,24 @@ impl Player {
         }
     }
 
+    /// Total board slots currently occupied (summing each unit's configured `boardSlots`).
+    pub fn used_board_slots(&self) -> i32 {
+        self.units_on_board
+            .values()
+            .flatten()
+            .map(|u| self.params.unit_board_slots(&u.borrow().unit_type))
+            .sum()
+    }
+
+    pub fn record_placed_from_bench(&mut self, unit: &UnitRef) {
+        let order = self.next_placed_order;
+        self.next_placed_order = self.next_placed_order.saturating_add(1);
+        unit.borrow_mut().placed_order = order;
+    }
+
     pub fn add_unit_to_board(&mut self, unit: &UnitRef, position: Pos) -> bool {
-        if self.units_on_board.values().filter(|u| u.is_some()).count() >= self.max_units_on_board as usize {
+        let need = self.params.unit_board_slots(&unit.borrow().unit_type);
+        if self.used_board_slots() + need > self.max_units_on_board {
             return false;
         }
         if let Some(Some(_)) = self.units_on_board.get(&position) {
@@ -173,7 +193,8 @@ impl Player {
         if (used as i32) < self.params.bench_size {
             return self.add_unit_to_bench(unit, -1);
         }
-        if (self.units_on_board.values().filter(|u| u.is_some()).count() as i32) < self.max_units_on_board {
+        let need = self.params.unit_board_slots(&unit.borrow().unit_type);
+        if self.used_board_slots() + need <= self.max_units_on_board {
             let mut i = 0;
             loop {
                 let pos = (i, 0);
@@ -298,6 +319,7 @@ impl Player {
                     p.win_streak,
                     p.loss_streak,
                     p.rerolls_this_turn,
+                    p.next_placed_order,
                     p.component_bag.clone(),
                     p.unlocked_units.clone(),
                     p.params.clone(),
@@ -316,6 +338,7 @@ impl Player {
             win_streak,
             loss_streak,
             rerolls,
+            next_placed_order,
             component_bag,
             unlocked_units,
             params,
@@ -337,6 +360,7 @@ impl Player {
             loss_streak,
             shop_units: Vec::new(),
             rerolls_this_turn: rerolls,
+            next_placed_order,
             params,
             bench,
             units_on_board: BTreeMap::new(),

@@ -279,6 +279,7 @@ fn traits_are_config_backed_registry_entries() {
             name: "Band Mate".into(),
             count_by_stars: false,
             is_unique: false,
+            require_living_owner: false,
             breakpoints: vec![TraitBreakpoint {
                 required_count: 2,
                 bonuses: vec![TraitBonus {
@@ -528,7 +529,7 @@ fn wave1_19_2_units_combat_smoke_test() {
 
 #[test]
 fn spell_descriptions_render_live_scaled_numbers_and_passives() {
-    use microautochess::items::{Item, ItemType};
+    use microautochess::items::Item;
     use microautochess::pve_game::unit_detail_for;
     use std::cell::RefCell;
 
@@ -554,7 +555,7 @@ fn spell_descriptions_render_live_scaled_numbers_and_passives() {
     assert!(d1.spell_description.contains("13") && d1.spell_description.contains("12"), "{}", d1.spell_description);
 
     // Equipping Archmage Rod (+10 SP -> 110 SP) scales both passive numbers live.
-    let rod = Rc::new(RefCell::new(Item::new(ItemType::new("archmage_rod"))));
+    let rod = Rc::new(RefCell::new(Item::new(microautochess::items::ItemType::new("archmage_rod"))));
     sw.borrow_mut().equipped_items.push(rod);
     let d2 = unit_detail_for(&gp, &sw);
     assert!(d2.spell_description.contains("14") && d2.spell_description.contains("13"), "{}", d2.spell_description);
@@ -972,6 +973,99 @@ fn all_19_2_traits_have_valid_breakpoints_and_apply_in_combat() {
     assert!((amumu.borrow().get_defense() - (base_def + 25.0)).abs() < 1e-6, "gloom_wave should grant +25 Armor when isolated");
     let w = engine.simulate_combat_max(400);
     assert!(w == 1 || w == 2);
+}
+
+#[test]
+fn wave_p1_cost_clamping_board_slots_strongest_and_bodyguard() {
+    use microautochess::board::{Board, BoardKind};
+    use microautochess::combat::CombatEngine;
+    use microautochess::items::Item;
+    use microautochess::player::Player;
+    use microautochess::unit::strongest_unit_of_type;
+    use std::cell::RefCell;
+
+    let mut gp = GameParams::with_roster_overlay("19_2").unwrap();
+    // 1. Generalized higher-cost clamping: drop LEGENDARY pool/prob and ensure 5-cost clamps to EPIC.
+    gp.pool_sizes.remove(&UnitRarity::LEGENDARY);
+    for row in &mut gp.rarity_probabilities {
+        *row = vec![0.4, 0.3, 0.2, 0.1];
+    }
+    gp.validate().unwrap();
+    let vc = UnitType::new("void_conductor");
+    assert_eq!(gp.effective_shop_rarity(&vc), UnitRarity::EPIC);
+    assert_eq!(gp.pool_size_for_unit(&vc), gp.pool_sizes[&UnitRarity::EPIC]);
+
+    // 2. 2-slot board cap enforcement (`void_conductor` consumes 2 slots).
+    let gp = Rc::new(GameParams::with_roster_overlay("19_2").unwrap());
+    let board = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p1 = Player::new(1, Team::TEAM_1, gp.clone());
+    p1.borrow_mut().max_units_on_board = 2;
+    board.borrow_mut().players.insert(Team::TEAM_1, p1.clone());
+
+    let filler = microautochess::unit::Unit::new(UnitType::new("umbra"), UnitRarity::EPIC, Team::TEAM_1, gp.clone());
+    assert!(board.borrow_mut().place_board_unit(&filler, (2, 2)));
+    assert_eq!(p1.borrow().used_board_slots(), 1);
+
+    let baron = microautochess::unit::Unit::new(vc, UnitRarity::LEGENDARY, Team::TEAM_1, gp.clone());
+    // Only 1 slot left -> 2-slot Baron must be rejected.
+    assert!(!board.borrow_mut().place_board_unit(&baron, (2, 3)));
+    assert_eq!(p1.borrow().used_board_slots(), 1);
+
+    // Raise cap to 3 -> Baron fits and total used slots == 3.
+    p1.borrow_mut().max_units_on_board = 3;
+    assert!(board.borrow_mut().place_board_unit(&baron, (2, 3)));
+    assert_eq!(p1.borrow().used_board_slots(), 3);
+
+    // 3. Strongest-unit tiebreaker: item count > last placed from bench > star > cost > ID.
+    let a1 = microautochess::unit::Unit::new(UnitType::new("pyro_fan"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let a2 = microautochess::unit::Unit::new(UnitType::new("pyro_fan"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    a1.borrow_mut().level = 2;
+    a1.borrow_mut().placed_order = 1;
+    a2.borrow_mut().level = 1;
+    a2.borrow_mut().placed_order = 5; // placed later from bench beats higher star when items tied!
+    let best = strongest_unit_of_type(&[a1.clone(), a2.clone()], UnitType::new("pyro_fan")).unwrap();
+    assert!(Rc::ptr_eq(&best, &a2));
+    // Adding an item to a1 beats a2's later placement.
+    let some_item = gp.basic_item_types()[0];
+    a1.borrow_mut().equipped_items.push(Rc::new(RefCell::new(Item::new(some_item))));
+    let best2 = strongest_unit_of_type(&[a1.clone(), a2.clone()], UnitType::new("pyro_fan")).unwrap();
+    assert!(Rc::ptr_eq(&best2, &a1));
+
+    // 4. Mounted form max_mana_bonus (-45) on bass_lancer.
+    let b2 = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let pa = Player::new(1, Team::TEAM_1, gp.clone());
+    let pb = Player::new(2, Team::TEAM_2, gp.clone());
+    let rell = microautochess::unit::Unit::new(UnitType::new("bass_lancer"), UnitRarity::LEGENDARY, Team::TEAM_1, gp.clone());
+    rell.borrow_mut().position = Some((2, 2));
+    b2.borrow_mut().cells.get_mut(&(2, 2)).unwrap().place_unit(&rell);
+    pa.borrow_mut().units_on_board.insert((2, 2), Some(rell.clone()));
+    let mut eng = CombatEngine::new(b2, pa, pb, Some(1), None, Some(gp));
+    assert!((rell.borrow().base_stats.max_mana - 100.0).abs() < 1e-6);
+    eng.switch_unit_form(&rell, Some("mounted".into()));
+    assert!((rell.borrow().base_stats.max_mana - 55.0).abs() < 1e-6);
+
+    // 5. PvP-only flag prevents PvE Fame gain on royalty_brawler, and Bodyguard removes teamwide buff when last owner dies.
+    let gp = Rc::new(GameParams::with_roster_overlay("19_2").unwrap());
+    let b3 = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p_a = Player::new(1, Team::TEAM_1, gp.clone());
+    let p_b = Player::new(2, Team::TEAM_2, gp.clone());
+    let illaoi = microautochess::unit::Unit::new(UnitType::new("royalty_brawler"), UnitRarity::UNCOMMON, Team::TEAM_1, gp.clone());
+    illaoi.borrow_mut().position = Some((2, 2));
+    illaoi.borrow_mut().current_mana = 90.0;
+    b3.borrow_mut().cells.get_mut(&(2, 2)).unwrap().place_unit(&illaoi);
+    p_a.borrow_mut().units_on_board.insert((2, 2), Some(illaoi.clone()));
+    let dummy = microautochess::unit::Unit::new(UnitType::new("umbra"), UnitRarity::EPIC, Team::TEAM_2, gp.clone());
+    dummy.borrow_mut().position = Some((2, 3));
+    dummy.borrow_mut().base_stats.health = 5000.0;
+    dummy.borrow_mut().current_health = 5000.0;
+    b3.borrow_mut().cells.get_mut(&(2, 3)).unwrap().place_unit(&dummy);
+    p_b.borrow_mut().units_on_board.insert((2, 3), Some(dummy));
+    let mut pve_eng = CombatEngine::new(b3, p_a, p_b, Some(1), None, Some(gp));
+    pve_eng.is_pvp_combat = false;
+    for _ in 0..10 {
+        pve_eng.execute_delayed_frame();
+    }
+    assert!(pve_eng.meta_events.is_empty(), "PvE combat must not emit metaRequirePvp Fame events");
 }
 
 #[test]

@@ -102,6 +102,9 @@ pub struct Unit {
     pub origin_unit_id: Option<i32>,
     /// Active trait tier map (1-based breakpoint tier, 0 = inactive) populated at combat start.
     pub active_trait_tiers: BTreeMap<String, i32>,
+    /// Monotonic placement order stamped when moved from bench onto the board
+    /// (used for strongest-unit tiebreaker).
+    pub placed_order: u64,
     pub current_target: Option<Weak<RefCell<Unit>>>,
     pub buffs: HashMap<String, f64>,
     pub active_status_effects: Vec<StatusEffect>,
@@ -146,6 +149,7 @@ impl Unit {
             persistent_stacks: BTreeMap::new(),
             origin_unit_id: None,
             active_trait_tiers: BTreeMap::new(),
+            placed_order: 0,
             current_target: None,
             buffs: HashMap::new(),
             active_status_effects: Vec::new(),
@@ -744,6 +748,7 @@ impl Unit {
         if self.active_form.take().is_some() {
             if let Some(cfg) = self.params.units.get(&self.unit_type).map(|u| &u.base_stats) {
                 self.base_stats.range = cfg.range;
+                self.base_stats.max_mana = cfg.max_mana;
                 let mut sp = crate::spells::create_spell(&cfg.spell_name, Some(&self.params));
                 if let Some(ref s) = sp {
                     s.borrow_mut().update_level(self.level);
@@ -1180,6 +1185,7 @@ impl Unit {
                     um.persistent_stacks = b.persistent_stacks.clone();
                     um.origin_unit_id = b.origin_unit_id;
                     um.active_trait_tiers = b.active_trait_tiers.clone();
+                    um.placed_order = b.placed_order;
                     um.spell_crit = b.spell_crit;
                     um.overflow_pending = b.overflow_pending;
                     um.position = b.position;
@@ -1247,6 +1253,30 @@ impl Unit {
         let mut im = HashMap::new();
         Self::clone_set(std::slice::from_ref(u), &mut um, &mut im)[0].clone()
     }
+
+    /// Sort key for TFT's strongest-unit tiebreaker (higher wins, except `id` where lower wins):
+    /// equipped item count → last placed from bench → star level → base cost → deterministic ID.
+    pub fn strongest_key(&self) -> (usize, u64, i32, i32, std::cmp::Reverse<i32>) {
+        (
+            self.equipped_items.len(),
+            self.placed_order,
+            self.level,
+            self.base_unit_cost(),
+            std::cmp::Reverse(self.id),
+        )
+    }
+}
+
+/// Return the strongest unit of `unit_type` among `units` using `Unit::strongest_key`.
+pub fn strongest_unit_of_type(units: &[UnitRef], ut: UnitType) -> Option<UnitRef> {
+    units
+        .iter()
+        .filter(|u| {
+            let b = u.borrow();
+            b.unit_type == ut && !b.is_summon
+        })
+        .max_by_key(|u| u.borrow().strongest_key())
+        .cloned()
 }
 
 pub fn log_ref_new() -> LogRef {

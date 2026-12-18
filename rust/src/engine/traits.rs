@@ -164,6 +164,9 @@ pub struct TraitDefinition {
     /// Marks a 1-unit unique trait (excluded from "per active non-unique trait" scaling).
     #[serde(default)]
     pub is_unique: bool,
+    /// When true, teamwide `Trait:<name>` buffs are removed dynamically if the last living trait owner dies.
+    #[serde(default)]
+    pub require_living_owner: bool,
     #[serde(default)]
     pub breakpoints: Vec<TraitBreakpoint>,
 }

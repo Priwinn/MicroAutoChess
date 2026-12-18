@@ -29,13 +29,7 @@ impl SharedUnitBag {
     fn reset_pool(&mut self) {
         self.pool.clear();
         for ut in self.params.shoppable_unit_types() {
-            let rarity = self
-                .params
-                .units
-                .get(&ut)
-                .and_then(|u| u.rarity)
-                .unwrap_or(UnitRarity::COMMON);
-            let sz = self.params.pool_sizes.get(&rarity).copied().unwrap_or(0);
+            let sz = self.params.pool_size_for_unit(&ut);
             self.pool.insert(ut, sz);
         }
     }
@@ -72,12 +66,7 @@ impl SharedUnitBag {
                 .iter()
                 .copied()
                 .filter(|ut| {
-                    self.params
-                        .units
-                        .get(ut)
-                        .and_then(|u| u.rarity)
-                        .unwrap_or(UnitRarity::COMMON)
-                        == rolled
+                    self.params.effective_shop_rarity(ut) == rolled
                         && self.get_remaining(*ut) > 0
                 })
                 .collect();

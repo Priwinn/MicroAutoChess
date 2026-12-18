@@ -23,6 +23,10 @@ use microautochess::traits::{self, TraitSummary};
 use microautochess::types::{CombatAction, PvPGamePhase, Team, UnitType};
 use microautochess::{BoardRef, PlayerRef, Pos, UnitRef};
 
+mod sandbox;
+
+use sandbox::SandboxState;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum SeatKindSel {
     Human,
@@ -713,6 +717,9 @@ struct PvPUi {
     setup_count: i32,
     setup_kinds: Vec<SeatKindSel>,
     setup_roster: String,
+    setup_seed: i32,
+    setup_enforce_unlocks: bool,
+    sandbox: SandboxState,
     match_: Option<HeadlessMatch>,
     human_seats: Vec<i32>,
     active_seat: i32,
@@ -886,7 +893,19 @@ fn shop_slot_label(slot: &microautochess::dto::ShopSlotSnapshot, params: &GamePa
 }
 
 impl PvPUi {
+    #[cfg(test)]
     fn new() -> Self {
+        Self::new_with_sandbox(false)
+    }
+
+    fn new_with_sandbox(sandbox_enabled: bool) -> Self {
+        let default_roster = if sandbox_enabled
+            && GameParams::available_rosters().contains(&"19_2")
+        {
+            "19_2".to_string()
+        } else {
+            "default".to_string()
+        };
         Self {
             screen: Screen::Setup,
             setup_count: 4,
@@ -896,7 +915,10 @@ impl PvPUi {
                 SeatKindSel::TwoTrick,
                 SeatKindSel::TwoTrick,
             ],
-            setup_roster: "default".to_string(),
+            setup_roster: default_roster,
+            setup_seed: 123,
+            setup_enforce_unlocks: false,
+            sandbox: SandboxState::new(sandbox_enabled),
             match_: None,
             human_seats: Vec::new(),
             active_seat: 1,
@@ -940,7 +962,8 @@ impl PvPUi {
 
     fn start_game(&mut self) {
         let count = self.setup_count.max(2);
-        let mut rng = microautochess::rng::DeterministicRandom::new(123);
+        let seed = self.setup_seed;
+        let mut rng = microautochess::rng::DeterministicRandom::new(seed);
         let mut specs: Vec<SeatSpec> = Vec::new();
         let mut humans: Vec<i32> = Vec::new();
         for pid in 1..=count {
@@ -956,12 +979,13 @@ impl PvPUi {
                 });
             }
         }
-        let gp = GameParams::with_roster_overlay(&self.setup_roster)
+        let mut gp = GameParams::with_roster_overlay(&self.setup_roster)
             .unwrap_or_else(|_| GameParams::default());
+        gp.enforce_unit_unlocks = self.setup_enforce_unlocks;
         let mut m = HeadlessMatch::new(
             count,
             Rc::new(gp),
-            Some(123),
+            Some(seed),
             Some(specs),
             None,
         );
@@ -1757,14 +1781,23 @@ impl eframe::App for PvPUi {
         }
         self.aoe_fx.retain(|f| f.age < f.duration);
 
-        // Pin-clear consumption (C#): left click while pinned closes + consumes.
+        // Pin-clear consumption (C#): left click while pinned closes + consumes,
+        // unless clicking inside the floating Sandbox Dev Panel.
         let (left_pressed_now, secondary_now) = ctx.input(|i| {
             (i.pointer.primary_pressed(), i.pointer.secondary_pressed())
         });
+        let pointer_in_sandbox = self.sandbox.contains_pointer(ctx);
         let locked_this_frame = self.pinned.is_some();
-        if locked_this_frame && left_pressed_now && !secondary_now {
+        if locked_this_frame && left_pressed_now && !secondary_now && !pointer_in_sandbox {
             self.pinned = None;
             self.swallow_release = true;
+        }
+
+        if self.screen == Screen::Game
+            && self.sandbox.enabled
+            && ctx.input(|i| i.key_pressed(egui::Key::F1))
+        {
+            self.sandbox.open = !self.sandbox.open;
         }
 
         if self.screen == Screen::Setup {
@@ -1853,14 +1886,44 @@ impl PvPUi {
                         }
                     });
                 }
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label("Seed:");
+                    ui.add(egui::DragValue::new(&mut self.setup_seed).range(0..=i32::MAX));
+                    if ui.small_button("Random").clicked() {
+                        let nanos = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.subsec_nanos() as i32)
+                            .unwrap_or(42);
+                        self.setup_seed = nanos.abs();
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.setup_enforce_unlocks, "Enforce Unit Unlocks");
+                    if ui.checkbox(&mut self.sandbox.enabled, "Sandbox Mode (F1)").changed() {
+                        self.sandbox.open = self.sandbox.enabled;
+                    }
+                });
                 ui.add_space(12.0);
                 let has_human = self.setup_kinds.contains(&SeatKindSel::Human);
                 if !has_human {
                     ui.label(egui::RichText::new("At least one seat must be Human.").color(egui::Color32::RED));
                 }
-                if ui.add_enabled(has_human, egui::Button::new("▶ Start Game")).clicked() {
-                    self.start_game();
-                }
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(has_human, egui::Button::new("▶ Start Game")).clicked() {
+                        self.start_game();
+                    }
+                    if ui.button("Quick Sandbox (2P)").clicked() {
+                        self.setup_count = 2;
+                        self.setup_kinds = vec![SeatKindSel::Human, SeatKindSel::Human];
+                        self.sandbox.enabled = true;
+                        self.sandbox.open = true;
+                        if GameParams::available_rosters().contains(&"19_2") {
+                            self.setup_roster = "19_2".to_string();
+                        }
+                        self.start_game();
+                    }
+                });
             });
         });
     }
@@ -2183,6 +2246,24 @@ impl PvPUi {
             .exact_width(185.0)
             .resizable(false)
             .show(ctx, |ui| {
+                if self.sandbox.enabled {
+                    let lbl = if self.sandbox.open {
+                        "Hide Dev Panel (F1)"
+                    } else {
+                        "Dev Panel (F1)"
+                    };
+                    if ui
+                        .add(
+                            egui::Button::new(lbl)
+                                .min_size(egui::vec2(ui.available_width(), 24.0))
+                                .fill(egui::Color32::from_rgb(55, 85, 65)),
+                        )
+                        .clicked()
+                    {
+                        self.sandbox.open = !self.sandbox.open;
+                    }
+                    ui.add_space(4.0);
+                }
                 let inspected_id = if phase == PvPGamePhase::COMBAT {
                     Some(combat_viewed_seat)
                 } else if self.view_seat != self.active_seat {
@@ -2715,7 +2796,9 @@ impl PvPUi {
                 let max_cx = layout.centers.iter().map(|c| c.1.x).fold(f32::NEG_INFINITY, f32::max);
                 self.board_center_x = (min_cx + max_cx) / 2.0;
             }
-            self.handle_pointer(&layout, ctx, &displayed_board, viewer_team, &enemy_bench_player, &bottom_bench_player, show_bottom_bench, controlling);
+            if !self.sandbox.contains_pointer(ctx) {
+                self.handle_pointer(&layout, ctx, &displayed_board, viewer_team, &enemy_bench_player, &bottom_bench_player, show_bottom_bench, controlling);
+            }
             if phase == PvPGamePhase::COMBAT {
                 self.consume_events(&layout, self.view_host);
             }
@@ -3331,6 +3414,49 @@ impl PvPUi {
                 );
             }
         });
+
+        // Floating Sandbox Dev Panel (rendered last so it sits above the board).
+        if self.sandbox.enabled && self.sandbox.open {
+            let selected_unit = self.selected.and_then(|sel| {
+                let mgr_rc = self.manager();
+                let mgr = mgr_rc.borrow();
+                let b = mgr.get_board(self.view_seat);
+                let p = mgr.get_player(self.view_seat);
+                let u = match sel {
+                    Selection::Board(pos) => b.borrow().cell_unit(pos),
+                    Selection::Bench(idx) => p.borrow().bench.get(&idx).cloned().flatten(),
+                }?;
+                Some((self.view_seat, u))
+            });
+            let mgr_rc = self.manager();
+            let out = self.sandbox.show(ctx, &mgr_rc, self.view_seat, selected_unit);
+            if let Some(msg) = out.status {
+                self.last_message = msg;
+            }
+            if let Some(seat) = out.scout_seat {
+                if phase == PvPGamePhase::PREPARATION {
+                    self.view_seat = seat;
+                    if self.human_seats.contains(&seat) {
+                        self.active_seat = seat;
+                    }
+                    self.selected = None;
+                    self.drag = None;
+                    self.pinned = None;
+                } else if phase == PvPGamePhase::COMBAT {
+                    let host = mgr_rc
+                        .borrow()
+                        .current_pairings()
+                        .iter()
+                        .find(|p| p.player1_id == seat || (!p.is_ghost_match && p.player2_id == seat))
+                        .map(|p| p.player1_id);
+                    if let Some(h) = host {
+                        self.view_host = h;
+                        self.view_seat = seat;
+                        self.consumed.insert(h, usize::MAX);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -3338,15 +3464,21 @@ impl PvPUi {
 mod tests;
 
 fn main() -> eframe::Result {
+    let sandbox_enabled = std::env::args().any(|a| a == "--sandbox");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1600.0, 920.0])
             .with_min_inner_size([1000.0, 640.0]),
         ..Default::default()
     };
+    let title = if sandbox_enabled {
+        "MicroAutoChess — PvP Sandbox (Rust)"
+    } else {
+        "MicroAutoChess — PvP (Rust)"
+    };
     eframe::run_native(
-        "MicroAutoChess — PvP (Rust)",
+        title,
         options,
-        Box::new(|_cc| Ok(Box::new(PvPUi::new()))),
+        Box::new(move |_cc| Ok(Box::new(PvPUi::new_with_sandbox(sandbox_enabled)))),
     )
 }

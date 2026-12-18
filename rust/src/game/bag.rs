@@ -132,6 +132,17 @@ impl SharedUnitBag {
         }
     }
 
+    /// Remove a single copy of `ut` from the shared pool if available.
+    pub fn take_unit(&mut self, ut: UnitType) -> bool {
+        if let Some(count) = self.pool.get_mut(&ut) {
+            if *count > 0 {
+                *count -= 1;
+                return true;
+            }
+        }
+        false
+    }
+
     pub fn clone_bag(&self) -> Self {
         let mut b = SharedUnitBag {
             pool: self.pool.clone(),

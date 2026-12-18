@@ -9,3 +9,4 @@ pub mod manager;
 pub mod player;
 pub mod pve;
 pub mod replay;
+pub mod sandbox;

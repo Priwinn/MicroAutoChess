@@ -85,17 +85,17 @@ pub struct PvPGameManager {
     pub master_seed: Option<i32>,
     pub phase: PvPGamePhase,
     pub current_round: i32,
-    players: HashMap<i32, PlayerRef>,
-    boards: HashMap<i32, BoardRef>,
-    alive_players: HashSet<i32>,
+    pub(crate) players: HashMap<i32, PlayerRef>,
+    pub(crate) boards: HashMap<i32, BoardRef>,
+    pub(crate) alive_players: HashSet<i32>,
     pub(crate) locked_shops: HashSet<i32>,
-    elimination_order: Vec<i32>,
+    pub(crate) elimination_order: Vec<i32>,
     action_queues: HashMap<i32, VecDeque<PlayerAction>>,
     last_action_results: HashMap<i32, Option<PlayerActionResult>>,
     phase_start_time: Instant,
     pub unit_bag: SharedUnitBag,
     matchmaker: PvPMatchmaker,
-    rng: DeterministicRandom,
+    pub(crate) rng: DeterministicRandom,
     last_round_results: Vec<CombatResult>,
     current_pairings: Vec<MatchPairing>,
     combat_engines: HashMap<i32, CombatEngine>,
@@ -105,7 +105,9 @@ pub struct PvPGameManager {
     carousel_picks: Vec<(i32, CarouselEntry)>,
     carousel_turn_elapsed: f64,
     carousel_picked: bool,
-    action_log: Vec<String>,
+    /// Sandbox-only: when true, combat losses deal 0 damage so players are not eliminated.
+    pub dev_god_mode: bool,
+    pub(crate) action_log: Vec<String>,
 }
 
 /// Bench-full star-up purchase calculation: if buying `need` copies of a
@@ -259,6 +261,7 @@ impl PvPGameManager {
             carousel_picks: Vec::new(),
             carousel_turn_elapsed: 0.0,
             carousel_picked: false,
+            dev_god_mode: false,
             action_log: Vec::new(),
         }
     }
@@ -1196,7 +1199,7 @@ impl PvPGameManager {
         }
     }
 
-    fn handle_equip_item(&mut self, action: &PlayerAction) -> PlayerActionResult {
+    pub(crate) fn handle_equip_item(&mut self, action: &PlayerAction) -> PlayerActionResult {
         if self.phase != PvPGamePhase::PREPARATION {
             return PlayerActionResult::fail("Can only equip items during PREPARATION phase");
         }
@@ -1338,7 +1341,7 @@ impl PvPGameManager {
 
     // ── Helpers ──
 
-    fn generate_shop_for_player(&mut self, player_id: i32) {
+    pub(crate) fn generate_shop_for_player(&mut self, player_id: i32) {
         let player = self.get_player(player_id);
         let (level, team) = {
             let p = player.borrow();
@@ -1457,7 +1460,7 @@ impl PvPGameManager {
         }
     }
 
-    fn return_shop_units_to_bag(&mut self, player_id: i32) {
+    pub(crate) fn return_shop_units_to_bag(&mut self, player_id: i32) {
         let player = self.get_player(player_id);
         let shop: Vec<UnitRef> = {
             let mut p = player.borrow_mut();
@@ -2037,13 +2040,15 @@ impl PvPGameManager {
         };
         self.last_round_results.push(cr.clone());
         if loser_id > 0 && applied_damage > 0 && self.players.contains_key(&loser_id) && self.alive_players.contains(&loser_id) {
-            let loser = self.get_player(loser_id);
-            loser.borrow_mut().take_damage(applied_damage);
-            let hp = loser.borrow().health;
-            self.action_log.push(format!(
-                "[Round {}] Player {} takes {} damage (HP: {})",
-                self.current_round, loser_id, damage, hp
-            ));
+            if !self.dev_god_mode {
+                let loser = self.get_player(loser_id);
+                loser.borrow_mut().take_damage(applied_damage);
+                let hp = loser.borrow().health;
+                self.action_log.push(format!(
+                    "[Round {}] Player {} takes {} damage (HP: {})",
+                    self.current_round, loser_id, damage, hp
+                ));
+            }
         }
         // Apply combat-to-match meta events back to the real non-ghost owning players.
         let (meta_events, total_dmg, unit_dmg, mark_secs, trait_casts, trait_kills) = self
@@ -3220,6 +3225,7 @@ impl PvPGameManager {
             carousel_picks: Vec::new(),
             carousel_turn_elapsed: 0.0,
             carousel_picked: false,
+            dev_god_mode: self.dev_god_mode,
             action_log: self.action_log.clone(),
         }
     }

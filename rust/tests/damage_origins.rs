@@ -24,7 +24,7 @@ fn base_params() -> GameParams {
         entry.base_stats.base_move_speed = 0.0001;
         entry.base_stats.initial_mana = 0.0;
     }
-    let tank = gp.units.get_mut(&UnitType::new("TANK")).unwrap();
+    let tank = gp.units.get_mut(&UnitType::new("tank")).unwrap();
     tank.base_stats.health = 1_500.0;
     tank.base_stats.basic_ad = 0.0;
     tank.base_stats.max_mana = 1000.0;
@@ -50,7 +50,7 @@ fn scenario(gp: Rc<GameParams>, caster_items: &[&str]) -> Scenario {
     p2.borrow_mut().max_units_on_board = 99;
 
     let caster = microautochess::unit::Unit::new(
-        UnitType::new("MAGE"),
+        UnitType::new("mage"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
@@ -62,13 +62,13 @@ fn scenario(gp: Rc<GameParams>, caster_items: &[&str]) -> Scenario {
             .push(Rc::new(std::cell::RefCell::new(Item::new(ItemType::new(key)))));
     }
     let ally = microautochess::unit::Unit::new(
-        UnitType::new("ARCHER"),
+        UnitType::new("archer"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
     );
     let enemy = microautochess::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         UnitRarity::COMMON,
         Team::TEAM_2,
         gp.clone(),
@@ -126,9 +126,9 @@ fn prepare_damaged_team(sc: &Scenario) -> (f64, f64) {
 #[test]
 fn spell_dot_crits_uses_omnivamp_and_triggers_gunblade_healing() {
     let mut gp = base_params();
-    gp.units.get_mut(&UnitType::new("MAGE")).unwrap().base_stats.crit_rate = 1.0;
+    gp.units.get_mut(&UnitType::new("mage")).unwrap().base_stats.crit_rate = 1.0;
     let spell_name = "Origin DOT";
-    gp.units.get_mut(&UnitType::new("MAGE")).unwrap().base_stats.spell_name = spell_name.into();
+    gp.units.get_mut(&UnitType::new("mage")).unwrap().base_stats.spell_name = spell_name.into();
     gp.spell_params.insert(
         spell_name.into(),
         SpellDefinition {
@@ -157,7 +157,7 @@ fn spell_dot_crits_uses_omnivamp_and_triggers_gunblade_healing() {
     gp.validate().unwrap();
     let mut sc = scenario(
         Rc::new(gp),
-        &["LIMITLESS_EDGE", "RUNEBLADE_HARVESTER"],
+        &["limitless_edge", "runeblade_harvester"],
     );
     assert!(sc.caster.borrow().spell_crit, "Limitless Edge enables spell crit");
     assert!((sc.caster.borrow().get_life_steal() - 0.15).abs() < 1e-9);
@@ -221,7 +221,7 @@ fn spell_dot_crits_uses_omnivamp_and_triggers_gunblade_healing() {
 fn spell_dot_ticks_trigger_spell_damage_item_effects() {
     let mut gp = base_params();
     let spell_name = "Item Effect DOT";
-    gp.units.get_mut(&UnitType::new("MAGE")).unwrap().base_stats.spell_name = spell_name.into();
+    gp.units.get_mut(&UnitType::new("mage")).unwrap().base_stats.spell_name = spell_name.into();
     gp.spell_params.insert(
         spell_name.into(),
         SpellDefinition {
@@ -248,7 +248,7 @@ fn spell_dot_ticks_trigger_spell_damage_item_effects() {
         },
     );
     gp.validate().unwrap();
-    let mut sc = scenario(Rc::new(gp), &["HOLLOWROOT_STAFF", "GALEPIERCER"]);
+    let mut sc = scenario(Rc::new(gp), &["hollowroot_staff", "galepiercer"]);
     let base_res = sc.enemy.borrow().get_resistance();
     let base_def = sc.enemy.borrow().get_defense();
 
@@ -276,9 +276,9 @@ fn spell_dot_ticks_trigger_spell_damage_item_effects() {
 
 fn run_spell_burn_scenario(spell_crit_enabled: bool) -> (bool, bool, f64, f64, f64, DamageOrigin) {
     let mut gp = base_params();
-    gp.units.get_mut(&UnitType::new("MAGE")).unwrap().base_stats.crit_rate = 1.0;
+    gp.units.get_mut(&UnitType::new("mage")).unwrap().base_stats.crit_rate = 1.0;
     let spell_name = "Origin Burn";
-    gp.units.get_mut(&UnitType::new("MAGE")).unwrap().base_stats.spell_name = spell_name.into();
+    gp.units.get_mut(&UnitType::new("mage")).unwrap().base_stats.spell_name = spell_name.into();
     gp.spell_params.insert(
         spell_name.into(),
         SpellDefinition {
@@ -318,9 +318,9 @@ fn run_spell_burn_scenario(spell_crit_enabled: bool) -> (bool, bool, f64, f64, f
     );
     gp.validate().unwrap();
     let items: Vec<&str> = if spell_crit_enabled {
-        vec!["LIMITLESS_EDGE", "RUNEBLADE_HARVESTER"]
+        vec!["limitless_edge", "runeblade_harvester"]
     } else {
-        vec!["RUNEBLADE_HARVESTER"]
+        vec!["runeblade_harvester"]
     };
     let mut sc = scenario(Rc::new(gp), &items);
     assert_eq!(sc.caster.borrow().spell_crit, spell_crit_enabled);
@@ -402,12 +402,12 @@ fn spell_applied_burn_behaves_like_item_burn_not_spell_damage() {
 #[test]
 fn item_damage_does_not_crit_apply_omnivamp_or_trigger_gunblade() {
     let mut gp = base_params();
-    gp.units.get_mut(&UnitType::new("MAGE")).unwrap().base_stats.crit_rate = 1.0;
-    gp.units.get_mut(&UnitType::new("MAGE")).unwrap().base_stats.spell_name = "noop_mana_consume".into();
+    gp.units.get_mut(&UnitType::new("mage")).unwrap().base_stats.crit_rate = 1.0;
+    gp.units.get_mut(&UnitType::new("mage")).unwrap().base_stats.spell_name = "empty_cast".into();
     let item_type = ItemType::new("ORIGIN_TEST_ITEM");
     let mut item_def = gp
         .item_definitions
-        .get(&ItemType::new("WARRIORS_BLADE"))
+        .get(&ItemType::new("warriors_blade"))
         .unwrap()
         .clone();
     item_def.item_type = item_type;
@@ -446,7 +446,7 @@ fn item_damage_does_not_crit_apply_omnivamp_or_trigger_gunblade() {
 
     let mut sc = scenario(
         Rc::new(gp),
-        &["ORIGIN_TEST_ITEM", "LIMITLESS_EDGE", "RUNEBLADE_HARVESTER"],
+        &["ORIGIN_TEST_ITEM", "limitless_edge", "runeblade_harvester"],
     );
     assert!(sc.caster.borrow().spell_crit);
     let (caster_before, ally_before) = prepare_damaged_team(&sc);
@@ -510,9 +510,9 @@ fn item_damage_does_not_crit_apply_omnivamp_or_trigger_gunblade() {
 #[test]
 fn basic_attack_damage_still_crits_uses_omnivamp_and_triggers_gunblade() {
     let mut gp = base_params();
-    gp.units.get_mut(&UnitType::new("MAGE")).unwrap().base_stats.crit_rate = 1.0;
-    gp.units.get_mut(&UnitType::new("MAGE")).unwrap().base_stats.spell_name = "noop_mana_consume".into();
-    let mut sc = scenario(Rc::new(gp), &["RUNEBLADE_HARVESTER"]);
+    gp.units.get_mut(&UnitType::new("mage")).unwrap().base_stats.crit_rate = 1.0;
+    gp.units.get_mut(&UnitType::new("mage")).unwrap().base_stats.spell_name = "empty_cast".into();
+    let mut sc = scenario(Rc::new(gp), &["runeblade_harvester"]);
     let (caster_before, ally_before) = prepare_damaged_team(&sc);
     let caster_id = sc.caster.borrow().id;
 

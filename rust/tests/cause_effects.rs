@@ -21,7 +21,7 @@ use microautochess::{PlayerRef, UnitRef};
 
 fn base_params() -> GameParams {
     let mut gp = GameParams::default();
-    let tank = gp.units.get_mut(&UnitType::new("TANK")).unwrap();
+    let tank = gp.units.get_mut(&UnitType::new("tank")).unwrap();
     tank.base_stats.health = 1_000_000.0;
     tank.base_stats.basic_ad = 0.0;
     tank.base_stats.max_mana = 1000.0;
@@ -124,7 +124,7 @@ fn listener_count(unit: &UnitRef) -> usize {
 }
 
 fn set_quickblade_special_effects(gp: &mut GameParams, specials: Vec<TraitSpecialEffect>) {
-    let def = gp.trait_definitions.get_mut(&TraitType::new("QUICKBLADE")).unwrap();
+    let def = gp.trait_definitions.get_mut(&TraitType::new("quickblade")).unwrap();
     def.breakpoints = vec![TraitBreakpoint {
         required_count: 1,
         bonuses: Vec::new(),
@@ -180,6 +180,7 @@ fn grant_spell(
             ..Default::default()
         }],
         visual: SpellVisualConfig::default(),
+        ..Default::default()
     }
 }
 
@@ -187,7 +188,7 @@ fn install_spell_on_mage(gp: &mut GameParams, spell: SpellDefinition) {
     let name = spell.name.clone();
     gp.spell_params.insert(name.clone(), spell);
     gp.units
-        .get_mut(&UnitType::new("MAGE"))
+        .get_mut(&UnitType::new("mage"))
         .unwrap()
         .base_stats
         .spell_name = name;
@@ -213,8 +214,8 @@ fn trait_special_effect_grants_permanent_listener_and_fires() {
     // WARRIOR owns QUICKBLADE; MAGE (team 1) does not, so TRAIT_OWNERS skips it.
     let mut sc = scenario(
         gp.clone(),
-        &[("WARRIOR", (3, 3)), ("MAGE", (2, 3))],
-        &[("TANK", (3, 4))],
+        &[("warrior", (3, 3)), ("mage", (2, 3))],
+        &[("tank", (3, 4))],
     );
     let warrior = sc.team1[0].clone();
     let mage = sc.team1[1].clone();
@@ -305,8 +306,8 @@ fn trait_special_effect_scope_all_team_and_cleanup_on_recalc() {
     let gp = Rc::new(gp);
     let mut sc = scenario(
         gp.clone(),
-        &[("WARRIOR", (3, 3)), ("MAGE", (2, 3))],
-        &[("TANK", (3, 4))],
+        &[("warrior", (3, 3)), ("mage", (2, 3))],
+        &[("tank", (3, 4))],
     );
     let warrior = sc.team1[0].clone();
     let mage = sc.team1[1].clone();
@@ -358,7 +359,7 @@ fn trait_special_effect_temporary_duration_expires_like_a_buff() {
         )],
     );
     let gp = Rc::new(gp);
-    let mut sc = scenario(gp.clone(), &[("WARRIOR", (3, 3))], &[("TANK", (3, 4))]);
+    let mut sc = scenario(gp.clone(), &[("warrior", (3, 3))], &[("tank", (3, 4))]);
     let warrior = sc.team1[0].clone();
     let tank = sc.team2[0].clone();
     {
@@ -460,7 +461,7 @@ fn granted_listener_gates_count_cooldown_and_once_per_combat() {
     ];
     set_quickblade_special_effects(&mut gp, specials);
     let gp = Rc::new(gp);
-    let mut sc = scenario(gp.clone(), &[("WARRIOR", (3, 3))], &[("TANK", (3, 4))]);
+    let mut sc = scenario(gp.clone(), &[("warrior", (3, 3))], &[("tank", (3, 4))]);
     let warrior = sc.team1[0].clone();
     let tank = sc.team2[0].clone();
 
@@ -541,7 +542,7 @@ fn granted_listener_take_damage_below_health_threshold() {
         vec![trait_special(TraitBonusScope::TRAIT_OWNERS, 0.0, fx)],
     );
     let gp = Rc::new(gp);
-    let mut sc = scenario(gp.clone(), &[("WARRIOR", (3, 3))], &[("TANK", (3, 4))]);
+    let mut sc = scenario(gp.clone(), &[("warrior", (3, 3))], &[("tank", (3, 4))]);
     let warrior = sc.team1[0].clone();
     let tank = sc.team2[0].clone();
     let max_hp = warrior.borrow().get_max_health();
@@ -604,8 +605,8 @@ fn granted_listener_passive_and_combat_start_fire_during_setup() {
         ],
     );
     let gp = Rc::new(gp);
-    let base_hp = gp.units[&UnitType::new("WARRIOR")].base_stats.health;
-    let sc = scenario(gp.clone(), &[("WARRIOR", (3, 3))], &[("TANK", (3, 4))]);
+    let base_hp = gp.units[&UnitType::new("warrior")].base_stats.health;
+    let sc = scenario(gp.clone(), &[("warrior", (3, 3))], &[("tank", (3, 4))]);
     let warrior = sc.team1[0].clone();
     let w = warrior.borrow();
     assert!((w.get_max_health() - base_hp * 1.1).abs() < 1e-6, "max hp {}", w.get_max_health());
@@ -638,7 +639,7 @@ fn granted_listener_every_n_seconds_fires_on_interval() {
         vec![trait_special(TraitBonusScope::TRAIT_OWNERS, 0.0, fx)],
     );
     let gp = Rc::new(gp);
-    let mut sc = scenario(gp.clone(), &[("WARRIOR", (3, 3))], &[("TANK", (3, 4))]);
+    let mut sc = scenario(gp.clone(), &[("warrior", (3, 3))], &[("tank", (3, 4))]);
     let warrior = sc.team1[0].clone();
 
     // 1s = 10 frames; first fire at frame 11, second at frame 21.
@@ -689,9 +690,9 @@ fn granted_listener_aura_applies_each_frame_and_cleans_up() {
         vec![trait_special(TraitBonusScope::TRAIT_OWNERS, 1.0, aura)],
     );
     let gp = Rc::new(gp);
-    let mut sc = scenario(gp.clone(), &[("WARRIOR", (3, 3))], &[("TANK", (3, 4))]);
+    let mut sc = scenario(gp.clone(), &[("warrior", (3, 3))], &[("tank", (3, 4))]);
     let tank = sc.team2[0].clone();
-    let base_def = gp.units[&UnitType::new("TANK")].base_stats.defense;
+    let base_def = gp.units[&UnitType::new("tank")].base_stats.defense;
 
     advance(&mut sc, 1);
     {
@@ -749,7 +750,7 @@ fn spell_grant_cause_effects_expires_after_scaled_duration() {
     );
     gp.validate().unwrap();
     let gp = Rc::new(gp);
-    let mut sc = scenario(gp.clone(), &[("MAGE", (3, 3))], &[("TANK", (3, 4))]);
+    let mut sc = scenario(gp.clone(), &[("mage", (3, 3))], &[("tank", (3, 4))]);
     let caster = sc.team1[0].clone();
     let tank = sc.team2[0].clone();
     caster.borrow_mut().level_up();
@@ -823,8 +824,8 @@ fn spell_grant_cause_effects_permanent_and_target_scope() {
     let gp = Rc::new(gp);
     let mut sc = scenario(
         gp.clone(),
-        &[("MAGE", (3, 3)), ("ARCHER", (2, 3))],
-        &[("TANK", (3, 4))],
+        &[("mage", (3, 3)), ("archer", (2, 3))],
+        &[("tank", (3, 4))],
     );
     let caster = sc.team1[0].clone();
     let ally = sc.team1[1].clone();
@@ -888,7 +889,7 @@ fn spell_grant_recast_refreshes_duration_and_preserves_once_state() {
         grant_spell("Grant Once", SpellEffectTarget::CASTER, 2.0, 0.0, vec![fx]),
     );
     let gp = Rc::new(gp);
-    let mut sc = scenario(gp.clone(), &[("MAGE", (3, 3))], &[("TANK", (3, 4))]);
+    let mut sc = scenario(gp.clone(), &[("mage", (3, 3))], &[("tank", (3, 4))]);
     let caster = sc.team1[0].clone();
     let tank = sc.team2[0].clone();
 
@@ -966,8 +967,8 @@ fn engine_fps_config_scales_trait_and_spell_seconds_conversion() {
     let gp = Rc::new(gp);
     let mut sc = scenario(
         gp.clone(),
-        &[("WARRIOR", (3, 3)), ("MAGE", (2, 3))],
-        &[("TANK", (3, 4))],
+        &[("warrior", (3, 3)), ("mage", (2, 3))],
+        &[("tank", (3, 4))],
     );
     let warrior = sc.team1[0].clone();
     let mage = sc.team1[1].clone();
@@ -1059,7 +1060,7 @@ fn trait_and_spell_cause_effect_validation_and_roundtrip() {
 
     let json = gp.to_json();
     let reloaded = GameParams::load_from_json_str(&json).unwrap();
-    let trait_special_fx = &reloaded.trait_definitions[&TraitType::new("QUICKBLADE")].breakpoints[0].special_effects[0];
+    let trait_special_fx = &reloaded.trait_definitions[&TraitType::new("quickblade")].breakpoints[0].special_effects[0];
     assert_eq!(trait_special_fx.scope, TraitBonusScope::ALL_TEAM);
     assert!((trait_special_fx.grant_duration_secs - 2.5).abs() < 1e-9);
     assert_eq!(trait_special_fx.effect.cause.kind, CauseKind::TAKE_DAMAGE);

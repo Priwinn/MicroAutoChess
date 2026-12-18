@@ -16,16 +16,16 @@ fn components_cover_all_items() {
         }
     }
     assert_eq!(
-        item_components(ItemType::new("KINGSBANE")),
-        (ItemType::new("WARRIORS_BLADE"), Some(ItemType::new("WARRIORS_BLADE")))
+        item_components(ItemType::new("kingsbane")),
+        (ItemType::new("warriors_blade"), Some(ItemType::new("warriors_blade")))
     );
     assert_eq!(
-        item_components(ItemType::new("FURYBRAND")),
-        (ItemType::new("HUNTSMAN_BOW"), Some(ItemType::new("ARCHMAGE_ROD")))
+        item_components(ItemType::new("furybrand")),
+        (ItemType::new("huntsman_bow"), Some(ItemType::new("archmage_rod")))
     );
     assert_eq!(
-        item_components(ItemType::new("WARRIORS_BLADE")),
-        (ItemType::new("WARRIORS_BLADE"), None)
+        item_components(ItemType::new("warriors_blade")),
+        (ItemType::new("warriors_blade"), None)
     );
 }
 
@@ -43,8 +43,8 @@ fn item_type_for_name_matches_observation_names() {
     }
     assert_eq!(
         item_type_for_name("Warrior's Blade", &params),
-        Some(ItemType::new("WARRIORS_BLADE"))
+        Some(ItemType::new("warriors_blade"))
     );
-    assert_eq!(item_type_for_name("WB", &params), Some(ItemType::new("WARRIORS_BLADE")));
+    assert_eq!(item_type_for_name("WB", &params), Some(ItemType::new("warriors_blade")));
     assert_eq!(item_type_for_name("No Such Item", &params), None);
 }

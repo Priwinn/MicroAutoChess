@@ -58,8 +58,10 @@ fn main() {
     let registries = [
         ("ITEM_DEFINITION_FRAGMENTS", "game/items/default", "game/items/default"),
         ("TRAIT_DEFINITION_FRAGMENTS", "game/traits/default", "game/traits/default"),
+        ("TRAIT_19_2_FRAGMENTS", "game/traits/19_2", "game/traits/19_2"),
         ("ROLE_DEFINITION_FRAGMENTS", "game/roles/default", "game/roles/default"),
         ("UNIT_FRAGMENTS", "game/units/default", "game/units/default"),
+        ("UNIT_19_2_FRAGMENTS", "game/units/19_2", "game/units/19_2"),
         ("SPELL_DEFINITION_FRAGMENTS", "game/spells/default", "game/spells/default"),
     ];
     for (const_name, dir_rel, rel_head) in registries {

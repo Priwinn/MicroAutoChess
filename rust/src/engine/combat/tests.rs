@@ -10,19 +10,19 @@ fn moving_one_hex_keeps_in_range_target_and_clears_out_of_range_target() {
     let p1 = Player::new(1, Team::TEAM_1, gp.clone());
     let p2 = Player::new(2, Team::TEAM_2, gp.clone());
     let warrior = crate::unit::Unit::new(
-        UnitType::new("WARRIOR"),
+        UnitType::new("warrior"),
         crate::types::UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
     );
     let archer = crate::unit::Unit::new(
-        UnitType::new("ARCHER"),
+        UnitType::new("archer"),
         crate::types::UnitRarity::COMMON,
         Team::TEAM_2,
         gp.clone(),
     );
     let tank = crate::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         crate::types::UnitRarity::COMMON,
         Team::TEAM_2,
         gp.clone(),
@@ -69,13 +69,13 @@ fn moving_one_hex_keeps_in_range_target_and_clears_out_of_range_target() {
     let q1 = Player::new(1, Team::TEAM_1, gp2.clone());
     let q2 = Player::new(2, Team::TEAM_2, gp2.clone());
     let mover = crate::unit::Unit::new(
-        UnitType::new("WARRIOR"),
+        UnitType::new("warrior"),
         crate::types::UnitRarity::COMMON,
         Team::TEAM_1,
         gp2.clone(),
     );
     let far = crate::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         crate::types::UnitRarity::COMMON,
         Team::TEAM_2,
         gp2.clone(),
@@ -110,13 +110,13 @@ fn unit_waits_only_when_no_enemy_range_path_exists() {
     board.borrow_mut().players.insert(Team::TEAM_1, p1.clone());
     board.borrow_mut().players.insert(Team::TEAM_2, p2.clone());
     let attacker = crate::unit::Unit::new(
-        UnitType::new("WARRIOR"),
+        UnitType::new("warrior"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
     );
     let enemy = crate::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         UnitRarity::COMMON,
         Team::TEAM_2,
         gp.clone(),
@@ -127,7 +127,7 @@ fn unit_waits_only_when_no_enemy_range_path_exists() {
     let mut blocker_positions = Vec::new();
     for pos in neighbors {
         let blocker = crate::unit::Unit::new(
-            UnitType::new("WARRIOR"),
+            UnitType::new("warrior"),
             UnitRarity::COMMON,
             Team::TEAM_1,
             gp.clone(),
@@ -170,13 +170,13 @@ fn higher_priority_enemy_move_only_forces_wait_when_destination_is_in_range() {
     board.borrow_mut().players.insert(Team::TEAM_1, p1.clone());
     board.borrow_mut().players.insert(Team::TEAM_2, p2.clone());
     let tank = crate::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
     );
     let mover = crate::unit::Unit::new(
-        UnitType::new("WARRIOR"),
+        UnitType::new("warrior"),
         UnitRarity::COMMON,
         Team::TEAM_2,
         gp.clone(),
@@ -218,19 +218,19 @@ fn higher_priority_enemy_move_only_forces_wait_when_destination_is_in_range() {
     board.borrow_mut().players.insert(Team::TEAM_1, q1.clone());
     board.borrow_mut().players.insert(Team::TEAM_2, q2.clone());
     let tank2 = crate::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
     );
     let near_enemy = crate::unit::Unit::new(
-        UnitType::new("ARCHER"),
+        UnitType::new("archer"),
         UnitRarity::COMMON,
         Team::TEAM_2,
         gp.clone(),
     );
     let incoming_mover = crate::unit::Unit::new(
-        UnitType::new("WARRIOR"),
+        UnitType::new("warrior"),
         UnitRarity::COMMON,
         Team::TEAM_2,
         gp.clone(),
@@ -262,9 +262,9 @@ fn untargetable_triggers_retarget_and_cancels_queued_attacks() {
         u.borrow_mut().position = Some(pos);
         u
     };
-    let holder = maker(UnitType::new("WARRIOR"), Team::TEAM_1, (3, 3));
-    let ally = maker(UnitType::new("ARCHER"), Team::TEAM_1, (3, 4));
-    let attacker = maker(UnitType::new("WARRIOR"), Team::TEAM_2, (3, 5));
+    let holder = maker(UnitType::new("warrior"), Team::TEAM_1, (3, 3));
+    let ally = maker(UnitType::new("archer"), Team::TEAM_1, (3, 4));
+    let attacker = maker(UnitType::new("warrior"), Team::TEAM_2, (3, 5));
     for (u, owner, pos) in [
         (holder.clone(), &p1, (3, 3)),
         (ally.clone(), &p1, (3, 4)),
@@ -299,10 +299,10 @@ fn simulate_combat_max_matches_manual_delayed_frames() {
         board.borrow_mut().players.insert(Team::TEAM_1, p1.clone());
         board.borrow_mut().players.insert(Team::TEAM_2, p2.clone());
         for (ut, team, pos) in [
-            (UnitType::new("WARRIOR"), Team::TEAM_1, (3, 3)),
-            (UnitType::new("ARCHER"), Team::TEAM_1, (2, 2)),
-            (UnitType::new("WARRIOR"), Team::TEAM_2, (3, 4)),
-            (UnitType::new("TANK"), Team::TEAM_2, (4, 4)),
+            (UnitType::new("warrior"), Team::TEAM_1, (3, 3)),
+            (UnitType::new("archer"), Team::TEAM_1, (2, 2)),
+            (UnitType::new("warrior"), Team::TEAM_2, (3, 4)),
+            (UnitType::new("tank"), Team::TEAM_2, (4, 4)),
         ] {
             let u = crate::unit::Unit::new(ut, UnitRarity::COMMON, team, gp.clone());
             // Let place_board_unit register the unit in the player's

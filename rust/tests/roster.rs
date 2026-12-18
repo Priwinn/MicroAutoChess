@@ -108,8 +108,8 @@ fn carousel_overflow_placed_then_promoted_or_sold() {
         let p1 = mgr.get_player(1);
         // Fill bench completely (9 distinct types, no merges triggered).
         let bench_types = [
-            UnitType::new("WARRIOR"), UnitType::new("ARCHER"), UnitType::new("MAGE"), UnitType::new("TANK"), UnitType::new("ASSASSIN"),
-            UnitType::new("LIGHTNING_MAGE"), UnitType::new("ICE_TANK"), UnitType::new("EARTH_TANK"), UnitType::new("FOREST_ARCHER"),
+            UnitType::new("warrior"), UnitType::new("archer"), UnitType::new("mage"), UnitType::new("tank"), UnitType::new("assassin"),
+            UnitType::new("lightning_mage"), UnitType::new("ice_tank"), UnitType::new("earth_tank"), UnitType::new("forest_archer"),
         ];
         for (i, ut) in bench_types.iter().enumerate() {
             let u = microautochess::unit::Unit::new(*ut, UnitRarity::COMMON, Team::TEAM_1, gp.clone());
@@ -118,7 +118,7 @@ fn carousel_overflow_placed_then_promoted_or_sold() {
         }
         // Fill board to the level cap (initial level 3).
         let board = mgr.get_board(1);
-        for (ut, pos) in [(UnitType::new("WARRIOR"), (0, 0)), (UnitType::new("ARCHER"), (1, 1)), (UnitType::new("TANK"), (2, 1))] {
+        for (ut, pos) in [(UnitType::new("warrior"), (0, 0)), (UnitType::new("archer"), (1, 1)), (UnitType::new("tank"), (2, 1))] {
             let u = microautochess::unit::Unit::new(ut, UnitRarity::COMMON, Team::TEAM_1, gp.clone());
             u.borrow_mut().position = Some(pos);
             board.borrow_mut().place_board_unit(&u, pos);
@@ -186,7 +186,7 @@ fn carousel_finite_turns_last_full_slot() {
     use microautochess::manager::best_carousel_entry;
     use microautochess::types::PvPGamePhase;
     let mut gp = GameParams::default();
-    gp.carousel_timer_seconds = 6.0; // 3 players -> 2s per turn
+    gp.carousel_timer_secs = 6.0; // 3 players -> 2s per turn
     let mut mgr = PvPGameManager::new(3, Some(Rc::new(gp)), Some(7));
     mgr.start_game();
     mgr.current_round = 8;
@@ -244,8 +244,8 @@ fn bench_full_starup_buys() {
         p1.borrow_mut().gold = 20;
         // Fill bench with non-WARRIOR units (direct inserts: no merges).
         let fillers = [
-            UnitType::new("ARCHER"), UnitType::new("MAGE"), UnitType::new("TANK"), UnitType::new("ASSASSIN"),
-            UnitType::new("LIGHTNING_MAGE"), UnitType::new("ICE_TANK"), UnitType::new("EARTH_TANK"), UnitType::new("FOREST_ARCHER"), UnitType::new("ARCHER"),
+            UnitType::new("archer"), UnitType::new("mage"), UnitType::new("tank"), UnitType::new("assassin"),
+            UnitType::new("lightning_mage"), UnitType::new("ice_tank"), UnitType::new("earth_tank"), UnitType::new("forest_archer"), UnitType::new("archer"),
         ];
         for (i, ut) in fillers.iter().enumerate() {
             let u = microautochess::unit::Unit::new(*ut, UnitRarity::COMMON, Team::TEAM_1, gp.clone());
@@ -254,13 +254,13 @@ fn bench_full_starup_buys() {
         }
         for (i, pos) in [(0, 0), (1, 1)].iter().take(board_warriors).enumerate() {
             let _ = i;
-            let u = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+            let u = microautochess::unit::Unit::new(UnitType::new("warrior"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
             u.borrow_mut().position = Some(*pos);
             board.borrow_mut().place_board_unit(&u, *pos);
         }
         let mut shop: Vec<Option<microautochess::UnitRef>> = vec![None; 5];
         for slot in shop.iter_mut().take(shop_warriors) {
-            *slot = Some(microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone()));
+            *slot = Some(microautochess::unit::Unit::new(UnitType::new("warrior"), UnitRarity::COMMON, Team::TEAM_1, gp.clone()));
         }
         p1.borrow_mut().shop_units = shop;
         m
@@ -280,7 +280,7 @@ fn bench_full_starup_buys() {
             .units_on_board
             .values()
             .flatten()
-            .filter(|u| u.borrow().unit_type == UnitType::new("WARRIOR"))
+            .filter(|u| u.borrow().unit_type == UnitType::new("warrior"))
             .map(|u| u.borrow().level)
             .collect();
         (b.gold, b.bench.values().filter(|u| u.is_some()).count(), levels)
@@ -360,11 +360,11 @@ fn star_up_merge_preserves_items_from_all_three_copies() {
     let p1 = Player::new(1, Team::TEAM_1, gp.clone());
     board.borrow_mut().players.insert(Team::TEAM_1, p1.clone());
     for i in 0..3 {
-        let u = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+        let u = microautochess::unit::Unit::new(UnitType::new("warrior"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
         let item = match i {
-            0 => ItemT::new("WARRIORS_BLADE"),
-            1 => ItemT::new("LINKED_MAIL"),
-            _ => ItemT::new("OGRE_BELT"),
+            0 => ItemT::new("warriors_blade"),
+            1 => ItemT::new("linked_mail"),
+            _ => ItemT::new("ogre_belt"),
         };
         u.borrow_mut()
             .equipped_items
@@ -376,7 +376,7 @@ fn star_up_merge_preserves_items_from_all_three_copies() {
         .bench
         .values()
         .flatten()
-        .filter(|u| u.borrow().unit_type == UnitType::new("WARRIOR") && u.borrow().level == 2)
+        .filter(|u| u.borrow().unit_type == UnitType::new("warrior") && u.borrow().level == 2)
         .cloned()
         .collect();
     assert_eq!(leveled.len(), 1, "three warriors merged into a level-2 unit");

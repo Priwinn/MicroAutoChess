@@ -226,6 +226,24 @@ fn unit_item_hover(
         .map(|(_, it)| *it)
 }
 
+fn unit_symbol_font_size(r: f32, sym: &str) -> f32 {
+    let scale = match sym.chars().count() {
+        0 | 1 => 1.15,
+        2 => 1.05,
+        3 => 0.78,
+        _ => 0.62,
+    };
+    (r * scale).max(8.0)
+}
+
+fn carousel_symbol_font_size(sym: &str) -> f32 {
+    match sym.chars().count() {
+        0..=2 => 26.0,
+        3 => 21.0,
+        _ => 17.0,
+    }
+}
+
 fn draw_unit_circle(painter: &egui::Painter, center: egui::Pos2, cell_radius: f32, unit: &UnitRef, viewer: Team) {
     let r = cell_radius * 0.45;
     let (team, level, sym, items) = {
@@ -240,11 +258,12 @@ fn draw_unit_circle(painter: &egui::Painter, center: egui::Pos2, cell_radius: f3
     painter.circle_filled(center, r, team_color(team, viewer));
     let border_t = (cell_radius * 0.08).max(2.0);
     painter.circle_stroke(center, r, egui::Stroke::new(border_t, level_border_color(level)));
+    let font_size = unit_symbol_font_size(r, &sym);
     painter.text(
         center,
         egui::Align2::CENTER_CENTER,
         sym,
-        egui::FontId::proportional((r * 1.1).max(9.0)),
+        egui::FontId::proportional(font_size),
         egui::Color32::WHITE,
     );
     // Item icons below the circle (hoverable — see unit_item_hover).
@@ -693,6 +712,7 @@ struct PvPUi {
     screen: Screen,
     setup_count: i32,
     setup_kinds: Vec<SeatKindSel>,
+    setup_roster: String,
     match_: Option<HeadlessMatch>,
     human_seats: Vec<i32>,
     active_seat: i32,
@@ -872,6 +892,7 @@ impl PvPUi {
                 SeatKindSel::TwoTrick,
                 SeatKindSel::TwoTrick,
             ],
+            setup_roster: "default".to_string(),
             match_: None,
             human_seats: Vec::new(),
             active_seat: 1,
@@ -931,9 +952,11 @@ impl PvPUi {
                 });
             }
         }
+        let gp = GameParams::with_roster_overlay(&self.setup_roster)
+            .unwrap_or_else(|_| GameParams::default());
         let mut m = HeadlessMatch::new(
             count,
-            Rc::new(GameParams::default()),
+            Rc::new(gp),
             Some(123),
             Some(specs),
             None,
@@ -1808,6 +1831,15 @@ impl PvPUi {
                     }
                 });
                 ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label("Roster:");
+                    let rosters = GameParams::available_rosters();
+                    if ui.button(&self.setup_roster).clicked() {
+                        let idx = rosters.iter().position(|r| *r == self.setup_roster).unwrap_or(0);
+                        self.setup_roster = rosters[(idx + 1) % rosters.len()].to_string();
+                    }
+                });
+                ui.add_space(6.0);
                 for i in 0..self.setup_kinds.len() {
                     let kind = self.setup_kinds[i];
                     ui.horizontal(|ui| {
@@ -2894,11 +2926,12 @@ impl PvPUi {
                         egui::StrokeKind::Middle,
                     );
                     let c = rect.center();
+                    let sym = params_rc.unit_symbol(&e.unit_type);
                     painter.text(
                         c + egui::vec2(0.0, -28.0),
                         egui::Align2::CENTER_CENTER,
-                        params_rc.unit_symbol(&e.unit_type),
-                        egui::FontId::proportional(26.0),
+                        sym,
+                        egui::FontId::proportional(carousel_symbol_font_size(sym)),
                         egui::Color32::WHITE,
                     );
                     painter.text(
@@ -3062,20 +3095,22 @@ impl PvPUi {
                             d.defense as i32, d.resistance as i32, d.crit_rate * 100.0, d.crit_dmg
                         ));
                         lines.push(d.spell_name.clone());
-                        let mut cur = String::new();
-                        for w in d.spell_description.split(' ') {
-                            if cur.len() + w.len() + 1 > 44 && !cur.is_empty() {
-                                lines.push(cur);
-                                cur = w.to_string();
-                            } else {
-                                if !cur.is_empty() {
-                                    cur.push(' ');
+                        for para in d.spell_description.lines() {
+                            let mut cur = String::new();
+                            for w in para.split(' ') {
+                                if cur.len() + w.len() + 1 > 44 && !cur.is_empty() {
+                                    lines.push(cur);
+                                    cur = w.to_string();
+                                } else {
+                                    if !cur.is_empty() {
+                                        cur.push(' ');
+                                    }
+                                    cur.push_str(w);
                                 }
-                                cur.push_str(w);
                             }
-                        }
-                        if !cur.is_empty() {
-                            lines.push(cur);
+                            if !cur.is_empty() {
+                                lines.push(cur);
+                            }
                         }
                         let screen = ctx.input(|i| i.screen_rect);
                         let box_w = 290.0f32;

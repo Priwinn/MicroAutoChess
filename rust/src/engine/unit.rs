@@ -84,6 +84,10 @@ pub struct Unit {
     pub basic_attack_overflow: f64,
     /// Saved overflow initiative carried into the next movement timing check.
     pub movement_overflow: f64,
+    /// Cumulative post-mitigation damage dealt by this unit during the current combat.
+    pub damage_dealt_this_combat: f64,
+    /// Rolling buffer of `(frame_number, actual_damage)` taken for rewind/delayed-heal effects.
+    pub recent_damage_taken: Vec<(i32, f64)>,
     pub current_target: Option<Weak<RefCell<Unit>>>,
     pub buffs: HashMap<String, f64>,
     pub active_status_effects: Vec<StatusEffect>,
@@ -118,6 +122,8 @@ impl Unit {
             overflow_pending: false,
             basic_attack_overflow: 0.0,
             movement_overflow: 0.0,
+            damage_dealt_this_combat: 0.0,
+            recent_damage_taken: Vec::new(),
             current_target: None,
             buffs: HashMap::new(),
             active_status_effects: Vec::new(),
@@ -208,7 +214,8 @@ impl Unit {
         self.active_status_effects
             .iter()
             .filter(|e| {
-                e.effect_type == StatusEffectType::STAT_BUFF
+                (e.effect_type == StatusEffectType::STAT_BUFF
+                    || (e.effect_type == StatusEffectType::CAUSE_EFFECTS && e.buff_value != 0.0))
                     && e.buff_stat == stat
                     && !e.is_multiplicative
                     && !e.has_tag(StatusTag::Sunder)
@@ -359,9 +366,11 @@ impl Unit {
 
     pub fn get_max_health(&self) -> f64 {
         let mult = self.params.star_multiplier(&self.params.star_health_multipliers, self.level);
-        self.base_stats.health * mult
+        (self.base_stats.health * mult
             + self.stat_buff_additive(StatType::HEALTH)
-            + self.item_stat_additive(StatType::HEALTH)
+            + self.item_stat_additive(StatType::HEALTH))
+            * self.stat_buff_multiplicative(StatType::HEALTH)
+            * self.item_stat_multiplicative(StatType::HEALTH)
     }
 
     /// Star-scaled basic AD before the AD stat multiplier.
@@ -408,11 +417,27 @@ impl Unit {
     pub fn get_attack_speed(&self) -> f64 {
         let old = *self.buffs.get("attack_speed").unwrap_or(&1.0);
         let base = self.base_stats.base_attack_speed * old;
+        if self.has_status_tag(StatusTag::FixedAttackSpeed) {
+            return base;
+        }
         base * (1.0
             + self.stat_buff_additive(StatType::ATTACK_SPEED)
             + self.item_stat_additive(StatType::ATTACK_SPEED))
             * (self.stat_buff_multiplicative(StatType::ATTACK_SPEED)
                 * self.item_stat_multiplicative(StatType::ATTACK_SPEED))
+    }
+
+    /// Raw additive bonus attack speed fraction (even when `FixedAttackSpeed` locks effective AS).
+    pub fn raw_bonus_attack_speed_pct(&self) -> f64 {
+        (self.stat_buff_additive(StatType::ATTACK_SPEED)
+            + self.item_stat_additive(StatType::ATTACK_SPEED))
+        .max(0.0)
+    }
+
+    pub fn has_status_tag(&self, tag: StatusTag) -> bool {
+        self.active_status_effects
+            .iter()
+            .any(|e| !e.is_expired() && e.has_tag(tag))
     }
 
     pub fn get_base_attack_speed(&self) -> f64 {
@@ -421,11 +446,33 @@ impl Unit {
 
     /// Effective movement rate in cells per second.
     pub fn get_move_speed(&self) -> f64 {
-        self.base_stats.base_move_speed
+        (self.base_stats.base_move_speed
+            * (1.0
+                + self.stat_buff_additive(StatType::MOVE_SPEED)
+                + self.item_stat_additive(StatType::MOVE_SPEED)))
+        .max(0.5)
+    }
+
+    /// Sum of actual post-mitigation damage taken within the last `window_frames` frames.
+    pub fn recent_damage_in_window(&self, current_frame: i32, window_frames: i32) -> f64 {
+        let cutoff = current_frame - window_frames.max(0);
+        self.recent_damage_taken
+            .iter()
+            .filter(|(f, _)| *f >= cutoff)
+            .map(|(_, d)| *d)
+            .sum()
     }
 
     pub fn get_base_move_speed(&self) -> f64 {
         self.base_stats.base_move_speed
+    }
+
+    /// Effective attack range in hex cells (base + additive ATTACK_RANGE buffs/items).
+    pub fn get_range(&self) -> f64 {
+        (self.base_stats.range
+            + self.stat_buff_additive(StatType::ATTACK_RANGE)
+            + self.item_stat_additive(StatType::ATTACK_RANGE))
+        .max(1.0)
     }
 
     /// Primary configured combat role definition, if the unit's roles list
@@ -496,6 +543,12 @@ impl Unit {
     /// healing/shielding received amp, and wound (healing reduction).
     pub fn get_damage_reduction(&self) -> f64 {
         (self.stat_buff_additive(StatType::DAMAGE_REDUCTION) + self.item_stat_additive(StatType::DAMAGE_REDUCTION)).clamp(-0.9, 0.9)
+    }
+
+    pub fn get_flat_damage_reduction(&self) -> f64 {
+        (self.stat_buff_additive(StatType::FLAT_DAMAGE_REDUCTION)
+            + self.item_stat_additive(StatType::FLAT_DAMAGE_REDUCTION))
+        .max(0.0)
     }
 
     pub fn get_damage_amp(&self) -> f64 {
@@ -640,6 +693,8 @@ impl Unit {
         self.current_target = None;
         self.basic_attack_overflow = 0.0;
         self.movement_overflow = 0.0;
+        self.damage_dealt_this_combat = 0.0;
+        self.recent_damage_taken.clear();
         if let Some(s) = &self.base_stats.spell {
             s.borrow_mut().round_reset();
         }
@@ -842,7 +897,7 @@ impl Unit {
         let origin = dmg.effective_origin(spell_name);
         let crit = dmg.crit && !matches!(origin, DamageOrigin::Item | DamageOrigin::Burn);
         // Snapshot source facts before borrowing target.
-        let (src_id, src_type_name, src_alive, src_lifesteal, src_is_self, src_amp) = match source {
+        let (src_id, src_type_name, src_alive, src_lifesteal, src_is_self, src_amp, src_amp_vs_tank) = match source {
             Some(s) => {
                 let b = s.borrow();
                 let life_steal = if origin.allows_omnivamp() {
@@ -850,37 +905,68 @@ impl Unit {
                 } else {
                     0.0
                 };
-                (Some(b.id), format!("{:?}", b.unit_type), b.is_alive(), life_steal, Rc::ptr_eq(s, target), b.get_damage_amp())
+                let is_self = Rc::ptr_eq(s, target);
+                (
+                    Some(b.id),
+                    format!("{:?}", b.unit_type),
+                    b.is_alive(),
+                    life_steal,
+                    is_self,
+                    if is_self { 0.0 } else { b.get_damage_amp() },
+                    if is_self { 0.0 } else { b.get_damage_amp_vs_tank() },
+                )
             }
-            None => (None, "Unknown".to_string(), false, 0.0, false, 0.0),
+            None => (None, "Unknown".to_string(), false, 0.0, false, 0.0, 0.0),
         };
         let _ = src_id;
 
         let (actual_damage, mitigated_amount, died, target_type_name, target_pos) = {
             let mut t = target.borrow_mut();
-            let vs_tank = t.params.unit_has_role(&t.unit_type, "TANK");
-            let src_amp_total = src_amp
-                + match source {
-                    Some(s) if vs_tank => s.borrow().get_damage_amp_vs_tank(),
-                    _ => 0.0,
-                };
+            let vs_tank = t.params.unit_has_role(&t.unit_type, "tank");
+            let mark_amp: f64 = match src_id {
+                Some(sid) if !src_is_self => t
+                    .active_status_effects
+                    .iter()
+                    .filter(|e| {
+                        e.effect_type == StatusEffectType::MARK
+                            && e.source_unit_id == sid
+                            && e.mark_damage_amp_per_stack > 0.0
+                            && !e.is_expired()
+                    })
+                    .map(|e| e.stack_count as f64 * e.mark_damage_amp_per_stack)
+                    .sum(),
+                _ => 0.0,
+            };
+            let src_amp_total = src_amp + if vs_tank { src_amp_vs_tank } else { 0.0 } + mark_amp;
             let raw = dmg.value * (1.0 + src_amp_total);
             let armor_const = t.params.armor_constant;
             let min_dmg = t.params.min_mitigated_damage;
             let dr = t.get_damage_reduction()
                 + if dmg.is_attack { t.get_attack_damage_reduction() } else { 0.0 };
-            let mitigated = (match dmg.dmg_type {
+            let eff_def = (t.get_defense() * (1.0 - dmg.armor_pen_pct.clamp(0.0, 1.0))).max(0.0);
+            let eff_res = (t.get_resistance() * (1.0 - dmg.mr_pen_pct.clamp(0.0, 1.0))).max(0.0);
+            let mut mitigated = (match dmg.dmg_type {
                 Some(DamageType::PHYSICAL) => {
-                    (raw * armor_const / (armor_const + t.get_defense())).max(min_dmg)
+                    (raw * armor_const / (armor_const + eff_def)).max(min_dmg)
                 }
                 Some(DamageType::MAGICAL) => {
-                    (raw * armor_const / (armor_const + t.get_resistance())).max(min_dmg)
+                    (raw * armor_const / (armor_const + eff_res)).max(min_dmg)
                 }
                 _ => raw,
             }) * (1.0 - dr);
+            let flat_dr = t.get_flat_damage_reduction();
+            if flat_dr > 0.0 {
+                mitigated = (mitigated - flat_dr).max(0.0);
+            }
             let after_shield = t.absorb_shields(mitigated);
             let actual = after_shield.min(t.current_health);
             t.current_health -= actual;
+            if actual > 0.0 {
+                let keep_frames = (t.params.engine_fps * 15.0).round() as i32;
+                let cutoff = dmg.frame_number - keep_frames;
+                t.recent_damage_taken.retain(|(f, _)| *f >= cutoff);
+                t.recent_damage_taken.push((dmg.frame_number, actual));
+            }
             t.gain_damage_taken_mana(raw, actual);
             let mut m = dmg.value - mitigated;
             if m < 0.0 {
@@ -917,6 +1003,9 @@ impl Unit {
         target.borrow().push_log(ev);
 
         if let Some(s) = source {
+            if !src_is_self && actual_damage > 0.0 {
+                s.borrow_mut().damage_dealt_this_combat += actual_damage;
+            }
             if !src_is_self && src_alive && actual_damage > 0.0 && src_lifesteal > 0.0 {
                 let heal_amt = actual_damage * src_lifesteal;
                 let heal_dmg = Damage {
@@ -1025,6 +1114,8 @@ impl Unit {
                     um.basic_attack_mana = b.basic_attack_mana;
                     um.basic_attack_overflow = b.basic_attack_overflow;
                     um.movement_overflow = b.movement_overflow;
+                    um.damage_dealt_this_combat = b.damage_dealt_this_combat;
+                    um.recent_damage_taken = b.recent_damage_taken.clone();
                     um.spell_crit = b.spell_crit;
                     um.overflow_pending = b.overflow_pending;
                     um.position = b.position;

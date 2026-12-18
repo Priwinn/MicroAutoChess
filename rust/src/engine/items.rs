@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
+use crate::params::ScalingValue;
 use crate::types::{DamageType, StatType, StatusTag};
 
 /// Config-backed item identifier. Item type keys and recipes are fully
@@ -153,6 +154,7 @@ pub enum CauseKind {
     ENEMY_SPELL_CAST,
     STRUCK_BY_ATTACK,
     DEAL_DAMAGE,
+    ON_KILL,
 }
 
 /// Trigger parameters for an item special effect.
@@ -167,6 +169,8 @@ pub struct CauseSpec {
     /// For TAKE_DAMAGE: only fire while the selected stat is at/below this
     /// configured threshold (typically `{stat: HEALTH, pct: 0.5}` for 50% HP).
     pub below: Option<PercentThreshold>,
+    /// Optional minimum absolute max Health required for this cause to trigger (0 = none).
+    pub min_max_health: f64,
 }
 
 /// Who an effect applies to.
@@ -181,6 +185,8 @@ pub enum EffectTarget {
     ENEMIES_IN_AURA,
     /// Nearest enemy within `EffectSpec.aura_range` hexes of the holder.
     NEAREST_ENEMY_IN_AURA,
+    /// All living allies (excluding holder) within `EffectSpec.aura_range` hexes of the holder.
+    ALLIES_IN_AURA,
 }
 
 /// A single effect application (see `CombatEngine` item-effect dispatch).
@@ -193,16 +199,52 @@ pub struct EffectSpec {
     pub stat: Option<StatType>,
     /// Flat amount (damage/health/mana/shield/stat value).
     pub value: f64,
+    /// Optional explicit per-star values (`[1*, 2*, 3*, ...]`); overrides `value` when non-empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values_by_star: Vec<f64>,
+    /// Caster-stat scaling contributions evaluated using the holder's star level & live stats.
+    #[serde(default)]
+    pub attack_damage_base: ScalingValue,
+    #[serde(default)]
+    pub spell_power_base: ScalingValue,
+    #[serde(default)]
+    pub max_health_ratio: ScalingValue,
+    #[serde(default)]
+    pub defense_ratio: ScalingValue,
+    #[serde(default)]
+    pub resistance_ratio: ScalingValue,
+    /// Number of times to apply a DAMAGE_TARGET effect per trigger (<= 1 = once).
+    #[serde(default)]
+    pub repeat_count: i32,
     /// Fraction of max HP (or current HP with `use_current_hp`, missing HP
     /// with `use_missing_hp`) added to the amount.
     pub value_pct: f64,
+    /// Optional explicit per-star `value_pct` table (`[1*, 2*, 3*, ...]`); overrides `value_pct` when non-empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub value_pct_by_star: Vec<f64>,
+    /// Multiply computed value by the enclosing listener's accumulated trigger count (for `onExpiryEffects`).
+    #[serde(default)]
+    pub scale_by_triggers: bool,
+    /// Multiply computed value by the holder's current stack count of a named buff/stack key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_by_stack_key: Option<String>,
+    /// For `APPLY_STATUS` with `status: "mark"`: transfer stacks on death and/or explode on death.
+    #[serde(default)]
+    pub transfer_on_death: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_death_explode_effects: Vec<EffectSpec>,
+    /// Optional `sourceStat` for `EffectKind::CONVERT_STAT` (e.g. `ATTACK_SPEED` -> `AD`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_stat: Option<StatType>,
     /// GAIN_STAT stack cap (0 = uncapped).
     pub max_stacks: i32,
     /// Buff/status duration in seconds (0 = permanent for buffs).
     pub duration_secs: f64,
     pub is_multiplicative: bool,
-    /// APPLY_STATUS kind string: "burn" (DoT) or "stun".
+    /// APPLY_STATUS kind string: "burn" (DoT), "stun", "wound", or "mark".
     pub status: Option<String>,
+    /// Optional named key for `APPLY_STATUS` with `status: "mark"`.
+    pub status_key: Option<String>,
     /// DAMAGE_TARGET amount scales with the victim's current HP.
     pub use_current_hp: bool,
     /// HEAL_SELF amount scales with missing HP.
@@ -260,6 +302,12 @@ pub enum EffectKind {
     UNTARGETABLE,
     INVULNERABLE,
     GAIN_STAT_PER_TARGETING_ENEMY,
+    /// Reposition holder to an adjacent empty hex (short dash/tumble).
+    REPOSITION_NEARBY,
+    /// Dash holder to an empty hex adjacent to `ctx.target`.
+    DASH_TO_TARGET,
+    /// Convert bonus `sourceStat` into `stat` using `value` as the ratio (locks `ATTACK_SPEED` when converting from it).
+    CONVERT_STAT,
 }
 
 /// One configurable item special effect: a cause plus what happens.
@@ -276,6 +324,20 @@ pub struct ItemSpecialEffect {
     pub cooldown_secs: f64,
     /// Fire at most once per combat.
     pub once_per_combat: bool,
+    /// Expire the enclosing listener automatically after firing this many times (0 = unlimited).
+    pub max_triggers: i32,
+    /// For `BASIC_ATTACK` listeners: suppress the normal basic-attack damage roll and replace it with `effects`.
+    pub replace_basic_attack: bool,
+    /// If true, scoring a kill while this listener is active refunds 1 trigger charge.
+    pub refill_on_kill: bool,
+    /// Optional additive stat bonus granted while this listener is active (expires automatically with the listener).
+    pub bonus_stat: Option<StatType>,
+    pub bonus_stat_value: f64,
+    #[serde(default)]
+    pub bonus_stat_spell_power_base: ScalingValue,
+    /// Effects fired automatically when a finite-duration listener expires (trigger count available via `scaleByTriggers`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_expiry_effects: Vec<EffectSpec>,
 }
 
 impl ItemSpecialEffect {
@@ -298,6 +360,7 @@ impl ItemSpecialEffect {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemDefinition {
+    #[serde(default)]
     pub item_type: ItemType,
     #[serde(default)]
     pub name: String,
@@ -419,6 +482,9 @@ fn stat_label(s: StatType) -> &'static str {
         StatType::WOUND => "Wound",
         StatType::ATTACK_DAMAGE_REDUCTION => "Damage Reduction (attacks)",
         StatType::DAMAGE_AMP_VS_TANK => "Damage Amp vs Tanks",
+        StatType::FLAT_DAMAGE_REDUCTION => "Flat Damage Reduction",
+        StatType::ATTACK_RANGE => "Attack Range",
+        StatType::MOVE_SPEED => "Move Speed",
     }
 }
 
@@ -434,6 +500,9 @@ fn target_suffix(spec: &EffectSpec) -> String {
         EffectTarget::NEAREST_ENEMY_IN_AURA => {
             format!(" to an enemy within {} hexes", fmt_num(spec.aura_range))
         }
+        EffectTarget::ALLIES_IN_AURA => {
+            format!(" to allies within {} hexes", fmt_num(spec.aura_range))
+        }
     }
 }
 
@@ -448,6 +517,9 @@ fn target_noun(spec: &EffectSpec) -> String {
         }
         EffectTarget::NEAREST_ENEMY_IN_AURA => {
             format!("an enemy within {} hexes", fmt_num(spec.aura_range))
+        }
+        EffectTarget::ALLIES_IN_AURA => {
+            format!("allies within {} hexes", fmt_num(spec.aura_range))
         }
     }
 }
@@ -723,6 +795,9 @@ fn describe_effect(spec: &EffectSpec, cause_kind: CauseKind) -> String {
             format!("become invulnerable{dur}{tgt}")
         }
         EffectKind::EQUIP_RANDOM_ITEMS => format!("equip {} random items", fmt_num(spec.value)),
+        EffectKind::REPOSITION_NEARBY => "reposition to an adjacent hex".to_string(),
+        EffectKind::DASH_TO_TARGET => "dash to the target".to_string(),
+        EffectKind::CONVERT_STAT => "convert bonus stat into another stat".to_string(),
     }
 }
 
@@ -766,6 +841,7 @@ pub fn describe_special_effect(fx: &ItemSpecialEffect) -> String {
         CauseKind::ENEMY_SPELL_CAST => "When an enemy casts".to_string(),
         CauseKind::STRUCK_BY_ATTACK => "When struck by an attack".to_string(),
         CauseKind::DEAL_DAMAGE => "On dealing damage".to_string(),
+        CauseKind::ON_KILL => "On kill".to_string(),
     };
     let effs: Vec<String> = fx
         .effects

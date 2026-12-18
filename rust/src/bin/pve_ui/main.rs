@@ -594,6 +594,16 @@ fn unit_item_hover(
         .map(|(_, it)| *it)
 }
 
+fn unit_symbol_font_size(r: f32, sym: &str) -> f32 {
+    let scale = match sym.chars().count() {
+        0 | 1 => 1.15,
+        2 => 1.05,
+        3 => 0.78,
+        _ => 0.62,
+    };
+    (r * scale).max(8.0)
+}
+
 fn draw_unit_circle(painter: &egui::Painter, center: egui::Pos2, cell_radius: f32, unit: &microautochess::UnitRef) {
     let r = cell_radius * 0.45;
     let (team, level, sym, items) = {
@@ -608,11 +618,12 @@ fn draw_unit_circle(painter: &egui::Painter, center: egui::Pos2, cell_radius: f3
     painter.circle_filled(center, r, team_color(team));
     let border_t = (cell_radius * 0.08).max(2.0);
     painter.circle_stroke(center, r, egui::Stroke::new(border_t, level_border_color(level)));
+    let font_size = unit_symbol_font_size(r, &sym);
     painter.text(
         center,
         egui::Align2::CENTER_CENTER,
         sym,
-        egui::FontId::proportional((r * 1.1).max(9.0)),
+        egui::FontId::proportional(font_size),
         egui::Color32::WHITE,
     );
     // Item icons below the circle (hoverable — see unit_item_hover).
@@ -1586,20 +1597,22 @@ impl eframe::App for UiApp {
                             d.defense as i32, d.resistance as i32, d.crit_rate * 100.0, d.crit_dmg
                         ));
                         lines.push(d.spell_name.clone());
-                        let mut cur = String::new();
-                        for w in d.spell_description.split(' ') {
-                            if cur.len() + w.len() + 1 > 44 && !cur.is_empty() {
-                                lines.push(cur);
-                                cur = w.to_string();
-                            } else {
-                                if !cur.is_empty() {
-                                    cur.push(' ');
+                        for para in d.spell_description.lines() {
+                            let mut cur = String::new();
+                            for w in para.split(' ') {
+                                if cur.len() + w.len() + 1 > 44 && !cur.is_empty() {
+                                    lines.push(cur);
+                                    cur = w.to_string();
+                                } else {
+                                    if !cur.is_empty() {
+                                        cur.push(' ');
+                                    }
+                                    cur.push_str(w);
                                 }
-                                cur.push_str(w);
                             }
-                        }
-                        if !cur.is_empty() {
-                            lines.push(cur);
+                            if !cur.is_empty() {
+                                lines.push(cur);
+                            }
                         }
                         let screen = ctx.input(|i| i.screen_rect);
                         let box_w = 290.0f32;

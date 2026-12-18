@@ -123,6 +123,10 @@ pub enum SpellTargetKind {
     CURRENT_TARGET,
     LOWEST_HEALTH_ENEMY_IN_RANGE,
     FIRST_ENEMY_WITHOUT_EFFECT,
+    /// Living enemy that has dealt the most damage during the current combat.
+    HIGHEST_DAMAGE_DEALT_ENEMY,
+    /// Farthest living enemy within `target.initialRange` hexes of the caster (falls back to farthest on board if none in range).
+    FARTHEST_ENEMY_IN_RANGE,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -162,6 +166,32 @@ pub enum SpellEffectTarget {
     ENEMIES_IN_RANGE_OF_CASTER,
     ENEMIES_IN_RANGE_OF_TARGET,
     LOWEST_HEALTH_ALLY_IN_RANGE,
+    /// Up to `maxTargets` nearest living enemies to the caster (optional `radius > 0` cap, `excludePrimary`).
+    N_NEAREST_ENEMIES,
+    /// All living enemies on the board.
+    ALL_ENEMIES,
+    /// Up to `maxTargets` nearest living allies to the caster (`includeCaster` toggles self).
+    N_NEAREST_ALLIES,
+    /// Living enemies in a cone of half-angle `coneAngleDeg / 2` and `radius` hexes aimed from caster toward target.
+    ENEMIES_IN_CONE,
+    /// Living enemies within `lineWidth` of the ray from caster toward target up to `radius` hexes.
+    ENEMIES_IN_LINE,
+    /// Living enemies in the line from caster that hits the most enemies, sorted by highest current Health (supports `maxTargets` / `skipTargets`).
+    ENEMIES_IN_BEST_LINE,
+    /// Living enemies on the 4 diagonal arms around the target within `radius` hexes.
+    ENEMIES_IN_X_SHAPE,
+    /// Living enemy behind the primary target (or any other living enemy) with the fewest equipped items.
+    ENEMY_BEHIND_LEAST_ITEMS,
+    /// All living enemies currently carrying an active mark with `markKey`.
+    ENEMIES_WITH_MARK,
+}
+
+/// Extra hits granted per threshold of a bonus stat (e.g. +1 missile per 35% bonus Attack Speed).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatHitBonus {
+    pub stat: StatType,
+    pub step: f64,
 }
 
 /// Configurable spell effect primitives (no spell names in code).
@@ -179,6 +209,18 @@ pub enum SpellEffectKind {
     /// Grant cause/effect trigger listeners (status effects that tick down
     /// like buffs; `durationSecs`/`durationPerLevelSecs` seconds, 0 = permanent).
     GRANT_CAUSE_EFFECTS,
+    /// Apply or stack a named mark debuff (`markKey`, `amount` stacks, `maxStacks`, `durationSecs`).
+    APPLY_MARK,
+    /// Grant flat mana (`amount`, `valuesByStar`) to each resolved target.
+    GAIN_MANA,
+    /// Reposition caster to an adjacent empty hex.
+    REPOSITION_NEARBY,
+    /// Push resolved target(s) 1 hex away from caster into an empty cell if available.
+    PUSH_TARGET,
+    /// Force resolved living enemies to target the caster.
+    TAUNT,
+    /// Steal `amount` / `valuesByStar` of `stat` from each resolved living target and grant total to caster.
+    STEAL_STAT,
 }
 
 /// A spell/effect scaling coefficient that can be a single value or a per-star
@@ -274,10 +316,117 @@ pub struct SpellEffectConfig {
     pub stat: Option<StatType>,
     pub stacking: bool,
     pub is_multiplicative: bool,
-    // ENEMIES_IN_RANGE_OF_CASTER / ENEMIES_IN_RANGE_OF_TARGET / LOWEST_HEALTH_ALLY_IN_RANGE
+    // ENEMIES_IN_RANGE_OF_CASTER / ENEMIES_IN_RANGE_OF_TARGET / LOWEST_HEALTH_ALLY_IN_RANGE / N_NEAREST_*
     pub radius: i32,
+    /// Max targets for `N_NEAREST_ENEMIES` / `N_NEAREST_ALLIES` / `ENEMIES_IN_BEST_LINE` (0 = unlimited).
+    pub max_targets: i32,
+    /// Skip the first `skipTargets` entries of a sorted target list (e.g. "all other enemies in best line").
+    pub skip_targets: i32,
+    /// Full cone angle in degrees for `ENEMIES_IN_CONE` (default 90.0; 180.0 = semicircle).
+    pub cone_angle_deg: f64,
+    /// Perpendicular half-width for `ENEMIES_IN_LINE` / `ENEMIES_IN_BEST_LINE` (default 0.85).
+    pub line_width: f64,
+    /// Ignore fraction of target Armor (0..1) on PHYSICAL DAMAGE effects.
+    pub armor_pen_pct: f64,
+    /// Ignore fraction of target Magic Resist (0..1) on MAGICAL DAMAGE effects.
+    pub mr_pen_pct: f64,
+    /// Target max Health ratio added to DAMAGE or DOT tick damage (optionally scaled by caster SP/100 if `scaleTargetHpBySp`).
+    pub target_max_health_ratio: ScalingValue,
+    pub scale_target_hp_by_sp: bool,
+    /// Execute living targets whose remaining HP fraction falls at/below `executeThresholdPct + executeThresholdSpScale * SP / 100`.
+    pub execute_threshold_pct: ScalingValue,
+    pub execute_threshold_sp_scale: ScalingValue,
+    /// Cast-sequence gating: if > 0, this effect only runs when `cast_count % everyNthCast == 0`.
+    pub every_nth_cast: i32,
+    /// If true, this effect is skipped on casts where `cast_count % skipOnNthCast == 0` (for "every Nth cast, do X instead").
+    pub skip_on_nth_cast: i32,
+    /// Only run on the very first cast of the round (`cast_count == 1`).
+    pub only_first_cast: bool,
+    /// Only run on casts after the first (`cast_count > 1`).
+    pub only_after_first_cast: bool,
+    /// Minimum cast count required (`0` = no minimum).
+    pub min_cast_count: i32,
+    /// Maximum cast count allowed (`0` = no maximum).
+    pub max_cast_count: i32,
+    /// Cast parity filter: `0` = all, `1` = odd casts (1,3,5...), `2` = even casts (2,4,6...).
+    pub cast_parity: i32,
+    /// Extra hits added per prior cast (`(cast_count - 1) * bonusHitsPerCast`), capped by `maxHitCount` if > 0.
+    pub bonus_hits_per_cast: i32,
+    pub max_hit_count: i32,
+    /// Fractional damage reduction per hex distance from the target/epicenter (e.g. 0.10 = -10% per hex, floor 10%).
+    pub damage_falloff_per_hex: f64,
+    /// Allow chain bounces to revisit previously hit enemies (preferring targets other than the immediately preceding one).
+    pub chain_allow_repeat: bool,
+    /// Continue ricocheting excess overkill damage if a spillover hit also kills its target.
+    pub excess_damage_chain: bool,
+    /// For `HEAL`: add this fraction of actual damage taken by the caster within the last `recentDamageWindowSecs` seconds.
+    pub recent_damage_ratio: f64,
+    pub recent_damage_window_secs: f64,
+    /// Scale damage from `adaptiveBase` using whichever is higher of caster's AD or SP, matching damage type (PHYSICAL vs MAGICAL).
+    pub adaptive_higher_stat: bool,
+    pub adaptive_base: ScalingValue,
+    /// Prioritize enemies lacking this mark key when picking `N_NEAREST_ENEMIES` or `ENEMIES_IN_BEST_LINE`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefer_without_mark_key: Option<String>,
+    /// Bonus damage multiplier (e.g. 0.50 = +50%) against targets carrying this role key (e.g. "tank").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vs_role_amp_role: Option<String>,
+    pub vs_role_amp: f64,
+    /// Optional longer duration (seconds) when applying a mark/debuff to a lower-star target.
+    pub low_star_duration_secs: f64,
+    /// For `APPLY_MARK`: if stacks reach this threshold (> 0), consume the mark and execute `onThresholdEffects`.
+    pub mark_threshold_stacks: i32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_threshold_effects: Vec<SpellEffectConfig>,
+    /// For `APPLY_MARK`: transfer mark stacks to nearest living ally on death, and/or explode on death.
+    pub transfer_on_death: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_death_explode_effects: Vec<crate::items::EffectSpec>,
+    /// For `N_NEAREST_ENEMIES`: skip the spell's primary selected target.
+    pub exclude_primary: bool,
+    /// For `N_NEAREST_ALLIES`: include the caster as a candidate ally.
+    pub include_caster: bool,
     /// For LOWEST_HEALTH_ALLY_IN_RANGE: only consider allies below max Health.
     pub damaged_only: bool,
+    // Multi-hit / distribution / split / lifesteal (DAMAGE)
+    /// Number of hits/projectiles per cast (<= 1 = single hit).
+    pub hit_count: ScalingValue,
+    /// Optional bonus hits per step of a caster bonus stat (e.g. bonus Attack Speed).
+    pub hits_per_bonus_stat: Option<StatHitBonus>,
+    /// Divide damage equally across resolved targets (e.g. split damage).
+    pub split_damage: bool,
+    /// Multiplier on the final hit of a multi-hit DAMAGE effect (default 1.0).
+    pub final_hit_multiplier: f64,
+    /// Spread `hitCount` hits round-robin across resolved living targets instead of hitting each target `hitCount` times.
+    pub distribute_across_targets: bool,
+    /// Heal the caster for this fraction of total post-mitigation spell damage dealt by this effect.
+    pub heal_pct_of_damage: f64,
+    // Named mark interactions (APPLY_MARK / DAMAGE)
+    /// Named mark key to apply, inspect, or detonate.
+    pub mark_key: Option<String>,
+    /// Stack cap for `APPLY_MARK` (0 = uncapped).
+    pub max_stacks: i32,
+    /// If > 0 and `markKey` is set on a DAMAGE effect: if target has the mark,
+    /// consume it and multiply hit damage by this value; otherwise apply 1 stack of the mark.
+    pub mark_detonate_multiplier: f64,
+    /// Bonus damage multiplier per `markStackStep` stacks of `markKey` on the target (e.g. 0.05 per 3 stacks).
+    pub damage_amp_per_mark_stacks: f64,
+    pub mark_stack_step: i32,
+    /// For nested `onKillEffects`: only fire if the lethal hit detonated `markKey`.
+    pub require_mark_detonated: bool,
+    /// Nested spell effects applied to each hit unit on every hit of a DAMAGE effect.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_hit_effects: Vec<SpellEffectConfig>,
+    /// Nested spell effects applied when a DAMAGE hit detonates `markKey`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_detonate_effects: Vec<SpellEffectConfig>,
+    /// Nested spell effects applied when a DAMAGE hit kills a target.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_kill_effects: Vec<SpellEffectConfig>,
+    /// If > 0 and the primary target dies during this spell cast, recast the spell at this effectiveness scale.
+    pub on_kill_recast_scale: f64,
+    /// If > 0 and a DAMAGE hit kills a target, split overkill damage among up to this many nearest living enemies.
+    pub excess_damage_targets: i32,
     /// GRANT_CAUSE_EFFECTS: cause/effect listener definitions granted to
     /// each resolved target (shared schema with item special effects).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -318,7 +467,60 @@ impl Default for SpellEffectConfig {
             stacking: false,
             is_multiplicative: false,
             radius: 1,
+            max_targets: 0,
+            skip_targets: 0,
+            cone_angle_deg: 90.0,
+            line_width: 0.85,
+            armor_pen_pct: 0.0,
+            mr_pen_pct: 0.0,
+            target_max_health_ratio: ScalingValue::default(),
+            scale_target_hp_by_sp: false,
+            execute_threshold_pct: ScalingValue::default(),
+            execute_threshold_sp_scale: ScalingValue::default(),
+            every_nth_cast: 0,
+            skip_on_nth_cast: 0,
+            only_first_cast: false,
+            only_after_first_cast: false,
+            min_cast_count: 0,
+            max_cast_count: 0,
+            cast_parity: 0,
+            bonus_hits_per_cast: 0,
+            max_hit_count: 0,
+            damage_falloff_per_hex: 0.0,
+            chain_allow_repeat: false,
+            excess_damage_chain: false,
+            recent_damage_ratio: 0.0,
+            recent_damage_window_secs: 0.0,
+            adaptive_higher_stat: false,
+            adaptive_base: ScalingValue::default(),
+            prefer_without_mark_key: None,
+            vs_role_amp_role: None,
+            vs_role_amp: 0.0,
+            low_star_duration_secs: 0.0,
+            mark_threshold_stacks: 0,
+            on_threshold_effects: Vec::new(),
+            transfer_on_death: false,
+            on_death_explode_effects: Vec::new(),
+            exclude_primary: false,
+            include_caster: false,
             damaged_only: false,
+            hit_count: ScalingValue::default(),
+            hits_per_bonus_stat: None,
+            split_damage: false,
+            final_hit_multiplier: 1.0,
+            distribute_across_targets: false,
+            heal_pct_of_damage: 0.0,
+            mark_key: None,
+            max_stacks: 0,
+            mark_detonate_multiplier: 0.0,
+            damage_amp_per_mark_stacks: 0.0,
+            mark_stack_step: 1,
+            require_mark_detonated: false,
+            on_hit_effects: Vec::new(),
+            on_detonate_effects: Vec::new(),
+            on_kill_effects: Vec::new(),
+            on_kill_recast_scale: 0.0,
+            excess_damage_targets: 0,
             special_effects: Vec::new(),
             tags: Vec::new(),
         }
@@ -365,8 +567,16 @@ pub struct SpellDefinition {
     /// Display name; defaults to the registry key when empty.
     pub name: String,
     /// Description template with `{placeholder}` values expanded from the
-    /// spell's current (level-scaled) effect values.
+    /// spell's current (level- and caster-scaled) effect values.
     pub description: String,
+    /// Optional passive description template (expanded with the same live
+    /// `{placeholder}` engine and rendered above the active description in UI).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub passive_description: String,
+    /// Passive cause/effect listeners attached to this spell (installed at
+    /// combat start on any unit wielding this spell).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passives: Vec<ItemSpecialEffect>,
     pub spell_delay_secs: f64,
     pub range: f64,
     pub ranged: bool,
@@ -382,6 +592,8 @@ impl Default for SpellDefinition {
         Self {
             name: String::new(),
             description: String::new(),
+            passive_description: String::new(),
+            passives: Vec::new(),
             spell_delay_secs: 0.2,
             range: 1.0,
             ranged: false,
@@ -475,9 +687,9 @@ pub struct GameParams {
     pub default_basic_attack_mana: f64,
     pub mana_regen_tick_interval_secs: f64,
     pub xp_per_level: Vec<i32>,
-    pub preparation_timer_seconds: f64,
-    pub combat_timer_seconds: f64,
-    pub max_combat_seconds: f64,
+    pub preparation_timer_secs: f64,
+    pub combat_timer_secs: f64,
+    pub max_combat_secs: f64,
     pub wait_delay_secs: f64,
     pub armor_constant: f64,
     pub min_mitigated_damage: f64,
@@ -512,7 +724,7 @@ pub struct GameParams {
     /// turns (engine-enforced). 0 = unlimited: turns advance on claim.
     /// Finite: each turn lasts its full slot even if the player already
     /// picked; unpicked turns auto-pick the best entry on expiry.
-    pub carousel_timer_seconds: f64,
+    pub carousel_timer_secs: f64,
     pub item_definitions: HashMap<ItemType, ItemDefinition>,
 }
 
@@ -533,12 +745,17 @@ pub(crate) fn embedded_default_value() -> serde_json::Value {
             assert!(merged.insert(k.clone(), val).is_none(), "duplicate config key {k} in {path}");
         }
     }
-    let mut add_registry = |registry_key: &str, fragments: &[(&str, &str)]| {
+    let mut add_registry = |registry_key: &str, id_field: Option<&str>, fragments: &[(&str, &str)]| {
         let mut reg = serde_json::Map::new();
         for (entry_key, yaml) in fragments.iter() {
-            let v = crate::yaml::parse_yaml_value(yaml).unwrap_or_else(|e| {
+            let mut v = crate::yaml::parse_yaml_value(yaml).unwrap_or_else(|e| {
                 panic!("embedded registry fragment {registry_key}.{entry_key} must parse: {e}")
             });
+            if let (Some(field), serde_json::Value::Object(map)) = (id_field, &mut v) {
+                if !map.contains_key(field) {
+                    map.insert(field.to_string(), serde_json::Value::String((*entry_key).to_string()));
+                }
+            }
             assert!(
                 reg.insert((*entry_key).to_string(), v).is_none(),
                 "duplicate registry key {registry_key}.{entry_key}"
@@ -549,11 +766,11 @@ pub(crate) fn embedded_default_value() -> serde_json::Value {
             "duplicate registry section {registry_key}"
         );
     };
-    add_registry("itemDefinitions", ITEM_DEFINITION_FRAGMENTS);
-    add_registry("traitDefinitions", TRAIT_DEFINITION_FRAGMENTS);
-    add_registry("roleDefinitions", ROLE_DEFINITION_FRAGMENTS);
-    add_registry("units", UNIT_FRAGMENTS);
-    add_registry("spellParams", SPELL_DEFINITION_FRAGMENTS);
+    add_registry("itemDefinitions", Some("itemType"), ITEM_DEFINITION_FRAGMENTS);
+    add_registry("traitDefinitions", Some("traitType"), TRAIT_DEFINITION_FRAGMENTS);
+    add_registry("roleDefinitions", None, ROLE_DEFINITION_FRAGMENTS);
+    add_registry("units", None, UNIT_FRAGMENTS);
+    add_registry("spellParams", None, SPELL_DEFINITION_FRAGMENTS);
     serde_json::Value::Object(merged)
 }
 
@@ -572,6 +789,63 @@ pub fn default_params() -> std::rc::Rc<GameParams> {
 }
 
 impl GameParams {
+    /// Available built-in playable roster overlays (`"default"` and `"19_2"`).
+    pub fn available_rosters() -> &'static [&'static str] {
+        &["default", "19_2"]
+    }
+
+    /// Build a validated `GameParams` using a named roster overlay.
+    /// `"default"` returns `GameParams::default()`; `"19_2"` merges the
+    /// `traits/19_2` stub/set traits and replaces shoppable units with the
+    /// `units/19_2` roster while preserving non-shoppable PvE monsters.
+    pub fn with_roster_overlay(roster: &str) -> Result<Self, String> {
+        if roster == "default" {
+            let gp = Self::default();
+            gp.validate()?;
+            return Ok(gp);
+        }
+        if roster != "19_2" {
+            return Err(format!("unknown roster overlay '{roster}' (expected 'default' or '19_2')"));
+        }
+        let mut merged = embedded_default_value();
+        let serde_json::Value::Object(root) = &mut merged else {
+            return Err("embedded default config must be an object".into());
+        };
+        if let Some(serde_json::Value::Object(traits)) = root.get_mut("traitDefinitions") {
+            for (entry_key, yaml) in TRAIT_19_2_FRAGMENTS.iter() {
+                let mut v = crate::yaml::parse_yaml_value(yaml)
+                    .map_err(|e| format!("trait 19_2.{entry_key}: {e}"))?;
+                if let serde_json::Value::Object(map) = &mut v {
+                    if !map.contains_key("traitType") {
+                        map.insert(
+                            "traitType".to_string(),
+                            serde_json::Value::String((*entry_key).to_string()),
+                        );
+                    }
+                }
+                traits.entry((*entry_key).to_string()).or_insert(v);
+            }
+        }
+        if let Some(serde_json::Value::Object(units)) = root.get_mut("units") {
+            // Keep non-shoppable PvE monsters (rarity: null), replace shoppable units.
+            units.retain(|_, val| {
+                val.as_object()
+                    .and_then(|o| o.get("rarity"))
+                    .map(|r| r.is_null())
+                    .unwrap_or(false)
+            });
+            for (entry_key, yaml) in UNIT_19_2_FRAGMENTS.iter() {
+                let v = crate::yaml::parse_yaml_value(yaml)
+                    .map_err(|e| format!("unit 19_2.{entry_key}: {e}"))?;
+                units.insert((*entry_key).to_string(), v);
+            }
+        }
+        let gp: GameParams =
+            serde_json::from_value(merged).map_err(|e| format!("invalid 19_2 roster config: {e}"))?;
+        gp.validate()?;
+        Ok(gp)
+    }
+
     /// All configured unit type keys, sorted lexicographically.
     pub fn unit_types(&self) -> Vec<UnitType> {
         let mut v: Vec<UnitType> = self.units.keys().copied().collect();
@@ -804,6 +1078,19 @@ impl GameParams {
         } else {
             return Err("config must be an object".to_string());
         }
+        if let serde_json::Value::Object(base) = &mut merged {
+            for (reg_key, id_field) in [("itemDefinitions", "itemType"), ("traitDefinitions", "traitType")] {
+                if let Some(serde_json::Value::Object(reg)) = base.get_mut(reg_key) {
+                    for (entry_key, entry_val) in reg.iter_mut() {
+                        if let serde_json::Value::Object(map) = entry_val {
+                            if !map.contains_key(id_field) {
+                                map.insert(id_field.to_string(), serde_json::Value::String(entry_key.clone()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let gp: GameParams =
             serde_json::from_value(merged).map_err(|e| format!("invalid config values: {e}"))?;
         gp.validate()?;
@@ -864,17 +1151,17 @@ impl GameParams {
         }
         for (name, value) in [
             ("manaRegenTickIntervalSecs", self.mana_regen_tick_interval_secs),
-            ("maxCombatSeconds", self.max_combat_seconds),
+            ("maxCombatSecs", self.max_combat_secs),
             ("waitDelaySecs", self.wait_delay_secs),
         ] {
             if !value.is_finite() || value < 0.0 {
                 return Err(format!("{name}: must be a finite number >= 0, got {value}"));
             }
         }
-        if self.max_combat_seconds <= 0.0 {
+        if self.max_combat_secs <= 0.0 {
             return Err(format!(
-                "maxCombatSeconds: must be > 0, got {}",
-                self.max_combat_seconds
+                "maxCombatSecs: must be > 0, got {}",
+                self.max_combat_secs
             ));
         }
         if self.board_size.0 <= 0 || self.board_size.1 <= 0 {
@@ -996,6 +1283,12 @@ impl GameParams {
         for (ut, entry) in &self.units {
             if ut.as_str().trim().is_empty() {
                 return Err("units: unit type key must not be empty".into());
+            }
+            if entry.symbol.trim().chars().count() > 3 {
+                return Err(format!(
+                    "units[{ut:?}].symbol: '{}' must be at most 3 characters",
+                    entry.symbol
+                ));
             }
             let cfg = &entry.base_stats;
             if cfg.spell_name.trim().is_empty() {
@@ -1184,8 +1477,8 @@ impl GameParams {
         {
             return Err("carouselCostRanges: entries must be [min,max] within 1..=5".into());
         }
-        if self.carousel_timer_seconds < 0.0 {
-            return Err(format!("carouselTimerSeconds: must be >= 0 (0 = unlimited), got {}", self.carousel_timer_seconds));
+        if self.carousel_timer_secs < 0.0 {
+            return Err(format!("carouselTimerSecs: must be >= 0 (0 = unlimited), got {}", self.carousel_timer_secs));
         }
         if !(0.0..=1.0).contains(&self.carousel_full_item_chance) {
             return Err(format!("carouselFullItemChance: must be within 0..=1, got {}", self.carousel_full_item_chance));
@@ -1244,6 +1537,12 @@ impl GameParams {
                         pair.0, pair.1
                     ));
                 }
+            }
+            if def.symbol.trim().chars().count() > 3 {
+                return Err(format!(
+                    "itemDefinitions[{it}].symbol: '{}' must be at most 3 characters",
+                    def.symbol
+                ));
             }
             let validate_threshold = |path: &str, th: &crate::items::PercentThreshold| -> Result<(), String> {
                 if th.stat != crate::types::StatType::HEALTH {

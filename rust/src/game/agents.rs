@@ -397,8 +397,17 @@ pub struct OneTrickAIPlayer {
 
 impl OneTrickAIPlayer {
     pub fn new(player_id: i32, forced_type: Option<UnitType>, seed: Option<i32>) -> Self {
+        Self::new_with_params(player_id, forced_type, seed, &crate::params::default_params())
+    }
+
+    pub fn new_with_params(
+        player_id: i32,
+        forced_type: Option<UnitType>,
+        seed: Option<i32>,
+        params: &crate::params::GameParams,
+    ) -> Self {
         let mut rng = DeterministicRandom::new(seed.unwrap_or(0));
-        let chosen = forced_type.unwrap_or_else(|| pick_random_unit_type(&mut rng));
+        let chosen = forced_type.unwrap_or_else(|| pick_random_unit_type_from(&mut rng, params));
         Self {
             player_id,
             rng,
@@ -411,7 +420,14 @@ impl OneTrickAIPlayer {
 }
 
 pub fn pick_random_unit_type(rng: &mut DeterministicRandom) -> UnitType {
-    let types = crate::params::default_params().shoppable_unit_types();
+    pick_random_unit_type_from(rng, &crate::params::default_params())
+}
+
+pub fn pick_random_unit_type_from(
+    rng: &mut DeterministicRandom,
+    params: &crate::params::GameParams,
+) -> UnitType {
+    let types = params.shoppable_unit_types();
     if types.is_empty() {
         return UnitType::default();
     }
@@ -422,7 +438,10 @@ impl AIPlayerTrait for OneTrickAIPlayer {
     fn player_id(&self) -> i32 {
         self.player_id
     }
-    fn begin_preparation(&mut self, _state: &PlayerGameState) {
+    fn begin_preparation(&mut self, state: &PlayerGameState) {
+        if !state.params.units.contains_key(&self.chosen_type) {
+            self.chosen_type = pick_random_unit_type_from(&mut self.rng, &state.params);
+        }
         self.done_buying = false;
         self.shuffled = None;
         self.pos_idx = 0;
@@ -493,11 +512,21 @@ pub struct TwoTrickAIPlayer {
 
 impl TwoTrickAIPlayer {
     pub fn new(player_id: i32, forced1: Option<UnitType>, forced2: Option<UnitType>, seed: Option<i32>) -> Self {
+        Self::new_with_params(player_id, forced1, forced2, seed, &crate::params::default_params())
+    }
+
+    pub fn new_with_params(
+        player_id: i32,
+        forced1: Option<UnitType>,
+        forced2: Option<UnitType>,
+        seed: Option<i32>,
+        params: &crate::params::GameParams,
+    ) -> Self {
         let mut rng = DeterministicRandom::new(seed.unwrap_or(0));
         let (t1, t2) = match (forced1, forced2) {
             (Some(a), Some(b)) => (a, b),
             _ => {
-                let types = crate::params::default_params().shoppable_unit_types();
+                let types = params.shoppable_unit_types();
                 if types.is_empty() {
                     (UnitType::default(), UnitType::default())
                 } else {
@@ -526,7 +555,21 @@ impl AIPlayerTrait for TwoTrickAIPlayer {
     fn player_id(&self) -> i32 {
         self.player_id
     }
-    fn begin_preparation(&mut self, _state: &PlayerGameState) {
+    fn begin_preparation(&mut self, state: &PlayerGameState) {
+        if !state.params.units.contains_key(&self.type1)
+            || !state.params.units.contains_key(&self.type2)
+        {
+            let types = state.params.shoppable_unit_types();
+            if !types.is_empty() {
+                let first = types[self.rng.next_int(types.len() as i32) as usize];
+                let mut second = types[self.rng.next_int(types.len() as i32) as usize];
+                while second == first && types.len() > 1 {
+                    second = types[self.rng.next_int(types.len() as i32) as usize];
+                }
+                self.type1 = first;
+                self.type2 = second;
+            }
+        }
         self.done_buying = false;
         self.shuffled = None;
         self.pos_idx = 0;

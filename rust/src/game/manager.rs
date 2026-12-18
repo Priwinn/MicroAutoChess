@@ -328,8 +328,8 @@ impl PvPGameManager {
 
     pub fn get_remaining_phase_time(&self) -> f64 {
         let duration = match self.phase {
-            PvPGamePhase::PREPARATION => self.params.preparation_timer_seconds,
-            PvPGamePhase::COMBAT => self.params.combat_timer_seconds,
+            PvPGamePhase::PREPARATION => self.params.preparation_timer_secs,
+            PvPGamePhase::COMBAT => self.params.combat_timer_secs,
             _ => 0.0,
         };
         (duration - self.phase_start_time.elapsed().as_secs_f64()).max(0.0)
@@ -472,7 +472,7 @@ impl PvPGameManager {
                 .combat_engines
                 .get(&pairing.player1_id)
                 .map(|e| e.max_frames)
-                .unwrap_or_else(|| self.params.seconds_to_frames(self.params.max_combat_seconds).max(1));
+                .unwrap_or_else(|| self.params.seconds_to_frames(self.params.max_combat_secs).max(1));
             let t1 = self.team_alive(pairing.player1_id, Team::TEAM_1);
             let t2 = self.team_alive(pairing.player1_id, Team::TEAM_2);
             let already = self
@@ -1454,10 +1454,10 @@ impl PvPGameManager {
 
     /// Seconds per picking turn (total carousel timer / players), 0 = unlimited.
     pub fn carousel_turn_duration(&self) -> f64 {
-        if self.params.carousel_timer_seconds <= 0.0 || self.carousel_order.is_empty() {
+        if self.params.carousel_timer_secs <= 0.0 || self.carousel_order.is_empty() {
             0.0
         } else {
-            self.params.carousel_timer_seconds / self.carousel_order.len() as f64
+            self.params.carousel_timer_secs / self.carousel_order.len() as f64
         }
     }
 
@@ -1475,7 +1475,7 @@ impl PvPGameManager {
     /// expires in `tick_carousel` (turns last the full slot even after picking).
     fn after_carousel_claim(&mut self) {
         self.carousel_picked = true;
-        if self.params.carousel_timer_seconds <= 0.0 {
+        if self.params.carousel_timer_secs <= 0.0 {
             self.carousel_next += 1;
             self.carousel_picked = false;
             self.carousel_turn_elapsed = 0.0;
@@ -1486,7 +1486,7 @@ impl PvPGameManager {
     /// On slot expiry: auto-pick the best remaining entry for a picker who
     /// hasn't claimed, then move to the next turn (leftover time carries).
     pub fn tick_carousel(&mut self, dt_secs: f64) {
-        if self.phase != PvPGamePhase::CAROUSEL || self.params.carousel_timer_seconds <= 0.0 {
+        if self.phase != PvPGamePhase::CAROUSEL || self.params.carousel_timer_secs <= 0.0 {
             return;
         }
         let dur = self.carousel_turn_duration();

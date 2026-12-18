@@ -85,7 +85,7 @@ fn force_bench_units(mgr: &Rc<RefCell<microautochess::manager::PvPGameManager>>,
     let params = mgr.borrow().params.clone();
     for idx in 0..count {
         let u = microautochess::unit::Unit::new(
-            UnitType::new("WARRIOR"),
+            UnitType::new("warrior"),
             microautochess::types::UnitRarity::COMMON,
             team,
             params.clone(),
@@ -178,9 +178,9 @@ fn pvp_units_return_after_combat() {
         (mgr.get_board(1), mgr.params.clone())
     };
     for (ut, pos) in [
-        (UnitType::new("WARRIOR"), (1, 1)),
-        (UnitType::new("ARCHER"), (3, 2)),
-        (UnitType::new("TANK"), (5, 1)),
+        (UnitType::new("warrior"), (1, 1)),
+        (UnitType::new("archer"), (3, 2)),
+        (UnitType::new("tank"), (5, 1)),
     ] {
         let u = microautochess::unit::Unit::new(ut, microautochess::types::UnitRarity::COMMON, Team::TEAM_1, params_rc.clone());
         u.borrow_mut().position = Some(pos);
@@ -227,14 +227,14 @@ fn item_drop_onto_unit_equips_it() {
         let mgr = mgr_rc.borrow();
         (mgr.get_board(1), mgr.params.clone())
     };
-    let warrior = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), microautochess::types::UnitRarity::COMMON, Team::TEAM_1, params_rc.clone());
+    let warrior = microautochess::unit::Unit::new(UnitType::new("warrior"), microautochess::types::UnitRarity::COMMON, Team::TEAM_1, params_rc.clone());
     warrior.borrow_mut().position = Some((1, 1));
     board.borrow_mut().place_board_unit(&warrior, (1, 1));
     {
         let mgr_rc = ui.manager();
         let mgr = mgr_rc.borrow();
         mgr.get_player(1).borrow_mut().item_inventory.push(Rc::new(RefCell::new(
-            microautochess::items::Item::new(microautochess::items::ItemType::new("WARRIORS_BLADE")),
+            microautochess::items::Item::new(microautochess::items::ItemType::new("warriors_blade")),
         )));
     }
     // Fake previous-frame layout; drop the item on the Warrior's cell.
@@ -338,7 +338,7 @@ fn shop_label_shows_display_name_cost_and_traits() {
     let slot = microautochess::dto::ShopSlotSnapshot {
         index: 0,
         is_empty: false,
-        unit_type: Some("WARRIOR".to_string()),
+        unit_type: Some("warrior".to_string()),
         level: 1,
         rarity: None,
         cost: 3,
@@ -425,4 +425,15 @@ fn team_color_is_viewer_relative() {
     // Player 2 (TEAM_2) viewing: own units still blue.
     assert_eq!(team_color(Team::TEAM_2, Team::TEAM_2), blue);
     assert_eq!(team_color(Team::TEAM_1, Team::TEAM_2), red);
+}
+
+#[test]
+fn symbol_fonts_scale_down_for_three_letter_symbols() {
+    let r = 20.0;
+    let s1 = unit_symbol_font_size(r, "W");
+    let s2 = unit_symbol_font_size(r, "LM");
+    let s3 = unit_symbol_font_size(r, "CHA");
+    assert!(s1 > s2 && s2 > s3);
+    assert!(s3 >= 8.0);
+    assert!(carousel_symbol_font_size("LM") > carousel_symbol_font_size("CHA"));
 }

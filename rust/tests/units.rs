@@ -12,9 +12,9 @@ fn equipped_items_update_unit_stats_live() {
     use microautochess::items::{Item, ItemType};
     use microautochess::types::StatType;
     let gp = params();
-    let u = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
-    let base_basic_ad = gp.units[&UnitType::new("WARRIOR")].base_stats.basic_ad;
-    let base_hp = gp.units[&UnitType::new("WARRIOR")].base_stats.health;
+    let u = microautochess::unit::Unit::new(UnitType::new("warrior"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let base_basic_ad = gp.units[&UnitType::new("warrior")].base_stats.basic_ad;
+    let base_hp = gp.units[&UnitType::new("warrior")].base_stats.health;
     assert_eq!(u.borrow().get_attack_damage(), base_basic_ad);
     assert_eq!(u.borrow().get_basic_ad(), base_basic_ad);
     assert_eq!(u.borrow().get_ad(), 100.0);
@@ -22,7 +22,7 @@ fn equipped_items_update_unit_stats_live() {
     assert_eq!(u.borrow().get_max_health(), base_hp);
     // Equip WARRIORS_BLADE: its +10 AD stat applies to basicAD immediately
     // (prep tooltip path), without changing basicAD itself.
-    let sword = Item::new(ItemType::new("WARRIORS_BLADE"));
+    let sword = Item::new(ItemType::new("warriors_blade"));
     let ad_bonus = sword.get_definition(Some(&*gp)).bonuses.iter().find(|b| b.stat == StatType::AD).unwrap().value;
     assert!((ad_bonus - 10.0).abs() < 1e-12);
     u.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(sword)));
@@ -31,7 +31,7 @@ fn equipped_items_update_unit_stats_live() {
     assert!((u.borrow().get_attack_damage() - base_basic_ad * (1.0 + ad_bonus / 100.0)).abs() < 1e-9);
     assert_eq!(u.borrow().get_max_health(), base_hp, "sword grants no health");
     // Equip OGRE_BELT: health bonus applies too.
-    let belt = Item::new(ItemType::new("OGRE_BELT"));
+    let belt = Item::new(ItemType::new("ogre_belt"));
     let hp_bonus = belt.get_definition(Some(&*gp)).bonuses.iter().find(|b| b.stat == StatType::HEALTH).unwrap().value;
     u.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(belt)));
     assert_eq!(u.borrow().get_max_health(), base_hp + hp_bonus);
@@ -41,7 +41,7 @@ fn equipped_items_update_unit_stats_live() {
     let p2 = Player::new(2, Team::TEAM_2, gp.clone());
     p1.borrow_mut().units_on_board.insert((1, 1), Some(u.clone()));
     board.borrow_mut().place_board_unit(&u, (1, 1));
-    let dummy = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_2, gp.clone());
+    let dummy = microautochess::unit::Unit::new(UnitType::new("warrior"), UnitRarity::COMMON, Team::TEAM_2, gp.clone());
     p2.borrow_mut().units_on_board.insert((1, 5), Some(dummy.clone()));
     board.borrow_mut().place_board_unit(&dummy, (1, 5));
     board.borrow_mut().players.insert(Team::TEAM_1, p1.clone());
@@ -61,7 +61,7 @@ fn permanent_status_buffs_do_not_tick_and_finite_buffs_still_expire() {
 
     let gp = params();
     let u = microautochess::unit::Unit::new(
-        UnitType::new("WARRIOR"),
+        UnitType::new("warrior"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
@@ -132,7 +132,7 @@ fn base_attack_speed_config_is_attacks_per_second_and_scales_with_bonuses() {
 
     let gp = params();
     let assassin = microautochess::unit::Unit::new(
-        UnitType::new("ASSASSIN"),
+        UnitType::new("assassin"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
@@ -144,13 +144,13 @@ fn base_attack_speed_config_is_attacks_per_second_and_scales_with_bonuses() {
     let mut custom = GameParams::default();
     custom
         .units
-        .get_mut(&UnitType::new("ASSASSIN"))
+        .get_mut(&UnitType::new("assassin"))
         .unwrap()
         .base_stats
         .base_attack_speed = 2.0;
     let custom = Rc::new(custom);
     let u = microautochess::unit::Unit::new(
-        UnitType::new("ASSASSIN"),
+        UnitType::new("assassin"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         custom.clone(),
@@ -174,12 +174,12 @@ fn base_attack_speed_config_is_attacks_per_second_and_scales_with_bonuses() {
 
     // Item attack-speed bonuses use the same fraction-of-base path.
     let u2 = microautochess::unit::Unit::new(
-        UnitType::new("ASSASSIN"),
+        UnitType::new("assassin"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         custom.clone(),
     );
-    let bow = Item::new(ItemType::new("HUNTSMAN_BOW"));
+    let bow = Item::new(ItemType::new("huntsman_bow"));
     let bonus = bow
         .get_definition(Some(&custom))
         .bonuses
@@ -203,7 +203,7 @@ fn ad_and_sp_stats_use_100_scale() {
     use microautochess::items::{Item, ItemType};
     use microautochess::pve_game::{spell_power_bonus, unit_detail_for};
     let gp = params();
-    let u = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let u = microautochess::unit::Unit::new(UnitType::new("warrior"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
     let d = unit_detail_for(&gp, &u);
     assert_eq!(d.basic_ad, 65.0);
     assert_eq!(d.ad, 100.0);
@@ -213,8 +213,8 @@ fn ad_and_sp_stats_use_100_scale() {
     assert_eq!(spell_power_bonus(80.0), -20);
     // Warrior's Blade: +10 AD (AD 100 -> 110, basicAD 65 -> 71.5 damage).
     // Archmage Rod: +10 SP (SP 100 -> 110).
-    let sword = Item::new(ItemType::new("WARRIORS_BLADE"));
-    let rod = Item::new(ItemType::new("ARCHMAGE_ROD"));
+    let sword = Item::new(ItemType::new("warriors_blade"));
+    let rod = Item::new(ItemType::new("archmage_rod"));
     u.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(sword)));
     u.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(rod)));
     let d = unit_detail_for(&gp, &u);

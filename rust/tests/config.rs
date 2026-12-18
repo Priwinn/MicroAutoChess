@@ -13,7 +13,7 @@ fn config_defaults_validate_and_roundtrip() {
     assert_eq!(gp.pool_sizes[&UnitRarity::COMMON], 30); // auto-battler pool (was 29 pre-auto-battler-defaults)
     let loaded = GameParams::load_from_json_str(&gp.to_json()).unwrap();
     assert_eq!(loaded.max_rounds, gp.max_rounds);
-    let warrior = &loaded.units[&UnitType::new("WARRIOR")].base_stats;
+    let warrior = &loaded.units[&UnitType::new("warrior")].base_stats;
     assert_eq!(warrior.health, 1200.0);
     assert_eq!(warrior.basic_ad, 65.0);
     assert_eq!(warrior.ad, 100.0);
@@ -28,10 +28,10 @@ fn units_are_built_from_registry_config() {
     use microautochess::bag::SharedUnitBag;
     let mut gp = GameParams::default();
     let custom = UnitType::new("CRYSTAL_DRAGON");
-    let mut entry = gp.units[&UnitType::new("WARRIOR")].clone();
+    let mut entry = gp.units[&UnitType::new("warrior")].clone();
     entry.name = "Crystal Dragon".into();
     entry.symbol = "CD".into();
-    entry.roles = vec!["TANK".into(), "FIGHTER".into()];
+    entry.roles = vec!["tank".into(), "fighter".into()];
     entry.shop_order = Some(100);
     entry.rarity = Some(UnitRarity::COMMON);
     entry.base_stats.health = 4321.0;
@@ -41,7 +41,7 @@ fn units_are_built_from_registry_config() {
 
     assert_eq!(gp.unit_name(&custom), "Crystal Dragon");
     assert_eq!(gp.unit_symbol(&custom), "CD");
-    assert!(gp.unit_has_role(&custom, "TANK"));
+    assert!(gp.unit_has_role(&custom, "tank"));
     assert!(gp.unit_has_role(&custom, "fighter"));
     assert!(gp.shoppable_unit_types().contains(&custom));
 
@@ -109,9 +109,9 @@ fn auto_battler_core_config_defaults() {
 #[test]
 fn star_multipliers_and_sellback_use_config() {
     let params = params();
-    let base_hp = params.units[&UnitType::new("WARRIOR")].base_stats.health;
-    let base_basic_ad = params.units[&UnitType::new("WARRIOR")].base_stats.basic_ad;
-    let u = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::UNCOMMON, Team::TEAM_1, params.clone());
+    let base_hp = params.units[&UnitType::new("warrior")].base_stats.health;
+    let base_basic_ad = params.units[&UnitType::new("warrior")].base_stats.basic_ad;
+    let u = microautochess::unit::Unit::new(UnitType::new("warrior"), UnitRarity::UNCOMMON, Team::TEAM_1, params.clone());
     u.borrow_mut().level = 3;
     assert_eq!(u.borrow().get_max_health(), base_hp * 3.24);
     assert_eq!(u.borrow().get_basic_ad(), base_basic_ad * 2.25);
@@ -122,7 +122,7 @@ fn star_multipliers_and_sellback_use_config() {
     let mut custom = GameParams::default();
     custom.sellback_penalty = 2;
     custom.star_cost_multiplier = 4;
-    let u2 = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::UNCOMMON, Team::TEAM_1, Rc::new(custom));
+    let u2 = microautochess::unit::Unit::new(UnitType::new("warrior"), UnitRarity::UNCOMMON, Team::TEAM_1, Rc::new(custom));
     u2.borrow_mut().level = 2;
     assert_eq!(u2.borrow().get_cost(), 2 * 4);
     assert_eq!(u2.borrow().get_sell_value(), 8 - 2);
@@ -143,11 +143,11 @@ fn engine_fps_exposes_and_converts_seconds_to_frames() {
     gp.validate().unwrap();
     assert_eq!(gp.engine_fps, 10.0);
     assert_eq!(gp.mana_regen_tick_interval_secs, 1.0);
-    assert_eq!(gp.max_combat_seconds, 200.0);
-    assert_eq!(gp.units[&UnitType::new("WARRIOR")].base_stats.base_attack_speed, 1.0);
-    assert_eq!(gp.units[&UnitType::new("ASSASSIN")].base_stats.base_attack_speed, 1.2);
-    assert_eq!(gp.units[&UnitType::new("TANK")].base_stats.base_attack_speed, 0.8);
-    assert_eq!(gp.units[&UnitType::new("WARRIOR")].base_stats.base_move_speed, 2.5);
+    assert_eq!(gp.max_combat_secs, 200.0);
+    assert_eq!(gp.units[&UnitType::new("warrior")].base_stats.base_attack_speed, 1.0);
+    assert_eq!(gp.units[&UnitType::new("assassin")].base_stats.base_attack_speed, 1.2);
+    assert_eq!(gp.units[&UnitType::new("tank")].base_stats.base_attack_speed, 0.8);
+    assert_eq!(gp.units[&UnitType::new("warrior")].base_stats.base_move_speed, 2.5);
     assert_eq!(gp.wait_delay_secs, 0.2);
     assert_eq!(gp.seconds_to_frames(1.0), 10);
     assert_eq!(gp.seconds_to_frames(0.0), 0);
@@ -156,23 +156,23 @@ fn engine_fps_exposes_and_converts_seconds_to_frames() {
     assert_eq!(gp.duration_seconds_to_frames(-1.0), StatusEffect::PERMANENT_DURATION);
     assert!((gp.frames_to_seconds(15.0) - 1.5).abs() < 1e-9);
 
-    let bash = &gp.spell_params["single_target_physical_damage_stun"];
+    let bash = &gp.spell_params["skull_bash"];
     assert_eq!(bash.spell_delay_secs, 0.2);
     assert_eq!(bash.effects[1].duration_secs, 1.5);
     assert_eq!(bash.effects[1].duration_per_level_secs, 0.3);
-    let plague = &gp.spell_params["single_target_magic_damage_dot"];
+    let plague = &gp.spell_params["wither"];
     assert_eq!(plague.effects[0].duration_secs, 10.0);
     assert_eq!(plague.effects[0].duration_per_level_secs, 1.0);
     assert_eq!(plague.effects[0].tick_interval_secs, 0.5);
-    let speed_buff = &gp.spell_params["self_attack_speed_buff"];
+    let speed_buff = &gp.spell_params["haste"];
     assert_eq!(speed_buff.effects[0].duration_secs, 0.0, "0 = permanent");
-    let bash_spell = microautochess::spells::create_spell("single_target_physical_damage_stun", Some(&gp)).unwrap();
+    let bash_spell = microautochess::spells::create_spell("skull_bash", Some(&gp)).unwrap();
     assert!(
         bash_spell.borrow().description().contains("1.5 seconds"),
         "player-facing descriptions use seconds: {}",
         bash_spell.borrow().description()
     );
-    let plague_spell = microautochess::spells::create_spell("single_target_magic_damage_dot", Some(&gp)).unwrap();
+    let plague_spell = microautochess::spells::create_spell("wither", Some(&gp)).unwrap();
     assert!(
         plague_spell.borrow().description().contains("every 0.5 seconds for 10 seconds"),
         "{}",
@@ -194,13 +194,13 @@ fn engine_fps_exposes_and_converts_seconds_to_frames() {
     bad.engine_fps = f64::NAN;
     assert!(bad.validate().is_err());
     let mut bad = GameParams::default();
-    bad.spell_params.get_mut("single_target_physical_damage_stun").unwrap().spell_delay_secs = -0.1;
+    bad.spell_params.get_mut("skull_bash").unwrap().spell_delay_secs = -0.1;
     assert!(bad.validate().unwrap_err().contains("spellDelaySecs"));
     let mut bad = GameParams::default();
-    bad.units.get_mut(&UnitType::new("WARRIOR")).unwrap().base_stats.base_attack_speed = 0.0;
+    bad.units.get_mut(&UnitType::new("warrior")).unwrap().base_stats.base_attack_speed = 0.0;
     assert!(bad.validate().unwrap_err().contains("baseAttackSpeed"));
     let mut bad = GameParams::default();
-    bad.units.get_mut(&UnitType::new("WARRIOR")).unwrap().base_stats.base_move_speed = 0.0;
+    bad.units.get_mut(&UnitType::new("warrior")).unwrap().base_stats.base_move_speed = 0.0;
     assert!(bad.validate().unwrap_err().contains("baseMoveSpeed"));
 }
 
@@ -222,41 +222,41 @@ fn staged_trait_and_spell_configs_load() {
     use microautochess::types::StatType;
 
     let gp = GameParams::default();
-    for key in ["SPELL_FOCUS", "SPELL_CRIT", "STRIKE_TEMPO", "GUARD_CORE"] {
+    for key in ["spell_focus", "spell_crit", "strike_tempo", "guard_core"] {
         let t = TraitType::new(key);
         assert!(gp.trait_definitions.contains_key(&t), "missing trait {key}");
     }
     for name in [
-        "self_shield_max_health_sp_aoe_magic_damage_stun",
-        "self_heal_aoe_magic_damage_amp_debuff",
-        "single_target_physical_damage_splash_attack_speed_slow",
-        "self_max_health_buff_adjacent_physical_damage",
-        "self_and_lowest_health_ally_shield",
-        "self_heal_missing_health_aoe_magic_damage_stun",
+        "shield_quake",
+        "fawn_pulse",
+        "chord_volley",
+        "tidal_spin",
+        "twin_gem_shield",
+        "horned_slam",
     ] {
         assert!(gp.spell_params.contains_key(name), "missing spell {name}");
     }
 
-    let spell_crit = &gp.trait_definitions[&TraitType::new("SPELL_CRIT")].breakpoints[0];
+    let spell_crit = &gp.trait_definitions[&TraitType::new("spell_crit")].breakpoints[0];
     let fx = &spell_crit.special_effects[0].effect.effects;
     assert!(fx.iter().any(|e| e.kind == EffectKind::ENABLE_SPELL_CRIT));
     assert!(fx.iter().any(|e| e.kind == EffectKind::GAIN_STAT
         && e.stat == Some(StatType::CRIT_RATE)
         && (e.value - 0.15).abs() < 1e-9));
 
-    let umbra = &gp.spell_params["self_shield_max_health_sp_aoe_magic_damage_stun"];
+    let umbra = &gp.spell_params["shield_quake"];
     assert_eq!(umbra.effects[0].target, SpellEffectTarget::CASTER);
     assert!((umbra.effects[0].max_health_ratio.at_level(1) - 0.10).abs() < 1e-9);
     assert!((umbra.effects[0].spell_power_base.at_level(2) - 325.0).abs() < 1e-9);
     assert!((umbra.effects[1].spell_power_base.at_level(3) - 300.0).abs() < 1e-9);
 
-    let rock_archer = &gp.spell_params["single_target_physical_damage_splash_attack_speed_slow"];
+    let rock_archer = &gp.spell_params["chord_volley"];
     assert_eq!(rock_archer.effects[1].target, SpellEffectTarget::ENEMIES_IN_RANGE_OF_TARGET);
     assert!((rock_archer.effects[1].amount + 0.20).abs() < 1e-9);
     assert!((rock_archer.effects[0].attack_damage_base.at_level(4) - 1000.0).abs() < 1e-9);
     assert!((rock_archer.effects[0].spell_power_base.at_level(1) - 30.0).abs() < 1e-9);
 
-    let gem_guardian = &gp.spell_params["self_and_lowest_health_ally_shield"];
+    let gem_guardian = &gp.spell_params["twin_gem_shield"];
     assert_eq!(gem_guardian.effects[1].target, SpellEffectTarget::LOWEST_HEALTH_ALLY_IN_RANGE);
     assert!((gem_guardian.effects[1].spell_power_base.at_level(4) - 650.0).abs() < 1e-9);
 }
@@ -291,7 +291,7 @@ fn traits_are_config_backed_registry_entries() {
         },
     );
     for (i, key) in ["BAND_LEAD", "BAND_DRUMMER"].iter().enumerate() {
-        let mut entry = gp.units[&UnitType::new("WARRIOR")].clone();
+        let mut entry = gp.units[&UnitType::new("warrior")].clone();
         entry.name = (*key).into();
         entry.symbol = key[..1].to_string();
         entry.traits = vec![custom];
@@ -347,13 +347,13 @@ fn traits_are_config_backed_registry_entries() {
     );
 
     let mut bad = GameParams::default();
-    let mut mismatched = bad.trait_definitions[&TraitType::new("QUICKBLADE")].clone();
+    let mut mismatched = bad.trait_definitions[&TraitType::new("quickblade")].clone();
     mismatched.trait_type = TraitType::new("SOMETHING_ELSE");
     bad.trait_definitions.insert(TraitType::new("MISMATCH"), mismatched);
     let err = bad.validate().unwrap_err();
     assert!(err.contains("traitType"), "unexpected error: {err}");
     let mut bad = GameParams::default();
-    let blank_key_def = bad.trait_definitions[&TraitType::new("QUICKBLADE")].clone();
+    let blank_key_def = bad.trait_definitions[&TraitType::new("quickblade")].clone();
     bad.trait_definitions.insert(TraitType::new("   "), blank_key_def);
     assert!(bad.validate().unwrap_err().contains("trait type key"));
 }
@@ -361,6 +361,7 @@ fn traits_are_config_backed_registry_entries() {
 #[test]
 fn staged_19_2_unit_roster_is_config_complete_and_isolated() {
     use microautochess::params::UnitRegistryEntry;
+    use std::collections::HashSet;
     use std::path::PathBuf;
 
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -375,42 +376,305 @@ fn staged_19_2_unit_roster_is_config_complete_and_isolated() {
         .iter()
         .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(
-        stems,
-        vec![
-            "BEACH_CROC",
-            "FAWN_GUARD",
-            "FRONTIER_LARIAT",
-            "GEM_GUARDIAN",
-            "STAR_IDOL_ARCHER",
-            "UMBRA"
-        ]
-    );
+
+    assert_eq!(stems.len(), 79, "expected 79 staged 19_2 units (Wave 0 + 1 + 2 + 3), got {}", stems.len());
 
     let gp = GameParams::default();
-    let expected = [
-        ("BEACH_CROC", "Beach Croc", "self_max_health_buff_adjacent_physical_damage", UnitRarity::UNCOMMON),
-        ("FAWN_GUARD", "Fawn Guard", "self_heal_aoe_magic_damage_amp_debuff", UnitRarity::COMMON),
-        ("FRONTIER_LARIAT", "Frontier Lariat", "self_heal_missing_health_aoe_magic_damage_stun", UnitRarity::EPIC),
-        ("GEM_GUARDIAN", "Gem Guardian", "self_and_lowest_health_ally_shield", UnitRarity::COMMON),
-        ("STAR_IDOL_ARCHER", "Star Idol Archer", "single_target_physical_damage_splash_attack_speed_slow", UnitRarity::COMMON),
-        ("UMBRA", "Umbra", "self_shield_max_health_sp_aoe_magic_damage_stun", UnitRarity::RARE),
-    ];
-    for (stem, (key, name, spell, rarity)) in stems.iter().zip(expected) {
-        let text = std::fs::read_to_string(dir.join(format!("{key}.yaml"))).unwrap();
+    let mut seen_symbols: HashSet<String> = gp
+        .units
+        .values()
+        .filter(|u| u.rarity.is_none())
+        .map(|u| u.symbol.clone())
+        .collect();
+    for stem in &stems {
+        let text = std::fs::read_to_string(dir.join(format!("{stem}.yaml"))).unwrap();
         let value = microautochess::yaml::parse_yaml_value(&text).unwrap();
         let entry: UnitRegistryEntry = serde_json::from_value(value).unwrap();
-        assert_eq!(stem, key);
-        assert_eq!(entry.name, name);
-        assert_eq!(entry.base_stats.spell_name, spell);
-        assert!(gp.spell_params.contains_key(spell), "{key}: missing spell {spell}");
-        assert_eq!(entry.rarity, Some(rarity));
+        assert!(!entry.name.trim().is_empty(), "{stem}: empty name");
+        assert!(
+            entry.symbol.trim().chars().count() <= 3 && !entry.symbol.trim().is_empty(),
+            "{stem}: invalid symbol '{}'",
+            entry.symbol
+        );
+        assert!(
+            seen_symbols.insert(entry.symbol.clone()),
+            "{stem}: duplicate symbol '{}'",
+            entry.symbol
+        );
+        assert!(
+            gp.spell_params.contains_key(&entry.base_stats.spell_name),
+            "{stem}: missing spell {}",
+            entry.base_stats.spell_name
+        );
+        assert!(entry.rarity.is_some(), "{stem}: missing rarity");
         assert!(entry.base_stats.health > 0.0 && entry.base_stats.base_attack_speed > 0.0);
         assert!(
-            !gp.units.contains_key(&UnitType::new(key)),
+            !gp.units.contains_key(&UnitType::new(stem)),
             "staged 19_2 roster must not be auto-loaded into default units"
         );
     }
+
+    // Validate 3-letter symbols are accepted and 4-letter symbols are rejected.
+    let mut ok = GameParams::default();
+    ok.units.get_mut(&UnitType::new("warrior")).unwrap().symbol = "WAR".into();
+    assert!(ok.validate().is_ok());
+
+    let mut bad = GameParams::default();
+    bad.units.get_mut(&UnitType::new("warrior")).unwrap().symbol = "WARR".into();
+    assert!(bad.validate().unwrap_err().contains("at most 3 characters"));
+}
+
+#[test]
+fn roster_overlay_19_2_validates_and_runs_headless_match() {
+    use microautochess::headless::HeadlessMatch;
+    use microautochess::traits::TraitType;
+
+    assert!(GameParams::available_rosters().contains(&"19_2"));
+    let gp = GameParams::with_roster_overlay("19_2").unwrap();
+    gp.validate().unwrap();
+
+    // Preserves non-shoppable PvE monsters while replacing shoppable units with all 65 staged 19_2 units.
+    assert!(gp.units.contains_key(&UnitType::new("minion")));
+    assert!(!gp.units.contains_key(&UnitType::new("warrior")));
+    assert_eq!(gp.shoppable_unit_types().len(), 79);
+    assert!(gp.units.contains_key(&UnitType::new("umbra")));
+    assert!(gp.units.contains_key(&UnitType::new("velvet_arcanist")));
+    assert!(gp.trait_definitions.contains_key(&TraitType::new("summer_band")));
+    assert!(gp.trait_definitions.contains_key(&TraitType::new("spell_focus")));
+
+    let mut m = HeadlessMatch::create_all_bots(4, Rc::new(gp), Some(42), "Random");
+    for _ in 0..5 {
+        let res = m.run_round().unwrap();
+        assert!(res.round >= 1);
+    }
+}
+
+#[test]
+fn wave1_19_2_units_combat_smoke_test() {
+    use microautochess::board::{Board, BoardKind};
+    use microautochess::combat::CombatEngine;
+    use microautochess::player::Player;
+    use std::cell::RefCell;
+
+    let gp = Rc::new(GameParams::with_roster_overlay("19_2").unwrap());
+    let board = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p2 = Player::new(2, Team::TEAM_2, gp.clone());
+
+    let team1_specs = [
+        ("pit_brawler", (2, 2)),
+        ("static_warden", (2, 3)),
+        ("iron_berserker", (2, 4)),
+        ("velvet_arcanist", (0, 2)),
+        ("prism_sentinel", (0, 4)),
+    ];
+    let team2_specs = [
+        ("brass_colossus", (4, 2)),
+        ("solar_marshal", (4, 3)),
+        ("gloom_mummy", (4, 4)),
+        ("dirge_cantor", (6, 2)),
+        ("stage_luminary", (6, 4)),
+    ];
+
+    for (key, pos) in team1_specs {
+        let ut = UnitType::new(key);
+        let rarity = gp.units[&ut].rarity.unwrap();
+        let u = microautochess::unit::Unit::new(ut, rarity, Team::TEAM_1, gp.clone());
+        u.borrow_mut().position = Some(pos);
+        u.borrow_mut().initial_position = Some(pos);
+        board.borrow_mut().cells.get_mut(&pos).unwrap().place_unit(&u);
+        p1.borrow_mut().units_on_board.insert(pos, Some(u));
+    }
+    for (key, pos) in team2_specs {
+        let ut = UnitType::new(key);
+        let rarity = gp.units[&ut].rarity.unwrap();
+        let u = microautochess::unit::Unit::new(ut, rarity, Team::TEAM_2, gp.clone());
+        u.borrow_mut().position = Some(pos);
+        u.borrow_mut().initial_position = Some(pos);
+        board.borrow_mut().cells.get_mut(&pos).unwrap().place_unit(&u);
+        p2.borrow_mut().units_on_board.insert(pos, Some(u));
+    }
+
+    let mut engine = CombatEngine::new(board, p1.clone(), p2.clone(), Some(7), None, Some(gp.clone()));
+    // Pit Brawler's +30% multiplicative max HP passive must be active at combat start (700 * 1.3 = 910).
+    let pb = p1.borrow().units_on_board[&(2, 2)].clone().unwrap();
+    let pb_hp = pb.borrow().get_max_health();
+    assert!((pb_hp - 910.0).abs() < 1e-6, "expected 910.0, got {pb_hp}, effects={:?}", pb.borrow().active_status_effects);
+    // Static Warden's flat DR passive must be active at combat start (7 + 6 = 13).
+    let sw = p1.borrow().units_on_board[&(2, 3)].clone().unwrap();
+    assert!((sw.borrow().get_flat_damage_reduction() - 13.0).abs() < 1e-6);
+
+    let winner = engine.simulate_combat_max(500);
+    assert!(winner == 1 || winner == 2, "Wave 1 5v5 combat should resolve decisively within 500 frames (got {winner})");
+}
+
+#[test]
+fn spell_descriptions_render_live_scaled_numbers_and_passives() {
+    use microautochess::items::{Item, ItemType};
+    use microautochess::pve_game::unit_detail_for;
+    use std::cell::RefCell;
+
+    let gp = Rc::new(GameParams::with_roster_overlay("19_2").unwrap());
+
+    // Every 19_2 unit must produce a non-empty spell description with zero unexpanded placeholders.
+    for ut in gp.shoppable_unit_types() {
+        let rarity = gp.units[&ut].rarity.unwrap();
+        let u = microautochess::unit::Unit::new(ut, rarity, Team::TEAM_1, gp.clone());
+        let d = unit_detail_for(&gp, &u);
+        assert!(
+            !d.spell_description.contains('{') && !d.spell_description.contains('}'),
+            "{ut:?} has unexpanded placeholder in description: {}",
+            d.spell_description
+        );
+    }
+
+    // Passive-only spell: Static Warden's Static Surge shows live scaled flat DR (13) and zap (12).
+    let sw = microautochess::unit::Unit::new(UnitType::new("static_warden"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let d1 = unit_detail_for(&gp, &sw);
+    assert_eq!(d1.spell_name, "Static Surge");
+    assert!(d1.spell_description.starts_with("Passive:"), "{}", d1.spell_description);
+    assert!(d1.spell_description.contains("13") && d1.spell_description.contains("12"), "{}", d1.spell_description);
+
+    // Equipping Archmage Rod (+10 SP -> 110 SP) scales both passive numbers live.
+    let rod = Rc::new(RefCell::new(Item::new(ItemType::new("archmage_rod"))));
+    sw.borrow_mut().equipped_items.push(rod);
+    let d2 = unit_detail_for(&gp, &sw);
+    assert!(d2.spell_description.contains("14") && d2.spell_description.contains("13"), "{}", d2.spell_description);
+
+    // Dual passive + active spell: Spark Bomber's Glitter Bomb shows both Passive and Active with live numbers.
+    let sb = microautochess::unit::Unit::new(UnitType::new("spark_bomber"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let sbd1 = unit_detail_for(&gp, &sb);
+    assert!(sbd1.spell_description.contains("Passive:") && sbd1.spell_description.contains("Active:"), "{}", sbd1.spell_description);
+    assert!(sbd1.spell_description.contains("40") && sbd1.spell_description.contains("155") && sbd1.spell_description.contains("70"), "{}", sbd1.spell_description);
+
+    // Starring up Spark Bomber to 2* updates passive (60) and active (235 / 105) live.
+    sb.borrow_mut().level = 2;
+    let sbd2 = unit_detail_for(&gp, &sb);
+    assert!(sbd2.spell_description.contains("60") && sbd2.spell_description.contains("235") && sbd2.spell_description.contains("105"), "{}", sbd2.spell_description);
+}
+
+#[test]
+fn twotrick_and_onetrick_bots_buy_units_in_19_2_roster() {
+    use microautochess::headless::HeadlessMatch;
+
+    let gp = Rc::new(GameParams::with_roster_overlay("19_2").unwrap());
+    let mut m = HeadlessMatch::create_all_bots(4, gp.clone(), Some(123), "TwoTrick");
+    for _ in 0..4 {
+        m.run_round().unwrap();
+    }
+    let mgr_rc = m.manager();
+    let mgr = mgr_rc.borrow();
+    let total_units: usize = (1..=4)
+        .map(|pid| {
+            let pr = mgr.get_player(pid);
+            let p = pr.borrow();
+            p.units_on_board.values().filter(|u| u.is_some()).count()
+                + p.bench.values().filter(|u| u.is_some()).count()
+        })
+        .sum();
+    assert!(total_units > 0, "TwoTrick bots must pick from active 19_2 roster and buy units");
+}
+
+#[test]
+fn wave2_19_2_units_combat_smoke_test() {
+    use microautochess::board::{Board, BoardKind};
+    use microautochess::combat::CombatEngine;
+    use microautochess::player::Player;
+    use std::cell::RefCell;
+
+    let gp = Rc::new(GameParams::with_roster_overlay("19_2").unwrap());
+    let board = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p2 = Player::new(2, Team::TEAM_2, gp.clone());
+
+    let team1_specs = [
+        ("pyro_fan", (2, 2)),
+        ("patron_hound", (2, 3)),
+        ("sky_monk", (2, 4)),
+        ("frost_archer", (0, 2)),
+        ("hellfire_seraph", (0, 4)),
+    ];
+    let team2_specs = [
+        ("devil_scholar", (4, 2)),
+        ("abyss_reaper", (4, 3)),
+        ("soul_stalker", (4, 4)),
+        ("rift_hopper", (6, 2)),
+        ("fox_star", (6, 4)),
+    ];
+
+    for (key, pos) in team1_specs {
+        let ut = UnitType::new(key);
+        let rarity = gp.units[&ut].rarity.unwrap();
+        let u = microautochess::unit::Unit::new(ut, rarity, Team::TEAM_1, gp.clone());
+        u.borrow_mut().position = Some(pos);
+        u.borrow_mut().initial_position = Some(pos);
+        board.borrow_mut().cells.get_mut(&pos).unwrap().place_unit(&u);
+        p1.borrow_mut().units_on_board.insert(pos, Some(u));
+    }
+    for (key, pos) in team2_specs {
+        let ut = UnitType::new(key);
+        let rarity = gp.units[&ut].rarity.unwrap();
+        let u = microautochess::unit::Unit::new(ut, rarity, Team::TEAM_2, gp.clone());
+        u.borrow_mut().position = Some(pos);
+        u.borrow_mut().initial_position = Some(pos);
+        board.borrow_mut().cells.get_mut(&pos).unwrap().place_unit(&u);
+        p2.borrow_mut().units_on_board.insert(pos, Some(u));
+    }
+
+    let mut engine = CombatEngine::new(board, p1, p2, Some(19), None, Some(gp));
+    let winner = engine.simulate_combat_max(500);
+    assert!(winner == 1 || winner == 2, "Wave 2 5v5 combat should resolve decisively within 500 frames (got {winner})");
+}
+
+#[test]
+fn wave3_19_2_units_combat_smoke_test() {
+    use microautochess::board::{Board, BoardKind};
+    use microautochess::combat::CombatEngine;
+    use microautochess::player::Player;
+    use std::cell::RefCell;
+
+    let gp = Rc::new(GameParams::with_roster_overlay("19_2").unwrap());
+    let board = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p2 = Player::new(2, Team::TEAM_2, gp.clone());
+
+    let team1_specs = [
+        ("chrono_warden", (2, 2)),
+        ("radiant_sage", (2, 3)),
+        ("twin_blade", (2, 4)),
+        ("arcade_gunner", (0, 2)),
+        ("record_cat", (0, 4)),
+    ];
+    let team2_specs = [
+        ("disco_rider", (4, 2)),
+        ("skate_kunoichi", (4, 3)),
+        ("domino_blade", (4, 4)),
+        ("string_maestro", (6, 2)),
+        ("viral_scout", (6, 4)),
+    ];
+
+    for (key, pos) in team1_specs {
+        let ut = UnitType::new(key);
+        let rarity = gp.units[&ut].rarity.unwrap();
+        let u = microautochess::unit::Unit::new(ut, rarity, Team::TEAM_1, gp.clone());
+        u.borrow_mut().position = Some(pos);
+        u.borrow_mut().initial_position = Some(pos);
+        board.borrow_mut().cells.get_mut(&pos).unwrap().place_unit(&u);
+        p1.borrow_mut().units_on_board.insert(pos, Some(u));
+    }
+    for (key, pos) in team2_specs {
+        let ut = UnitType::new(key);
+        let rarity = gp.units[&ut].rarity.unwrap();
+        let u = microautochess::unit::Unit::new(ut, rarity, Team::TEAM_2, gp.clone());
+        u.borrow_mut().position = Some(pos);
+        u.borrow_mut().initial_position = Some(pos);
+        board.borrow_mut().cells.get_mut(&pos).unwrap().place_unit(&u);
+        p2.borrow_mut().units_on_board.insert(pos, Some(u));
+    }
+
+    let mut engine = CombatEngine::new(board, p1, p2, Some(31), None, Some(gp));
+    let winner = engine.simulate_combat_max(500);
+    assert!(winner == 1 || winner == 2, "Wave 3 5v5 combat should resolve decisively within 500 frames (got {winner})");
 }
 
 #[test]

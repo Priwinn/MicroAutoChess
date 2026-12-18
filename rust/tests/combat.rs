@@ -19,16 +19,16 @@ fn combat_scenario(seed: i32) -> (i32, i32, usize) {
     p1.borrow_mut().max_units_on_board = 99;
     p2.borrow_mut().max_units_on_board = 99;
     let placements1 = [
-        (UnitType::new("WARRIOR"), (1, 2)),
-        (UnitType::new("ARCHER"), (3, 1)),
-        (UnitType::new("TANK"), (2, 3)),
-        (UnitType::new("MAGE"), (4, 1)),
+        (UnitType::new("warrior"), (1, 2)),
+        (UnitType::new("archer"), (3, 1)),
+        (UnitType::new("tank"), (2, 3)),
+        (UnitType::new("mage"), (4, 1)),
     ];
     let placements2 = [
-        (UnitType::new("WARRIOR"), (1, 5)),
-        (UnitType::new("ARCHER"), (3, 6)),
-        (UnitType::new("ASSASSIN"), (5, 4)),
-        (UnitType::new("TANK"), (2, 4)),
+        (UnitType::new("warrior"), (1, 5)),
+        (UnitType::new("archer"), (3, 6)),
+        (UnitType::new("assassin"), (5, 4)),
+        (UnitType::new("tank"), (2, 4)),
     ];
     for (ut, pos) in placements1 {
         let u = microautochess::unit::Unit::new(ut, UnitRarity::COMMON, Team::TEAM_1, gp.clone());
@@ -66,7 +66,7 @@ fn empty_side_combat_ends_immediately() {
     let p1 = Player::new(1, Team::TEAM_1, gp.clone());
     let p2 = Player::new(2, Team::TEAM_2, gp.clone());
     // Only TEAM_1 fields a unit; TEAM_2 is empty.
-    let u = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let u = microautochess::unit::Unit::new(UnitType::new("warrior"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
     p1.borrow_mut().units_on_board.insert((1, 1), Some(u.clone()));
     board.borrow_mut().place_board_unit(&u, (1, 1));
     board.borrow_mut().players.insert(Team::TEAM_1, p1.clone());
@@ -100,7 +100,7 @@ fn cast_scheduling_uses_each_spells_own_delay() {
     let planned_cast_frame = |spell_name: &str| -> i32 {
         let mut gp = GameParams::default();
         gp.units
-            .get_mut(&UnitType::new("MAGE"))
+            .get_mut(&UnitType::new("mage"))
             .unwrap()
             .base_stats
             .spell_name = spell_name.to_string();
@@ -109,7 +109,7 @@ fn cast_scheduling_uses_each_spells_own_delay() {
         let p1 = Player::new(1, Team::TEAM_1, gp.clone());
         let p2 = Player::new(2, Team::TEAM_2, gp.clone());
         let caster = microautochess::unit::Unit::new(
-            UnitType::new("MAGE"),
+            UnitType::new("mage"),
             UnitRarity::COMMON,
             Team::TEAM_1,
             gp.clone(),
@@ -117,7 +117,7 @@ fn cast_scheduling_uses_each_spells_own_delay() {
         let max_mana = caster.borrow().base_stats.max_mana;
         caster.borrow_mut().current_mana = max_mana;
         let target = microautochess::unit::Unit::new(
-            UnitType::new("TANK"),
+            UnitType::new("tank"),
             UnitRarity::COMMON,
             Team::TEAM_2,
             gp.clone(),
@@ -139,10 +139,10 @@ fn cast_scheduling_uses_each_spells_own_delay() {
             .resolution_frame
     };
 
-    // single_target_magic_damage_splash: 0.2s = 2 frames at 10 FPS -> resolution frame 3.
-    assert_eq!(planned_cast_frame("single_target_magic_damage_splash"), 3);
-    // aoe_magic_damage_stun: 2.0s = 20 frames at 10 FPS -> resolution frame 21.
-    assert_eq!(planned_cast_frame("aoe_magic_damage_stun"), 21);
+    // cinder_orb: 0.2s = 2 frames at 10 FPS -> resolution frame 3.
+    assert_eq!(planned_cast_frame("cinder_orb"), 3);
+    // tremor: 2.0s = 20 frames at 10 FPS -> resolution frame 21.
+    assert_eq!(planned_cast_frame("tremor"), 21);
 }
 
 #[test]
@@ -153,7 +153,7 @@ fn base_attack_speed_controls_attack_interval_in_frames() {
     let mut gp = GameParams::default();
     gp.engine_fps = 20.0;
     gp.units
-        .get_mut(&UnitType::new("WARRIOR"))
+        .get_mut(&UnitType::new("warrior"))
         .unwrap()
         .base_stats
         .base_attack_speed = 2.0;
@@ -162,13 +162,13 @@ fn base_attack_speed_controls_attack_interval_in_frames() {
     let p1 = Player::new(1, Team::TEAM_1, gp.clone());
     let p2 = Player::new(2, Team::TEAM_2, gp.clone());
     let warrior = microautochess::unit::Unit::new(
-        UnitType::new("WARRIOR"),
+        UnitType::new("warrior"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
     );
     let tank = microautochess::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         UnitRarity::COMMON,
         Team::TEAM_2,
         gp.clone(),
@@ -200,7 +200,7 @@ fn base_attack_speed_carries_overflow_initiative_between_attacks() {
 
     let mut gp = GameParams::default();
     gp.units
-        .get_mut(&UnitType::new("WARRIOR"))
+        .get_mut(&UnitType::new("warrior"))
         .unwrap()
         .base_stats
         .base_attack_speed = 1.2;
@@ -209,13 +209,13 @@ fn base_attack_speed_carries_overflow_initiative_between_attacks() {
     let p1 = Player::new(1, Team::TEAM_1, gp.clone());
     let p2 = Player::new(2, Team::TEAM_2, gp.clone());
     let warrior = microautochess::unit::Unit::new(
-        UnitType::new("WARRIOR"),
+        UnitType::new("warrior"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
     );
     let tank = microautochess::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         UnitRarity::COMMON,
         Team::TEAM_2,
         gp.clone(),
@@ -267,18 +267,18 @@ fn base_move_speed_carries_overflow_initiative_between_steps() {
 
     let mut gp = GameParams::default();
     gp.units
-        .get_mut(&UnitType::new("WARRIOR"))
+        .get_mut(&UnitType::new("warrior"))
         .unwrap()
         .base_stats
         .base_move_speed = 3.0;
     // Keep the enemy stationary and out of range while the warrior walks.
     gp.units
-        .get_mut(&UnitType::new("TANK"))
+        .get_mut(&UnitType::new("tank"))
         .unwrap()
         .base_stats
         .base_move_speed = 0.0001;
     gp.units
-        .get_mut(&UnitType::new("TANK"))
+        .get_mut(&UnitType::new("tank"))
         .unwrap()
         .base_stats
         .base_attack_speed = 0.0001;
@@ -287,13 +287,13 @@ fn base_move_speed_carries_overflow_initiative_between_steps() {
     let p1 = Player::new(1, Team::TEAM_1, gp.clone());
     let p2 = Player::new(2, Team::TEAM_2, gp.clone());
     let warrior = microautochess::unit::Unit::new(
-        UnitType::new("WARRIOR"),
+        UnitType::new("warrior"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
     );
     let tank = microautochess::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         UnitRarity::COMMON,
         Team::TEAM_2,
         gp.clone(),
@@ -348,7 +348,7 @@ fn unit_special_effects_apply_passive_listener() {
 
     let mut gp = GameParams::default();
     let test_ut = UnitType::new("PASSIVE_TEST");
-    let mut entry = gp.units[&UnitType::new("WARRIOR")].clone();
+    let mut entry = gp.units[&UnitType::new("warrior")].clone();
     entry.name = "Passive Test".into();
     entry.symbol = "PT".into();
     entry.traits.clear();
@@ -379,7 +379,7 @@ fn unit_special_effects_apply_passive_listener() {
     let base_attack = u.borrow().get_attack_damage();
     let basic_ad = u.borrow().get_basic_ad();
     let enemy = microautochess::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         UnitRarity::COMMON,
         Team::TEAM_2,
         gp.clone(),
@@ -411,14 +411,14 @@ fn zero_max_mana_units_attack_instead_of_cast_loop() {
 
     let mut gp = GameParams::default();
     let zero_ut = UnitType::new("ZERO_MANA_TEST");
-    let mut entry = gp.units[&UnitType::new("WARRIOR")].clone();
+    let mut entry = gp.units[&UnitType::new("warrior")].clone();
     entry.name = "Zero Mana Test".into();
     entry.symbol = "ZM".into();
     entry.traits.clear();
     entry.rarity = Some(UnitRarity::COMMON);
     entry.shop_order = Some(98);
     entry.base_stats.max_mana = 0.0;
-    entry.base_stats.spell_name = "noop_mana_consume".into();
+    entry.base_stats.spell_name = "empty_cast".into();
     gp.units.insert(zero_ut, entry);
     gp.validate().unwrap();
     let gp = Rc::new(gp);
@@ -427,7 +427,7 @@ fn zero_max_mana_units_attack_instead_of_cast_loop() {
     let p2 = Player::new(2, Team::TEAM_2, gp.clone());
     let u = microautochess::unit::Unit::new(zero_ut, UnitRarity::COMMON, Team::TEAM_1, gp.clone());
     let enemy = microautochess::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         UnitRarity::COMMON,
         Team::TEAM_2,
         gp.clone(),
@@ -458,8 +458,8 @@ fn engine_fork_isolation_and_determinism() {
     let p1 = Player::new(1, Team::TEAM_1, gp.clone());
     let p2 = Player::new(2, Team::TEAM_2, gp.clone());
     for (ut, pos, team, player) in [
-        (UnitType::new("WARRIOR"), (3, 3), Team::TEAM_1, &p1),
-        (UnitType::new("ARCHER"), (3, 4), Team::TEAM_2, &p2),
+        (UnitType::new("warrior"), (3, 3), Team::TEAM_1, &p1),
+        (UnitType::new("archer"), (3, 4), Team::TEAM_2, &p2),
     ] {
         let u = microautochess::unit::Unit::new(ut, UnitRarity::COMMON, team, gp.clone());
         player.borrow_mut().units_on_board.insert(pos, Some(u.clone()));

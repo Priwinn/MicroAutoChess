@@ -26,7 +26,7 @@ fn pve_round_structure_and_loot() {
     let mut gp = GameParams::default();
     gp.initial_player_gold = 50;
     gp.pve_rounds[0].monsters = vec![microautochess::params::PveMonsterSpawn {
-        unit_type: UnitType::new("ARCHER"),
+        unit_type: UnitType::new("archer"),
         count: 1,
         level: 1,
     }];
@@ -59,7 +59,7 @@ fn weak_pve_params(components: i32) -> GameParams {
     let mut gp = GameParams::default();
     gp.initial_player_gold = 50;
     gp.pve_rounds[0].monsters = vec![microautochess::params::PveMonsterSpawn {
-        unit_type: UnitType::new("ARCHER"),
+        unit_type: UnitType::new("archer"),
         count: 1,
         level: 1,
     }];
@@ -158,7 +158,7 @@ fn pve_monsters_are_standalone_and_weak() {
             assert_eq!(spawn.level, 1, "monsters must not inherit star multipliers");
             assert!(!shoppable.contains(&spawn.unit_type), "monster {:?} must not be in the shop pool", spawn.unit_type);
             let stats = &gp.units[&spawn.unit_type].base_stats;
-            let warrior = &gp.units[&UnitType::new("WARRIOR")].base_stats;
+            let warrior = &gp.units[&UnitType::new("warrior")].base_stats;
             assert!(stats.basic_ad < warrior.basic_ad, "{:?} attack {} must be weaker than Warrior {}", spawn.unit_type, stats.basic_ad, warrior.basic_ad);
             assert!(stats.crit_rate < warrior.crit_rate, "{:?} crit must be below champion baseline", spawn.unit_type);
         }
@@ -178,13 +178,13 @@ fn pve_monster_formation_positions_match_preview() {
     let f = pve_monster_formation(&gp, &board, Team::TEAM_1, 1);
     let want = board.get_initial_positions(Team::TEAM_2);
     assert_eq!(f.len(), 2);
-    assert!(f.iter().all(|(ut, lvl, _)| *ut == UnitType::new("MINION") && *lvl == 1));
+    assert!(f.iter().all(|(ut, lvl, _)| *ut == UnitType::new("minion") && *lvl == 1));
     assert_eq!(f[0].2, want[0]);
     assert_eq!(f[1].2, want[1]);
     // Round 11 (Stone Golems) vs displayed TEAM_2: three Stone Golems on TEAM_1 home half.
     let f = pve_monster_formation(&gp, &board, Team::TEAM_2, 11);
     assert_eq!(f.len(), 3);
-    assert!(f.iter().all(|(ut, _, _)| *ut == UnitType::new("STONE_GOLEM")));
+    assert!(f.iter().all(|(ut, _, _)| *ut == UnitType::new("stone_golem")));
     assert!(f.iter().all(|(_, _, p)| p.1 < gp.board_size.1 / 2));
     // PvP rounds have no monster formation.
     assert!(pve_monster_formation(&gp, &board, Team::TEAM_1, 5).is_empty());
@@ -224,7 +224,7 @@ fn pve_game_buy_place_sell_and_loss_retry() {
     assert!(budget0 >= 1);
 
     // Buy a warrior (cost 1 for COMMON) → bench has a unit, budget drops.
-    assert!(game.buy(UnitType::new("WARRIOR")));
+    assert!(game.buy(UnitType::new("warrior")));
     assert_eq!(game.manager.player_budget, budget0 - 1);
     assert!(game.player.borrow().bench.values().any(|u| u.is_some()));
 
@@ -257,12 +257,12 @@ fn pve_game_victory_path() {
     use microautochess::pve_game::{PvEGame, PvEPhase};
     use std::collections::BTreeMap;
     let mut units = BTreeMap::new();
-    units.insert((0, 0), UnitType::new("ARCHER"));
+    units.insert((0, 0), UnitType::new("archer"));
     let level = LevelConfig::new((7, 8), units, 0, "hex");
     let mut game = PvEGame::new_with_levels(vec![level], microautochess::params::GameParams::default());
     // Give the player three level-3 tanks on the board.
     for pos in [(2, 5), (3, 6), (4, 5)] {
-        let u = microautochess::unit::Unit::new(UnitType::new("TANK"), UnitRarity::COMMON, Team::TEAM_2, params());
+        let u = microautochess::unit::Unit::new(UnitType::new("tank"), UnitRarity::COMMON, Team::TEAM_2, params());
         u.borrow_mut().level = 3;
         game.board.borrow_mut().place_board_unit(&u, pos);
     }
@@ -283,8 +283,8 @@ fn pve_game_drag_bench_to_bench_and_board() {
     use microautochess::pve::level1;
     use microautochess::pve_game::{PvEGame, Selection};
     let mut game = PvEGame::new_with_levels(vec![level1()], microautochess::params::GameParams::default());
-    assert!(game.buy(UnitType::new("WARRIOR")));
-    assert!(game.buy(UnitType::new("ARCHER")));
+    assert!(game.buy(UnitType::new("warrior")));
+    assert!(game.buy(UnitType::new("archer")));
     // Drag bench 0 -> bench 1 (occupied: swaps via player_move_unit).
     game.selected = Some(Selection::Bench(0));
     assert!(game.move_selected_to_bench(1));
@@ -307,7 +307,7 @@ fn pve_game_board_full_message_is_not_wrong_half() {
     let mut game = PvEGame::new_with_levels(vec![level1()], microautochess::params::GameParams::default());
     // Level 1 budget is 3; buy three distinct COMMON units (cost 1 each) so
     // no star-up merge happens, then place all three: board is full (3/3).
-    for ut in [UnitType::new("WARRIOR"), UnitType::new("ARCHER"), UnitType::new("MAGE")] {
+    for ut in [UnitType::new("warrior"), UnitType::new("archer"), UnitType::new("mage")] {
         assert!(game.buy(ut), "buy {ut:?}");
     }
     for (bench_idx, cell) in [(0, (3, 6)), (1, (2, 6)), (2, (4, 6))] {
@@ -315,7 +315,7 @@ fn pve_game_board_full_message_is_not_wrong_half() {
         assert!(game.move_selected_to_board(cell), "place at {cell:?}: {}", game.last_message);
     }
     game.manager.add_budget(2);
-    assert!(game.buy(UnitType::new("TANK")));
+    assert!(game.buy(UnitType::new("tank")));
     game.click_bench(0);
     assert_eq!(game.selected, Some(Selection::Bench(0)));
     // Empty own-half cell, but the board is at level capacity.
@@ -335,8 +335,8 @@ fn pve_unit_detail_and_trait_summaries() {
     use microautochess::pve::level1;
     use microautochess::pve_game::{PvEGame, Selection};
     let mut game = PvEGame::new_with_levels(vec![level1()], microautochess::params::GameParams::default());
-    assert!(game.buy(UnitType::new("WARRIOR")));
-    assert!(game.buy(UnitType::new("TANK")));
+    assert!(game.buy(UnitType::new("warrior")));
+    assert!(game.buy(UnitType::new("tank")));
     game.selected = Some(Selection::Bench(0));
     assert!(game.move_selected_to_board((2, 6)));
     game.selected = Some(Selection::Bench(1));
@@ -345,7 +345,7 @@ fn pve_unit_detail_and_trait_summaries() {
     let warrior = game.player.borrow().units_on_board[&(2, 6)].clone().unwrap();
     // Equip a Warrior's Blade directly (prep-time detail lists it; attack bonus
     // applies via status effects at combat start, as in C#).
-    warrior.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(Item::new(ItemKind::new("WARRIORS_BLADE")))));
+    warrior.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(Item::new(ItemKind::new("warriors_blade")))));
     let d = game.unit_detail(&warrior);
     assert_eq!(d.spell_name, "Whirl Slash");
     assert!(d.spell_description.contains("adjacent"), "desc: {}", d.spell_description);
@@ -369,10 +369,10 @@ fn pve_damage_stats_and_speed_controls() {
     use microautochess::pve_game::{PvEGame, PvEPhase};
     use std::collections::BTreeMap;
     let mut units = BTreeMap::new();
-    units.insert((0, 0), UnitType::new("ARCHER"));
+    units.insert((0, 0), UnitType::new("archer"));
     let level = LevelConfig::new((7, 8), units, 0, "hex");
     let mut game = PvEGame::new_with_levels(vec![level], microautochess::params::GameParams::default());
-    let u = microautochess::unit::Unit::new(UnitType::new("TANK"), UnitRarity::COMMON, Team::TEAM_2, params());
+    let u = microautochess::unit::Unit::new(UnitType::new("tank"), UnitRarity::COMMON, Team::TEAM_2, params());
     u.borrow_mut().level = 3;
     game.board.borrow_mut().place_board_unit(&u, (3, 6));
     game.player.borrow_mut().units_on_board.insert((3, 6), Some(u.clone()));
@@ -415,7 +415,7 @@ fn pve_enemy_units_move_during_combat() {
     use microautochess::pve_game::{PvEGame, PvEPhase};
     let mut game = PvEGame::new_with_levels(vec![level1()], microautochess::params::GameParams::default());
     // Player tank near the bottom; leave a gap so the enemy must walk.
-    let u = microautochess::unit::Unit::new(UnitType::new("TANK"), UnitRarity::COMMON, Team::TEAM_2, params());
+    let u = microautochess::unit::Unit::new(UnitType::new("tank"), UnitRarity::COMMON, Team::TEAM_2, params());
     game.board.borrow_mut().place_board_unit(&u, (3, 6));
     game.start_combat();
     let enemy_tank_pos = |g: &PvEGame| {
@@ -424,7 +424,7 @@ fn pve_enemy_units_move_during_combat() {
             .units_on_board
             .values()
             .flatten()
-            .find(|x| x.borrow().unit_type == UnitType::new("TANK"))
+            .find(|x| x.borrow().unit_type == UnitType::new("tank"))
             .and_then(|x| x.borrow().position)
     };
     let start = enemy_tank_pos(&game).expect("enemy tank positioned");
@@ -460,7 +460,7 @@ fn pve_tank_grid_enemy_advances_without_stacking() {
         assert_eq!(occupied, 28, "enemy tanks must all be placed in cells");
     }
     for pos in [(3, 6), (2, 6), (4, 6)] {
-        let u = microautochess::unit::Unit::new(UnitType::new("TANK"), UnitRarity::COMMON, Team::TEAM_2, params());
+        let u = microautochess::unit::Unit::new(UnitType::new("tank"), UnitRarity::COMMON, Team::TEAM_2, params());
         game.board.borrow_mut().place_board_unit(&u, pos);
     }
     game.start_combat();

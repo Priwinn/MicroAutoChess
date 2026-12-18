@@ -154,6 +154,7 @@ pub struct TraitBreakpoint {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TraitDefinition {
+    #[serde(default)]
     pub trait_type: TraitType,
     #[serde(default)]
     pub name: String,

@@ -9,7 +9,7 @@ ratio: 0.15
 boardSize: [7, 8]
 name: Warrior's Blade
 units:
-  WARRIOR:
+  warrior:
     name: Warrior
     baseStats:
       health: 1200
@@ -17,7 +17,7 @@ units:
 pveRounds:
   - name: Minions I
     monsters:
-      - unitType: MINION
+      - unitType: minion
         count: 2
         level: 1
     gold: 2
@@ -30,8 +30,8 @@ emptyList: []
     assert_eq!(v["flag"], true);
     assert_eq!(v["boardSize"], serde_json::json!([7, 8]));
     assert_eq!(v["name"], "Warrior's Blade");
-    assert_eq!(v["units"]["WARRIOR"]["baseStats"]["health"], 1200);
-    assert_eq!(v["pveRounds"][0]["monsters"][0]["unitType"], "MINION");
+    assert_eq!(v["units"]["warrior"]["baseStats"]["health"], 1200);
+    assert_eq!(v["pveRounds"][0]["monsters"][0]["unitType"], "minion");
     assert_eq!(v["pveRounds"][0]["monsters"][0]["count"], 2);
     assert_eq!(v["pveRounds"][0]["gold"], 2);
     assert_eq!(v["emptyMap"], serde_json::json!({}));
@@ -73,24 +73,25 @@ fn parses_hydra_root_and_group_configs() {
     let pool = parse_yaml_value(include_str!("../../../../configs/conf/variant/pool.yaml")).unwrap();
     assert_eq!(pool["interestCap"], 8);
     // Registry entries are individual YAML files holding the object directly.
-    let item = parse_yaml_value(include_str!("../../../../configs/conf/game/items/default/WARRIORS_BLADE.yaml")).unwrap();
-    assert_eq!(item["itemType"], "WARRIORS_BLADE");
+    let item = parse_yaml_value(include_str!("../../../../configs/conf/game/items/default/warriors_blade.yaml")).unwrap();
+    assert!(item.get("itemType").is_none());
     assert_eq!(item["name"], "Warrior's Blade");
     assert_eq!(item["glyph"], "SWORD");
-    let deathblade = parse_yaml_value(include_str!("../../../../configs/conf/game/items/default/KINGSBANE.yaml")).unwrap();
-    assert_eq!(deathblade["recipe"], serde_json::json!(["WARRIORS_BLADE", "WARRIORS_BLADE"]));
-    assert_eq!(deathblade["name"], "Kingsbane");
-    let trait_def = parse_yaml_value(include_str!("../../../../configs/conf/game/traits/default/BULWARK.yaml")).unwrap();
-    assert_eq!(trait_def["traitType"], "BULWARK");
-    let unit = parse_yaml_value(include_str!("../../../../configs/conf/game/units/default/WARRIOR.yaml")).unwrap();
+    let kingsbane = parse_yaml_value(include_str!("../../../../configs/conf/game/items/default/kingsbane.yaml")).unwrap();
+    assert_eq!(kingsbane["recipe"], serde_json::json!(["warriors_blade", "warriors_blade"]));
+    assert_eq!(kingsbane["name"], "Kingsbane");
+    let trait_def = parse_yaml_value(include_str!("../../../../configs/conf/game/traits/default/bulwark.yaml")).unwrap();
+    assert!(trait_def.get("traitType").is_none());
+    assert_eq!(trait_def["name"], "Bulwark");
+    let unit = parse_yaml_value(include_str!("../../../../configs/conf/game/units/default/warrior.yaml")).unwrap();
     assert_eq!(unit["name"], "Warrior");
     assert_eq!(unit["symbol"], "W");
-    assert_eq!(unit["roles"], serde_json::json!(["FIGHTER"]));
+    assert_eq!(unit["roles"], serde_json::json!(["fighter"]));
     assert_eq!(unit["shopOrder"], 0);
     assert_eq!(unit["baseStats"]["health"], 1200);
-    assert_eq!(unit["traits"], serde_json::json!(["BULWARK", "QUICKBLADE"]));
+    assert_eq!(unit["traits"], serde_json::json!(["bulwark", "quickblade"]));
     assert_eq!(unit["rarity"], "COMMON");
-    let spell = parse_yaml_value(include_str!("../../../../configs/conf/game/spells/default/single_target_magic_damage_splash.yaml")).unwrap();
+    let spell = parse_yaml_value(include_str!("../../../../configs/conf/game/spells/default/cinder_orb.yaml")).unwrap();
     assert_eq!(spell["name"], "Cinder Orb");
     assert_eq!(spell["target"]["kind"], "CURRENT_TARGET");
     assert_eq!(spell["effects"][0]["kind"], "DAMAGE");

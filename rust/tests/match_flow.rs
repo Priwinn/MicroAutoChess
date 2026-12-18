@@ -287,43 +287,43 @@ fn observation_exposes_opponent_bench_inventory_traits_and_equip_legals() {
     // P1: bench Warrior holding a Warrior's Blade (+15 attack).
     let p1 = mgr.get_player(1);
     let team1 = p1.borrow().team;
-    let warrior = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, team1, gp.clone());
+    let warrior = microautochess::unit::Unit::new(UnitType::new("warrior"), UnitRarity::COMMON, team1, gp.clone());
     warrior.borrow_mut().position = Some((-(team1 as i32), 0));
     warrior
         .borrow_mut()
         .equipped_items
-        .push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("WARRIORS_BLADE")))));
+        .push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("warriors_blade")))));
     p1.borrow_mut().bench.insert(0, Some(warrior));
     // P1 inventory: a Linked Mail to equip.
     p1.borrow_mut()
         .item_inventory
-        .push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("LINKED_MAIL")))));
+        .push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("linked_mail")))));
 
     // P2 (opponent): bench Warrior + a Warrior's Blade in inventory.
     let p2 = mgr.get_player(2);
     let team2 = p2.borrow().team;
-    let opp_warrior = microautochess::unit::Unit::new(UnitType::new("WARRIOR"), UnitRarity::COMMON, team2, gp.clone());
+    let opp_warrior = microautochess::unit::Unit::new(UnitType::new("warrior"), UnitRarity::COMMON, team2, gp.clone());
     opp_warrior.borrow_mut().position = Some((-(team2 as i32), 0));
     p2.borrow_mut().bench.insert(0, Some(opp_warrior));
     p2.borrow_mut()
         .item_inventory
-        .push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("WARRIORS_BLADE")))));
+        .push(Rc::new(std::cell::RefCell::new(Item::new(ItemT::new("warriors_blade")))));
 
     let obs = mgr.get_observation_for_player(1);
     assert!(obs.carousel.is_none(), "no carousel state outside carousel phase");
 
     // Own bench unit: traits exposed.
     let mine = obs.bench[0].clone().expect("P1 bench warrior");
-    assert_eq!(mine.traits, vec!["BULWARK".to_string(), "QUICKBLADE".to_string()]);
+    assert_eq!(mine.traits, vec!["bulwark".to_string(), "quickblade".to_string()]);
     assert_eq!(mine.max_health, 1200.0);
-    assert_eq!(mine.items, vec!["WARRIORS_BLADE".to_string()]);
+    assert_eq!(mine.items, vec!["warriors_blade".to_string()]);
 
     // Opponent: bench and inventory exposed.
     let opp = obs.opponents.iter().find(|o| o.player_id == 2).expect("opponent P2");
     let opp_bench = opp.bench[0].clone().expect("P2 bench warrior");
-    assert_eq!(opp_bench.unit_type, "WARRIOR");
-    assert_eq!(opp_bench.traits, vec!["BULWARK".to_string(), "QUICKBLADE".to_string()]);
-    assert_eq!(opp.item_inventory, vec!["WARRIORS_BLADE".to_string()]);
+    assert_eq!(opp_bench.unit_type, "warrior");
+    assert_eq!(opp_bench.traits, vec!["bulwark".to_string(), "quickblade".to_string()]);
+    assert_eq!(opp.item_inventory, vec!["warriors_blade".to_string()]);
 
     // Legal actions include item usage: equip inventory[0] onto the warrior.
     let legal = mgr.get_legal_actions(1);
@@ -441,15 +441,15 @@ fn baseline_bot_carousel_picks_follow_their_strategies() {
         item: Some(ItemType::new(item)),
     };
     let entries = vec![
-        entry("WARRIOR", UnitRarity::COMMON, "WARRIORS_BLADE"),       // score 11
-        entry("MAGE", UnitRarity::UNCOMMON, "HUNTSMAN_BOW"),      // score 21
-        entry("TANK", UnitRarity::RARE, "LINKED_MAIL"),           // score 31
-        entry("ASSASSIN", UnitRarity::COMMON, "LIMITLESS_EDGE"),  // score 13 (combined)
+        entry("warrior", UnitRarity::COMMON, "warriors_blade"),       // score 11
+        entry("mage", UnitRarity::UNCOMMON, "huntsman_bow"),      // score 21
+        entry("tank", UnitRarity::RARE, "linked_mail"),           // score 31
+        entry("assassin", UnitRarity::COMMON, "limitless_edge"),  // score 13 (combined)
     ];
 
     let mut focused = FocusedAIPlayer::new(
         1,
-        vec![UnitType::new("WARRIOR"), UnitType::new("MAGE")],
+        vec![UnitType::new("warrior"), UnitType::new("mage")],
         Some(1),
     );
     assert_eq!(
@@ -464,22 +464,22 @@ fn baseline_bot_carousel_picks_follow_their_strategies() {
         "Focused with empty target set takes the best overall entry"
     );
     let mut focused_fallback =
-        FocusedAIPlayer::new(1, vec![UnitType::new("ARCHER")], Some(1));
+        FocusedAIPlayer::new(1, vec![UnitType::new("archer")], Some(1));
     assert_eq!(
         focused_fallback.pick_carousel_entry(&entries),
         Some(2),
         "Focused falls back to best overall when no target type is present"
     );
 
-    let mut one = OneTrickAIPlayer::new(1, Some(UnitType::new("MAGE")), Some(1));
+    let mut one = OneTrickAIPlayer::new(1, Some(UnitType::new("mage")), Some(1));
     assert_eq!(one.pick_carousel_entry(&entries), Some(1));
-    let mut one_fallback = OneTrickAIPlayer::new(1, Some(UnitType::new("ARCHER")), Some(1));
+    let mut one_fallback = OneTrickAIPlayer::new(1, Some(UnitType::new("archer")), Some(1));
     assert_eq!(one_fallback.pick_carousel_entry(&entries), Some(2));
 
     let mut two = TwoTrickAIPlayer::new(
         1,
-        Some(UnitType::new("MAGE")),
-        Some(UnitType::new("ASSASSIN")),
+        Some(UnitType::new("mage")),
+        Some(UnitType::new("assassin")),
         Some(1),
     );
     assert_eq!(
@@ -489,8 +489,8 @@ fn baseline_bot_carousel_picks_follow_their_strategies() {
     );
     let mut two_fallback = TwoTrickAIPlayer::new(
         1,
-        Some(UnitType::new("ARCHER")),
-        Some(UnitType::new("DRAKE")),
+        Some(UnitType::new("archer")),
+        Some(UnitType::new("drake")),
         Some(1),
     );
     assert_eq!(two_fallback.pick_carousel_entry(&entries), Some(2));
@@ -521,7 +521,7 @@ fn baseline_bots_equip_inventory_items_and_combine() {
         let mgr = m.manager();
         let p1 = mgr.borrow().get_player(1);
         let unit = Unit::new(
-            UnitType::new("WARRIOR"),
+            UnitType::new("warrior"),
             UnitRarity::COMMON,
             Team::TEAM_1,
             gp.clone(),
@@ -529,7 +529,7 @@ fn baseline_bots_equip_inventory_items_and_combine() {
         unit.borrow_mut().position = Some((-1, 0));
         p1.borrow_mut().bench.insert(0, Some(unit.clone()));
         p1.borrow_mut().item_inventory.push(Rc::new(std::cell::RefCell::new(
-            Item::new(ItemType::new("WARRIORS_BLADE")),
+            Item::new(ItemType::new("warriors_blade")),
         )));
         m.prep_tick(None);
         assert_eq!(
@@ -539,7 +539,7 @@ fn baseline_bots_equip_inventory_items_and_combine() {
         );
         assert_eq!(
             unit.borrow().equipped_items[0].borrow().item_type,
-            ItemType::new("WARRIORS_BLADE")
+            ItemType::new("warriors_blade")
         );
         assert!(
             p1.borrow().item_inventory.is_empty(),
@@ -558,18 +558,18 @@ fn baseline_bots_equip_inventory_items_and_combine() {
     let mgr = m.manager();
     let p1 = mgr.borrow().get_player(1);
     let unit = Unit::new(
-        UnitType::new("WARRIOR"),
+        UnitType::new("warrior"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
     );
     unit.borrow_mut().position = Some((-1, 0));
     unit.borrow_mut().equipped_items.push(Rc::new(std::cell::RefCell::new(
-        Item::new(ItemType::new("WARRIORS_BLADE")),
+        Item::new(ItemType::new("warriors_blade")),
     )));
     p1.borrow_mut().bench.insert(0, Some(unit.clone()));
     p1.borrow_mut().item_inventory.push(Rc::new(std::cell::RefCell::new(
-        Item::new(ItemType::new("WARRIORS_BLADE")),
+        Item::new(ItemType::new("warriors_blade")),
     )));
     m.prep_tick(None);
     assert_eq!(
@@ -579,7 +579,7 @@ fn baseline_bots_equip_inventory_items_and_combine() {
     );
     assert_eq!(
         unit.borrow().equipped_items[0].borrow().item_type,
-        ItemType::new("KINGSBANE")
+        ItemType::new("kingsbane")
     );
     assert!(p1.borrow().item_inventory.is_empty());
 }

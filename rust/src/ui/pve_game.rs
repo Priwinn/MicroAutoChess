@@ -481,7 +481,7 @@ pub fn unit_detail_for(params: &Rc<GameParams>, unit: &crate::UnitRef) -> UnitDe
                         b.get_crit_rate(),
                         b.get_crit_dmg(),
                         sb.name.clone(),
-                        sb.description(),
+                        sb.description_for_unit(&b),
                     )
                 }
                 None => (

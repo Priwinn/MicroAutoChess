@@ -8,9 +8,9 @@ fn pve_units_return_after_lost_combat() {
     let mut game = PvEGame::new();
     // Mixed types so star-up merging doesn't confound the restore check.
     for (ut, pos) in [
-        (microautochess::types::UnitType::new("WARRIOR"), (1, 4)),
-        (microautochess::types::UnitType::new("ARCHER"), (3, 5)),
-        (microautochess::types::UnitType::new("TANK"), (5, 4)),
+        (microautochess::types::UnitType::new("warrior"), (1, 4)),
+        (microautochess::types::UnitType::new("archer"), (3, 5)),
+        (microautochess::types::UnitType::new("tank"), (5, 4)),
     ] {
         let u = microautochess::unit::Unit::new(
             ut,
@@ -108,4 +108,14 @@ fn cell_at_respects_hex_boundaries_at_midline() {
     // Bench slots resolve as bench, not board cells.
     let bench_center = layout.bench_rects[0].1.center();
     assert_eq!(bench_at(&layout, bench_center), Some(0));
+}
+
+#[test]
+fn unit_symbol_font_scales_down_for_three_letter_symbols() {
+    let r = 20.0;
+    let s1 = unit_symbol_font_size(r, "W");
+    let s2 = unit_symbol_font_size(r, "LM");
+    let s3 = unit_symbol_font_size(r, "CHA");
+    assert!(s1 > s2 && s2 > s3);
+    assert!(s3 >= 8.0);
 }

@@ -16,7 +16,7 @@ fn auto_battler_role_definitions_are_configurable_and_assigned() {
     let gp = GameParams::default();
     gp.validate().unwrap();
 
-    let tank = gp.role_definition("TANK").expect("TANK role");
+    let tank = gp.role_definition("tank").expect("TANK role");
     assert_eq!(tank.mana_per_attack, 5.0);
     assert!(tank.mana_from_damage_taken);
     assert_eq!(tank.pre_mitigation_mana_rate, 0.01);
@@ -26,45 +26,45 @@ fn auto_battler_role_definitions_are_configurable_and_assigned() {
     assert_eq!(tank.movement_priority, 0.0);
     assert_eq!(tank.omnivamp, 0.0);
 
-    let fighter = gp.role_definition("FIGHTER").expect("FIGHTER role");
+    let fighter = gp.role_definition("fighter").expect("FIGHTER role");
     assert_eq!(fighter.mana_per_attack, 10.0);
     assert_eq!(fighter.omnivamp, 0.1);
     assert_eq!(fighter.movement_priority, 1.0);
     assert!(!fighter.mana_from_damage_taken);
 
-    let reaper = gp.role_definition("REAPER").expect("REAPER role");
+    let reaper = gp.role_definition("reaper").expect("REAPER role");
     assert_eq!(reaper.mana_per_attack, 10.0);
     assert_eq!(reaper.targeting_priority, -1.0);
     assert_eq!(reaper.movement_priority, 1.0);
     assert!(!reaper.mana_from_damage_taken);
 
-    let carry = gp.role_definition("CARRY").expect("CARRY role");
+    let carry = gp.role_definition("carry").expect("CARRY role");
     assert_eq!(carry.mana_per_attack, 10.0);
     assert_eq!(carry.mana_regen_per_second, 0.0);
     assert_eq!(carry.movement_priority, 0.0);
     // The registry uses the wiki's team-role keys; Marksman/Assassin are the
     // wiki's combined-role labels for Carry/Reaper.
     assert!(gp.role_definition("MARKSMAN").is_none());
-    assert!(gp.role_definition("ASSASSIN").is_none());
+    assert!(gp.role_definition("assassin").is_none());
     assert_eq!(gp.role_definitions.len(), 6);
 
-    let caster = gp.role_definition("CASTER").expect("CASTER role");
+    let caster = gp.role_definition("caster").expect("CASTER role");
     assert_eq!(caster.mana_per_attack, 7.0);
     assert_eq!(caster.mana_regen_per_second, 2.0);
     assert_eq!(caster.movement_priority, 0.0);
     assert!(!caster.mana_from_damage_taken);
 
-    let specialist = gp.role_definition("SPECIALIST").expect("SPECIALIST role");
+    let specialist = gp.role_definition("specialist").expect("SPECIALIST role");
     assert_eq!(specialist.mana_per_attack, 0.0);
     assert_eq!(specialist.movement_priority, 0.0);
 
-    assert!(gp.unit_has_role(&UnitType::new("TANK"), "TANK"));
-    assert!(gp.unit_has_role(&UnitType::new("WARRIOR"), "FIGHTER"));
-    assert!(gp.unit_has_role(&UnitType::new("ASSASSIN"), "REAPER"));
-    assert!(gp.unit_has_role(&UnitType::new("ARCHER"), "CARRY"));
-    assert!(gp.unit_has_role(&UnitType::new("FOREST_ARCHER"), "CARRY"));
-    assert!(gp.unit_has_role(&UnitType::new("MAGE"), "CASTER"));
-    assert!(gp.unit_has_role(&UnitType::new("LIGHTNING_MAGE"), "CASTER"));
+    assert!(gp.unit_has_role(&UnitType::new("tank"), "tank"));
+    assert!(gp.unit_has_role(&UnitType::new("warrior"), "fighter"));
+    assert!(gp.unit_has_role(&UnitType::new("assassin"), "reaper"));
+    assert!(gp.unit_has_role(&UnitType::new("archer"), "carry"));
+    assert!(gp.unit_has_role(&UnitType::new("forest_archer"), "carry"));
+    assert!(gp.unit_has_role(&UnitType::new("mage"), "caster"));
+    assert!(gp.unit_has_role(&UnitType::new("lightning_mage"), "caster"));
 
     // Custom roles are pure config: adding a role and assigning it to a unit
     // drives mana/rules without code changes.
@@ -87,12 +87,12 @@ fn auto_battler_role_definitions_are_configurable_and_assigned() {
     );
     custom
         .units
-        .get_mut(&UnitType::new("ASSASSIN"))
+        .get_mut(&UnitType::new("assassin"))
         .unwrap()
         .roles = vec!["BRUISER".into()];
     let custom = Rc::new(custom);
     let u = microautochess::unit::Unit::new(
-        UnitType::new("ASSASSIN"),
+        UnitType::new("assassin"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         custom.clone(),
@@ -107,16 +107,16 @@ fn auto_battler_role_definitions_are_configurable_and_assigned() {
 
     // Invalid role configs are rejected.
     let mut bad = GameParams::default();
-    bad.role_definitions.get_mut("TANK").unwrap().mana_per_attack = -1.0;
+    bad.role_definitions.get_mut("tank").unwrap().mana_per_attack = -1.0;
     assert!(bad.validate().unwrap_err().contains("manaPerAttack"));
     let mut bad = GameParams::default();
-    bad.role_definitions.get_mut("CASTER").unwrap().mana_regen_per_second = -1.0;
+    bad.role_definitions.get_mut("caster").unwrap().mana_regen_per_second = -1.0;
     assert!(bad.validate().unwrap_err().contains("manaRegenPerSecond"));
     let mut bad = GameParams::default();
-    bad.role_definitions.get_mut("TANK").unwrap().targeting_priority = f64::NAN;
+    bad.role_definitions.get_mut("tank").unwrap().targeting_priority = f64::NAN;
     assert!(bad.validate().unwrap_err().contains("targetingPriority"));
     let mut bad = GameParams::default();
-    bad.role_definitions.get_mut("FIGHTER").unwrap().movement_priority = f64::INFINITY;
+    bad.role_definitions.get_mut("fighter").unwrap().movement_priority = f64::INFINITY;
     assert!(bad.validate().unwrap_err().contains("movementPriority"));
 }
 
@@ -126,11 +126,11 @@ fn role_mana_generation_attack_damage_and_regen_are_config_driven() {
 
     // Per-attack mana: Tank 5, Fighter/Reaper/Carry 10, Caster 7.
     for (ut, want) in [
-        ("TANK", 5.0),
-        ("WARRIOR", 10.0),
-        ("ASSASSIN", 10.0),
-        ("ARCHER", 10.0),
-        ("MAGE", 7.0),
+        ("tank", 5.0),
+        ("warrior", 10.0),
+        ("assassin", 10.0),
+        ("archer", 10.0),
+        ("mage", 7.0),
     ] {
         let u = microautochess::unit::Unit::new(
             UnitType::new(ut),
@@ -146,8 +146,8 @@ fn role_mana_generation_attack_damage_and_regen_are_config_driven() {
 
     // Specialist default has no generic mana generation (unique per unit).
     let mut spec_gp = GameParams::default();
-    let mut spec_entry = spec_gp.units[&UnitType::new("WARRIOR")].clone();
-    spec_entry.roles = vec!["SPECIALIST".into()];
+    let mut spec_entry = spec_gp.units[&UnitType::new("warrior")].clone();
+    spec_entry.roles = vec!["specialist".into()];
     spec_gp.units.insert(UnitType::new("SPEC_TEST"), spec_entry);
     let spec_gp = Rc::new(spec_gp);
     let spec = microautochess::unit::Unit::new(
@@ -162,14 +162,14 @@ fn role_mana_generation_attack_damage_and_regen_are_config_driven() {
 
     // Caster generates 2 mana per second; other roles do not.
     let caster = microautochess::unit::Unit::new(
-        UnitType::new("MAGE"),
+        UnitType::new("mage"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
     );
     assert!((caster.borrow().get_mana_regen() - 2.0).abs() < 1e-9);
     let fighter = microautochess::unit::Unit::new(
-        UnitType::new("WARRIOR"),
+        UnitType::new("warrior"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
@@ -183,13 +183,13 @@ fn role_mana_generation_attack_damage_and_regen_are_config_driven() {
     let p1 = Player::new(1, Team::TEAM_1, gp.clone());
     let p2 = Player::new(2, Team::TEAM_2, gp.clone());
     let mage = microautochess::unit::Unit::new(
-        UnitType::new("MAGE"),
+        UnitType::new("mage"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
     );
     let tank = microautochess::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         UnitRarity::COMMON,
         Team::TEAM_2,
         gp.clone(),
@@ -209,7 +209,7 @@ fn role_mana_generation_attack_damage_and_regen_are_config_driven() {
 
     // Damage-taken mana: Tank yes (with 42.5/hit cap), others no.
     let tank = microautochess::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
@@ -226,7 +226,7 @@ fn role_mana_generation_attack_damage_and_regen_are_config_driven() {
     assert!((tank.borrow().current_mana - 4.0).abs() < 1e-9, "tank mana {}", tank.borrow().current_mana);
 
     let tank2 = microautochess::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
@@ -241,7 +241,7 @@ fn role_mana_generation_attack_damage_and_regen_are_config_driven() {
     microautochess::unit::Unit::take_damage(&tank2, huge, None, "Test");
     assert!((tank2.borrow().current_mana - 42.5).abs() < 1e-9, "capped tank mana {}", tank2.borrow().current_mana);
 
-    for ut in ["WARRIOR", "ASSASSIN", "MAGE"] {
+    for ut in ["warrior", "assassin", "mage"] {
         let u = microautochess::unit::Unit::new(
             UnitType::new(ut),
             UnitRarity::COMMON,
@@ -262,7 +262,7 @@ fn role_mana_generation_attack_damage_and_regen_are_config_driven() {
     // Role fields are configurable per role.
     let mut custom = GameParams::default();
     {
-        let role = custom.role_definitions.get_mut("TANK").unwrap();
+        let role = custom.role_definitions.get_mut("tank").unwrap();
         role.mana_per_attack = 9.0;
         role.pre_mitigation_mana_rate = 0.0;
         role.post_mitigation_mana_rate = 0.5;
@@ -270,7 +270,7 @@ fn role_mana_generation_attack_damage_and_regen_are_config_driven() {
     }
     let custom = Rc::new(custom);
     let tank3 = microautochess::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         custom,
@@ -358,20 +358,20 @@ fn role_targeting_priority_breaks_equal_distance_ties() {
     // Equal-distance tiebreak: Tank > Fighter/Carry/Caster/Specialist > Reaper.
     for _ in 0..8 {
         assert_eq!(
-            attacker_target(gp.clone(), "MAGE", "TANK", "ASSASSIN"),
-            UnitType::new("TANK")
+            attacker_target(gp.clone(), "mage", "tank", "assassin"),
+            UnitType::new("tank")
         );
     }
-    assert_eq!(attacker_target(gp.clone(), "MAGE", "TANK", "WARRIOR"), UnitType::new("TANK"));
-    assert_eq!(attacker_target(gp.clone(), "MAGE", "WARRIOR", "ASSASSIN"), UnitType::new("WARRIOR"));
-    assert_eq!(attacker_target(gp.clone(), "MAGE", "MAGE", "ASSASSIN"), UnitType::new("MAGE"));
+    assert_eq!(attacker_target(gp.clone(), "mage", "tank", "warrior"), UnitType::new("tank"));
+    assert_eq!(attacker_target(gp.clone(), "mage", "warrior", "assassin"), UnitType::new("warrior"));
+    assert_eq!(attacker_target(gp.clone(), "mage", "mage", "assassin"), UnitType::new("mage"));
 
     // Overriding role targetingPriority changes the outcome without code changes.
     let mut custom = GameParams::default();
-    custom.role_definitions.get_mut("TANK").unwrap().targeting_priority = -5.0;
-    custom.role_definitions.get_mut("REAPER").unwrap().targeting_priority = 5.0;
+    custom.role_definitions.get_mut("tank").unwrap().targeting_priority = -5.0;
+    custom.role_definitions.get_mut("reaper").unwrap().targeting_priority = 5.0;
     let custom = Rc::new(custom);
-    assert_eq!(attacker_target(custom, "MAGE", "TANK", "ASSASSIN"), UnitType::new("ASSASSIN"));
+    assert_eq!(attacker_target(custom, "mage", "tank", "assassin"), UnitType::new("assassin"));
 }
 
 #[test]
@@ -385,12 +385,12 @@ fn role_targeting_uses_distance_then_priority_before_l2() {
         assert_eq!(
             attacker_target_at(
                 gp.clone(),
-                "MAGE",
+                "mage",
                 (3, 3),
-                ("WARRIOR", (3, 4)),
-                ("TANK", (5, 3)),
+                ("warrior", (3, 4)),
+                ("tank", (5, 3)),
             ),
-            UnitType::new("TANK")
+            UnitType::new("tank")
         );
     }
 
@@ -399,24 +399,24 @@ fn role_targeting_uses_distance_then_priority_before_l2() {
     assert_eq!(
         attacker_target_at(
             gp.clone(),
-            "MAGE",
+            "mage",
             (3, 3),
-            ("ASSASSIN", (3, 4)),
-            ("WARRIOR", (5, 3)),
+            ("assassin", (3, 4)),
+            ("warrior", (5, 3)),
         ),
-        UnitType::new("WARRIOR")
+        UnitType::new("warrior")
     );
 
     // Equal priority falls through to L2 distance: the closer Archer wins.
     assert_eq!(
         attacker_target_at(
             gp.clone(),
-            "MAGE",
+            "mage",
             (3, 3),
-            ("ARCHER", (3, 4)),
-            ("WARRIOR", (5, 3)),
+            ("archer", (3, 4)),
+            ("warrior", (5, 3)),
         ),
-        UnitType::new("ARCHER")
+        UnitType::new("archer")
     );
 
     // An out-of-range Tank has greater path distance, so it never beats an
@@ -424,12 +424,12 @@ fn role_targeting_uses_distance_then_priority_before_l2() {
     assert_eq!(
         attacker_target_at(
             gp.clone(),
-            "MAGE",
+            "mage",
             (0, 0),
-            ("WARRIOR", (0, 1)),
-            ("TANK", (6, 7)),
+            ("warrior", (0, 1)),
+            ("tank", (6, 7)),
         ),
-        UnitType::new("WARRIOR")
+        UnitType::new("warrior")
     );
 }
 
@@ -477,16 +477,16 @@ fn role_movement_priority_controls_order_and_incoming_move_sets_up_attack() {
     // when the group B unit has higher attack speed.
     let mut gp = GameParams::default();
     gp.units
-        .get_mut(&UnitType::new("WARRIOR"))
+        .get_mut(&UnitType::new("warrior"))
         .unwrap()
         .base_stats
         .base_attack_speed = 0.1;
     gp.units
-        .get_mut(&UnitType::new("TANK"))
+        .get_mut(&UnitType::new("tank"))
         .unwrap()
         .base_stats
         .base_attack_speed = 5.0;
-    let (mut engine, a, b) = contested_move_engine(Rc::new(gp), "WARRIOR", "TANK");
+    let (mut engine, a, b) = contested_move_engine(Rc::new(gp), "warrior", "tank");
     let a_move = engine
         .action_queue
         .iter()
@@ -517,14 +517,14 @@ fn role_movement_priority_controls_order_and_incoming_move_sets_up_attack() {
 
     // Same role group: higher effective attack speed is planned first (Ice
     // Tank 0.85 vs Tank 0.8; both are TANK group B, range 1).
-    let (engine, a, b) = contested_move_engine(params(), "TANK", "ICE_TANK");
+    let (engine, a, b) = contested_move_engine(params(), "tank", "ice_tank");
     assert_eq!(move_target(&engine, &b), Some((3, 4)));
     assert!(move_target(&engine, &a).is_none());
 
     // Config override changes contested-move order without code changes.
     let mut custom = GameParams::default();
-    custom.role_definitions.get_mut("TANK").unwrap().movement_priority = 2.0;
-    let (engine, a, b) = contested_move_engine(Rc::new(custom), "WARRIOR", "TANK");
+    custom.role_definitions.get_mut("tank").unwrap().movement_priority = 2.0;
+    let (engine, a, b) = contested_move_engine(Rc::new(custom), "warrior", "tank");
     assert_eq!(move_target(&engine, &b), Some((3, 4)));
     assert!(move_target(&engine, &a).is_none());
 }
@@ -532,7 +532,7 @@ fn role_movement_priority_controls_order_and_incoming_move_sets_up_attack() {
 #[test]
 fn role_config_roundtrips_through_json_and_rejects_invalid_values() {
     let mut gp = GameParams::default();
-    gp.role_definitions.get_mut("FIGHTER").unwrap().omnivamp = 0.25;
+    gp.role_definitions.get_mut("fighter").unwrap().omnivamp = 0.25;
     gp.role_definitions.insert(
         "SKIRMISHER".into(),
         RoleDefinition {
@@ -551,13 +551,13 @@ fn role_config_roundtrips_through_json_and_rejects_invalid_values() {
     );
     gp.validate().unwrap();
     let reloaded = GameParams::load_from_json_str(&gp.to_json()).unwrap();
-    assert_eq!(reloaded.role_definitions["FIGHTER"].omnivamp, 0.25);
+    assert_eq!(reloaded.role_definitions["fighter"].omnivamp, 0.25);
     assert_eq!(reloaded.role_definitions["SKIRMISHER"].mana_per_attack, 8.0);
     assert_eq!(reloaded.role_definitions["SKIRMISHER"].targeting_priority, 2.0);
     assert_eq!(reloaded.role_definitions["SKIRMISHER"].movement_priority, 3.0);
 
     let mut bad = GameParams::default();
-    bad.role_definitions.get_mut("FIGHTER").unwrap().omnivamp = -0.1;
+    bad.role_definitions.get_mut("fighter").unwrap().omnivamp = -0.1;
     assert!(bad.validate().unwrap_err().contains("roleDefinitions"));
 }
 
@@ -566,13 +566,13 @@ fn existing_role_effects_apply_in_combat_damage_events() {
     // Fighter built-in omnivamp heals on damage dealt; Tank has none.
     let gp = params();
     let fighter = microautochess::unit::Unit::new(
-        UnitType::new("WARRIOR"),
+        UnitType::new("warrior"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         gp.clone(),
     );
     let victim = microautochess::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         UnitRarity::COMMON,
         Team::TEAM_2,
         gp.clone(),

@@ -238,6 +238,8 @@ pub enum StatusEffectType {
     STAT_BUFF,
     /// Granted trigger listeners (cause/effect events); ticks down like a buff.
     CAUSE_EFFECTS,
+    /// Named stackable/consumable mark debuff (e.g. detonation or stack-amp).
+    MARK,
 }
 
 /// Shared effect tags used by spell, item, and trait buffs/debuffs.
@@ -264,6 +266,11 @@ pub enum StatusTag {
     Unit,
     Aura,
     Trigger,
+    Mark,
+    /// Unit's basic attacks adapt between physical and magic based on higher AD vs SP.
+    AdaptiveAttacks,
+    /// Unit's attack speed is locked to base attack speed (used when converting bonus AS to another stat).
+    FixedAttackSpeed,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -285,6 +292,9 @@ pub enum StatType {
     WOUND,
     ATTACK_DAMAGE_REDUCTION,
     DAMAGE_AMP_VS_TANK,
+    FLAT_DAMAGE_REDUCTION,
+    ATTACK_RANGE,
+    MOVE_SPEED,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]

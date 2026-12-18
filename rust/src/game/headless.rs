@@ -37,11 +37,20 @@ pub fn normalize_kind(kind: &str) -> String {
 }
 
 pub fn create_bot(player_id: i32, kind: &str, seed: Option<i32>) -> Box<dyn AIPlayerTrait> {
+    create_bot_with_params(player_id, kind, seed, &crate::params::default_params())
+}
+
+pub fn create_bot_with_params(
+    player_id: i32,
+    kind: &str,
+    seed: Option<i32>,
+    params: &GameParams,
+) -> Box<dyn AIPlayerTrait> {
     match normalize_kind(kind).as_str() {
         "Random" => Box::new(RandomAIPlayer::new(player_id, seed)),
         "Focused" => Box::new(FocusedAIPlayer::new(player_id, Vec::new(), seed)),
-        "OneTrick" => Box::new(OneTrickAIPlayer::new(player_id, None, seed)),
-        "TwoTrick" => Box::new(TwoTrickAIPlayer::new(player_id, None, None, seed)),
+        "OneTrick" => Box::new(OneTrickAIPlayer::new_with_params(player_id, None, seed, params)),
+        "TwoTrick" => Box::new(TwoTrickAIPlayer::new_with_params(player_id, None, None, seed, params)),
         other => panic!("Unknown bot kind '{other}' (expected Random/Focused/OneTrick/TwoTrick)"),
     }
 }
@@ -217,7 +226,7 @@ impl HeadlessMatch {
                     bots.insert(s.player_id, Box::new(DtoAgentPlayer::new(s.player_id, manager.clone(), pol)));
                 }
                 _ => {
-                    bots.insert(s.player_id, create_bot(s.player_id, &kind, s.seed));
+                    bots.insert(s.player_id, create_bot_with_params(s.player_id, &kind, s.seed, &params));
                 }
             }
         }

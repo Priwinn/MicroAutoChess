@@ -30,6 +30,8 @@ pub struct Spell {
     pub target_range: i32,
     pub last_chain_positions: Vec<Pos>,
     pub original_target: Option<Weak<RefCell<crate::unit::Unit>>>,
+    /// Number of top-level casts executed during the current round (reset on round_reset).
+    pub cast_count: i32,
 }
 
 impl Spell {
@@ -56,6 +58,7 @@ impl Spell {
             target_range,
             last_chain_positions: Vec::new(),
             original_target: None,
+            cast_count: 0,
         }
     }
 
@@ -134,17 +137,206 @@ impl Spell {
         self.definition.effects.iter().find(|e| e.kind == kind)
     }
 
-    fn template_value(&self, key: &str) -> Option<String> {
+    fn nth_effect(&self, kind: SpellEffectKind, one_based: usize) -> Option<&SpellEffectConfig> {
+        if one_based == 0 {
+            return None;
+        }
+        self.definition
+            .effects
+            .iter()
+            .filter(|e| e.kind == kind)
+            .nth(one_based - 1)
+    }
+
+    fn effective_level(&self, unit: Option<&crate::unit::Unit>) -> i32 {
+        unit.map(|u| u.level.max(1)).unwrap_or(self.level.max(1))
+    }
+
+    fn scaled_value_at(
+        values_by_star: &[f64],
+        base: f64,
+        per_level: f64,
+        level: i32,
+    ) -> f64 {
+        if values_by_star.is_empty() {
+            Self::scaled_f(base, per_level, level)
+        } else {
+            let idx = (level.max(1) - 1) as usize;
+            values_by_star[idx.min(values_by_star.len() - 1)]
+        }
+    }
+
+    fn caster_ratio_bonus_for_unit(
+        effect: &SpellEffectConfig,
+        unit: Option<&crate::unit::Unit>,
+        level: i32,
+    ) -> f64 {
+        match unit {
+            Some(u) => {
+                let mut total = effect.attack_damage_base.at_level(level) * u.get_attack_damage() / 100.0
+                    + effect.spell_power_base.at_level(level) * u.get_spell_power() / 100.0
+                    + effect.max_health_ratio.at_level(level) * u.get_max_health()
+                    + effect.defense_ratio.at_level(level) * u.get_defense()
+                    + effect.resistance_ratio.at_level(level) * u.get_resistance();
+                if effect.adaptive_higher_stat {
+                    let ab = effect.adaptive_base.at_level(level);
+                    if u.get_ad() >= u.get_spell_power() {
+                        total += ab * u.get_attack_damage() / 100.0;
+                    } else {
+                        total += ab * u.get_spell_power() / 100.0;
+                    }
+                }
+                total
+            }
+            None => {
+                effect.attack_damage_base.at_level(level)
+                    + effect.spell_power_base.at_level(level)
+                    + if effect.adaptive_higher_stat {
+                        effect.adaptive_base.at_level(level)
+                    } else {
+                        0.0
+                    }
+            }
+        }
+    }
+
+    fn spec_scaled_value_for_unit(
+        spec: &crate::items::EffectSpec,
+        unit: Option<&crate::unit::Unit>,
+        level: i32,
+    ) -> f64 {
+        let base = if spec.values_by_star.is_empty() {
+            spec.value
+        } else {
+            let idx = (level.max(1) - 1) as usize;
+            spec.values_by_star[idx.min(spec.values_by_star.len() - 1)]
+        };
+        match unit {
+            Some(u) => {
+                let caster_bonus = spec.attack_damage_base.at_level(level) * u.get_attack_damage() / 100.0
+                    + spec.spell_power_base.at_level(level) * u.get_spell_power() / 100.0
+                    + spec.max_health_ratio.at_level(level) * u.get_max_health()
+                    + spec.defense_ratio.at_level(level) * u.get_defense()
+                    + spec.resistance_ratio.at_level(level) * u.get_resistance();
+                let pct_part = if spec.value_pct > 0.0
+                    && matches!(
+                        spec.kind,
+                        crate::items::EffectKind::HEAL_SELF
+                            | crate::items::EffectKind::SHIELD_SELF
+                            | crate::items::EffectKind::DAMAGE_TARGET
+                    )
+                {
+                    spec.value_pct * u.get_max_health()
+                } else {
+                    0.0
+                };
+                base + caster_bonus + pct_part
+            }
+            None => {
+                base + spec.attack_damage_base.at_level(level)
+                    + spec.spell_power_base.at_level(level)
+            }
+        }
+    }
+
+    fn effect_numeric_value(
+        &self,
+        e: &SpellEffectConfig,
+        unit: Option<&crate::unit::Unit>,
+        level: i32,
+    ) -> f64 {
+        let (base_field, per_level_field) = match e.kind {
+            SpellEffectKind::DAMAGE => (e.base_damage, e.damage_per_level),
+            SpellEffectKind::DOT => (e.damage_per_tick, e.damage_per_tick_per_level),
+            _ => (e.amount, e.amount_per_level),
+        };
+        let raw = Self::scaled_value_at(&e.values_by_star, base_field, per_level_field, level)
+            * self.spell_power
+            + Self::caster_ratio_bonus_for_unit(e, unit, level);
+        if e.kind == SpellEffectKind::SHIELD {
+            let amp = unit.map(|u| 1.0 + u.get_heal_amp()).unwrap_or(1.0);
+            raw.max(0.0) * amp
+        } else {
+            raw
+        }
+    }
+
+    fn bonus_stat_hits_for_unit(
+        effect: &SpellEffectConfig,
+        unit: Option<&crate::unit::Unit>,
+    ) -> i32 {
+        let (Some(bonus), Some(b)) = (&effect.hits_per_bonus_stat, unit) else {
+            return 0;
+        };
+        if bonus.step <= 0.0 || !bonus.step.is_finite() {
+            return 0;
+        }
+        let bonus_val = match bonus.stat {
+            StatType::ATTACK_SPEED => {
+                let base = b.get_base_attack_speed().max(1e-6);
+                (b.get_attack_speed() / base - 1.0).max(0.0)
+            }
+            StatType::AD => (b.get_ad() - b.base_stats.ad).max(0.0),
+            StatType::SPELL_POWER => (b.get_spell_power() - b.base_stats.spell_power).max(0.0),
+            StatType::DEFENSE => (b.get_defense() - b.base_stats.defense).max(0.0),
+            StatType::RESISTANCE => (b.get_resistance() - b.base_stats.resistance).max(0.0),
+            StatType::HEALTH => (b.get_max_health() - b.base_stats.health).max(0.0),
+            _ => 0.0,
+        };
+        (bonus_val / bonus.step).floor().max(0.0) as i32
+    }
+
+    fn template_value(&self, key: &str, unit: Option<&crate::unit::Unit>) -> Option<String> {
+        let level = self.effective_level(unit);
+        if let Some(rest) = key.strip_prefix("damage_") {
+            if let Ok(n) = rest.parse::<usize>() {
+                let e = self.nth_effect(SpellEffectKind::DAMAGE, n)?;
+                let v = self.effect_numeric_value(e, unit, level).max(0.0);
+                return Some((v.round() as i32).to_string());
+            }
+        }
+        if let Some(rest) = key.strip_prefix("effect_") {
+            if let Ok(n) = rest.parse::<usize>() {
+                if n >= 1 {
+                    let e = self.definition.effects.get(n - 1)?;
+                    let v = self.effect_numeric_value(e, unit, level);
+                    return Some((v.round() as i32).to_string());
+                }
+            }
+        }
+        if let Some(rest) = key.strip_prefix("passive_") {
+            let parts: Vec<&str> = rest.split('_').collect();
+            let p_idx = parts.first().and_then(|s| s.parse::<usize>().ok())?;
+            let e_idx = parts
+                .get(1)
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(1);
+            if p_idx >= 1 && e_idx >= 1 {
+                let spec = self
+                    .definition
+                    .passives
+                    .get(p_idx - 1)?
+                    .effects
+                    .get(e_idx - 1)?;
+                let v = Self::spec_scaled_value_for_unit(spec, unit, level);
+                return Some((v.round() as i32).to_string());
+            }
+        }
+        if let Some(rest) = key.strip_prefix("grant_") {
+            if let Ok(e_idx) = rest.parse::<usize>() {
+                if e_idx >= 1 {
+                    let grant = self.first_effect(SpellEffectKind::GRANT_CAUSE_EFFECTS)?;
+                    let spec = grant.special_effects.first()?.effects.get(e_idx - 1)?;
+                    let v = Self::spec_scaled_value_for_unit(spec, unit, level);
+                    return Some((v.round() as i32).to_string());
+                }
+            }
+        }
         match key {
             "damage" => {
                 let e = self.first_effect(SpellEffectKind::DAMAGE)?;
-                let v = Self::scaled_value(
-                    self,
-                    &e.values_by_star,
-                    e.base_damage,
-                    e.damage_per_level,
-                ) * self.spell_power;
-                Some((v as i32).to_string())
+                let v = self.effect_numeric_value(e, unit, level).max(0.0);
+                Some((v.round() as i32).to_string())
             }
             "splash_damage" => {
                 let e = self
@@ -152,14 +344,15 @@ impl Spell {
                     .effects
                     .iter()
                     .find(|e| e.kind == SpellEffectKind::DAMAGE && e.splash_ratio > 0.0)?;
-                let v = Self::scaled_value(
-                    self,
-                    &e.values_by_star,
-                    e.base_damage,
-                    e.damage_per_level,
-                ) * self.spell_power
-                    * e.splash_ratio;
-                Some((v as i32).to_string())
+                let v = self.effect_numeric_value(e, unit, level).max(0.0) * e.splash_ratio;
+                Some((v.round() as i32).to_string())
+            }
+            "hit_count" => {
+                let e = self.first_effect(SpellEffectKind::DAMAGE)?;
+                let hits = ((e.hit_count.at_level(level).round() as i32).max(1)
+                    + Self::bonus_stat_hits_for_unit(e, unit))
+                .max(1);
+                Some(hits.to_string())
             }
             "bounces" => {
                 let e = self
@@ -167,7 +360,7 @@ impl Spell {
                     .effects
                     .iter()
                     .find(|e| e.kind == SpellEffectKind::DAMAGE && e.chain_bounces > 0)?;
-                Some(Self::scaled_i(e.chain_bounces, e.chain_bounces_per_level, self.level).to_string())
+                Some(Self::scaled_i(e.chain_bounces, e.chain_bounces_per_level, level).to_string())
             }
             "damage_reduction_pct" => {
                 let e = self
@@ -179,40 +372,30 @@ impl Spell {
             }
             "shield_amount" => {
                 let e = self.first_effect(SpellEffectKind::SHIELD)?;
-                let v = Self::scaled_value(
-                    self,
-                    &e.values_by_star,
-                    e.amount,
-                    e.amount_per_level,
-                ) * self.spell_power;
-                Some((v as i32).to_string())
+                let v = self.effect_numeric_value(e, unit, level).max(0.0);
+                Some((v.round() as i32).to_string())
             }
             "shield_duration" => {
                 let e = self.first_effect(SpellEffectKind::SHIELD)?;
                 let secs = Self::scaled_f(
                     e.duration_secs,
                     e.duration_per_level_secs,
-                    self.level,
+                    level,
                 );
                 Some(Self::fmt_seconds(secs))
             }
             "heal_amount" => {
                 let e = self.first_effect(SpellEffectKind::HEAL)?;
-                let v = Self::scaled_value(
-                    self,
-                    &e.values_by_star,
-                    e.amount,
-                    e.amount_per_level,
-                ) * self.spell_power;
-                Some((v as i32).to_string())
+                let v = self.effect_numeric_value(e, unit, level).max(0.0);
+                Some((v.round() as i32).to_string())
             }
             "buff_pct" => {
                 let e = self.first_effect(SpellEffectKind::STAT_BUFF)?;
-                let v = Self::scaled_value(
-                    self,
+                let v = Self::scaled_value_at(
                     &e.values_by_star,
                     e.amount,
                     e.amount_per_level,
+                    level,
                 ) * 100.0;
                 Some(format!("{v:.1}"))
             }
@@ -221,7 +404,7 @@ impl Spell {
                 let secs = Self::scaled_f(
                     e.duration_secs,
                     e.duration_per_level_secs,
-                    self.level,
+                    level,
                 );
                 Some(Self::fmt_seconds(secs))
             }
@@ -236,13 +419,8 @@ impl Spell {
             }
             "dot_damage" => {
                 let e = self.first_effect(SpellEffectKind::DOT)?;
-                let v = Self::scaled_value(
-                    self,
-                    &e.values_by_star,
-                    e.damage_per_tick,
-                    e.damage_per_tick_per_level,
-                ) * self.spell_power;
-                Some((v as i32).to_string())
+                let v = self.effect_numeric_value(e, unit, level).max(0.0);
+                Some((v.round() as i32).to_string())
             }
             "tick_interval" => {
                 let e = self.first_effect(SpellEffectKind::DOT)?;
@@ -253,7 +431,7 @@ impl Spell {
                 let secs = Self::scaled_f(
                     e.duration_secs,
                     e.duration_per_level_secs,
-                    self.level,
+                    level,
                 );
                 Some(Self::fmt_seconds(secs))
             }
@@ -266,15 +444,9 @@ impl Spell {
         }
     }
 
-    /// Description generated from the spell's configured template with live
-    /// level-scaled effect values substituted.
-    pub fn description(&self) -> String {
-        let template = &self.definition.description;
-        if template.trim().is_empty() {
-            return format!("Casts {}.", self.name);
-        }
+    fn expand_template(&self, template: &str, unit: Option<&crate::unit::Unit>) -> String {
         let mut out = String::new();
-        let mut rest = template.as_str();
+        let mut rest = template;
         while let Some(start) = rest.find('{') {
             out.push_str(&rest[..start]);
             let after = &rest[start + 1..];
@@ -284,7 +456,7 @@ impl Spell {
                 continue;
             };
             let key = &after[..end];
-            if let Some(v) = self.template_value(key) {
+            if let Some(v) = self.template_value(key, unit) {
                 out.push_str(&v);
             } else {
                 out.push('{');
@@ -295,6 +467,33 @@ impl Spell {
         }
         out.push_str(rest);
         out
+    }
+
+    /// Description generated from the spell's configured passive/active
+    /// templates with live level-scaled effect values substituted.
+    pub fn description(&self) -> String {
+        self.render_description(None)
+    }
+
+    /// Description generated with live caster-stat scaling (AD, SP, max HP,
+    /// Armor, MR, bonus AS, star level) substituted into `{placeholder}` fields.
+    pub fn description_for_unit(&self, unit: &crate::unit::Unit) -> String {
+        self.render_description(Some(unit))
+    }
+
+    fn render_description(&self, unit: Option<&crate::unit::Unit>) -> String {
+        let passive_tpl = self.definition.passive_description.trim();
+        let active_tpl = self.definition.description.trim();
+        match (passive_tpl.is_empty(), active_tpl.is_empty()) {
+            (true, true) => format!("Casts {}.", self.name),
+            (true, false) => self.expand_template(active_tpl, unit),
+            (false, true) => format!("Passive: {}", self.expand_template(passive_tpl, unit)),
+            (false, false) => format!(
+                "Passive: {}\nActive: {}",
+                self.expand_template(passive_tpl, unit),
+                self.expand_template(active_tpl, unit)
+            ),
+        }
     }
 
     pub fn target_unit(&self) -> Option<UnitRef> {
@@ -320,6 +519,7 @@ impl Spell {
             target_range: self.target_range,
             last_chain_positions: self.last_chain_positions.clone(),
             original_target: self.original_target.clone(),
+            cast_count: self.cast_count,
         }))
     }
 
@@ -329,6 +529,7 @@ impl Spell {
         self.target_range = self.definition.target.initial_range;
         self.last_chain_positions.clear();
         self.original_target = None;
+        self.cast_count = 0;
     }
 
     pub fn update_level(&mut self, new_level: i32) {
@@ -403,6 +604,70 @@ impl Spell {
                 self.set_target(Some(pick));
                 true
             }
+            SpellTargetKind::HIGHEST_DAMAGE_DEALT_ENEMY => {
+                let st = source.borrow().team;
+                let mut best: Option<(f64, i32, UnitRef)> = None;
+                for u in board.borrow().all_units() {
+                    let (alive, team, id, dealt) = {
+                        let b = u.borrow();
+                        (b.is_alive(), b.team, b.id, b.damage_dealt_this_combat)
+                    };
+                    if !alive || team == st {
+                        continue;
+                    }
+                    let better = match &best {
+                        None => true,
+                        Some((bd, bid, _)) => {
+                            dealt > *bd + 1e-9 || ((dealt - *bd).abs() <= 1e-9 && id < *bid)
+                        }
+                    };
+                    if better {
+                        best = Some((dealt, id, u));
+                    }
+                }
+                let pick = best.map(|(_, _, u)| u);
+                let ok = pick.is_some();
+                self.set_target(pick);
+                ok
+            }
+            SpellTargetKind::FARTHEST_ENEMY_IN_RANGE => {
+                let Some(sp) = source.borrow().position else { return false };
+                let st = source.borrow().team;
+                let max_r = self.target_range.max(0) as f64;
+                let mut best_in_range: Option<(f64, i32, UnitRef)> = None;
+                let mut best_any: Option<(f64, i32, UnitRef)> = None;
+                for u in board.borrow().all_units() {
+                    let (alive, team, id, pos) = {
+                        let b = u.borrow();
+                        (b.is_alive(), b.team, b.id, b.position)
+                    };
+                    if !alive || team == st {
+                        continue;
+                    }
+                    let Some(up) = pos else { continue };
+                    let d = board.borrow().l1_distance(sp, up);
+                    let better_any = match &best_any {
+                        None => true,
+                        Some((bd, bid, _)) => d > *bd + 1e-9 || ((d - *bd).abs() <= 1e-9 && id < *bid),
+                    };
+                    if better_any {
+                        best_any = Some((d, id, u.clone()));
+                    }
+                    if max_r <= 0.0 || d <= max_r + 1e-9 {
+                        let better = match &best_in_range {
+                            None => true,
+                            Some((bd, bid, _)) => d > *bd + 1e-9 || ((d - *bd).abs() <= 1e-9 && id < *bid),
+                        };
+                        if better {
+                            best_in_range = Some((d, id, u));
+                        }
+                    }
+                }
+                let pick = best_in_range.or(best_any).map(|(_, _, u)| u);
+                let ok = pick.is_some();
+                self.set_target(pick);
+                ok
+            }
         }
     }
 
@@ -463,6 +728,7 @@ impl Spell {
             SpellEffectTarget::ENEMIES_IN_RANGE_OF_TARGET => {
                 let Some(t) = selected else { return Vec::new() };
                 let Some(tp) = t.borrow().position else { return Vec::new() };
+                let primary_id = if effect.exclude_primary { Some(t.borrow().id) } else { None };
                 let st = source.borrow().team;
                 board
                     .borrow()
@@ -470,7 +736,7 @@ impl Spell {
                     .into_iter()
                     .filter(|u| {
                         let b = u.borrow();
-                        b.is_alive() && b.team != st
+                        b.is_alive() && b.team != st && primary_id != Some(b.id)
                     })
                     .collect()
             }
@@ -511,7 +777,649 @@ impl Spell {
                 }
                 best.map(|(_, _, u)| vec![u]).unwrap_or_default()
             }
+            SpellEffectTarget::N_NEAREST_ENEMIES => {
+                let Some(sp) = source.borrow().position else { return Vec::new() };
+                let st = source.borrow().team;
+                let primary_id = if effect.exclude_primary {
+                    selected.map(|u| u.borrow().id)
+                } else {
+                    None
+                };
+                let mut candidates: Vec<(i32, f64, i32, UnitRef)> = Vec::new();
+                for u in board.borrow().all_units() {
+                    let (alive, team, id, pos, has_pref_mark) = {
+                        let b = u.borrow();
+                        let hm = effect
+                            .prefer_without_mark_key
+                            .as_deref()
+                            .map(|k| {
+                                b.active_status_effects.iter().any(|e| {
+                                    e.effect_type == StatusEffectType::MARK
+                                        && e.mark_key.as_deref() == Some(k)
+                                        && !e.is_expired()
+                                })
+                            })
+                            .unwrap_or(false);
+                        (b.is_alive(), b.team, b.id, b.position, hm)
+                    };
+                    if !alive || team == st || primary_id == Some(id) {
+                        continue;
+                    }
+                    let Some(up) = pos else { continue };
+                    let d = board.borrow().l1_distance(sp, up);
+                    candidates.push((if has_pref_mark { 1 } else { 0 }, d, id, u));
+                }
+                candidates.sort_by(|a, b| {
+                    a.0.cmp(&b.0)
+                        .then_with(|| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+                        .then_with(|| a.2.cmp(&b.2))
+                });
+                if effect.max_targets > 0 {
+                    candidates.truncate(effect.max_targets as usize);
+                }
+                candidates.into_iter().map(|(_, _, _, u)| u).collect()
+            }
+            SpellEffectTarget::ALL_ENEMIES => {
+                let st = source.borrow().team;
+                let mut enemies: Vec<(i32, UnitRef)> = board
+                    .borrow()
+                    .all_units()
+                    .into_iter()
+                    .filter_map(|u| {
+                        let (alive, team, id) = {
+                            let b = u.borrow();
+                            (b.is_alive(), b.team, b.id)
+                        };
+                        if alive && team != st {
+                            Some((id, u))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                enemies.sort_by_key(|(id, _)| *id);
+                enemies.into_iter().map(|(_, u)| u).collect()
+            }
+            SpellEffectTarget::N_NEAREST_ALLIES => {
+                let Some(sp) = source.borrow().position else { return Vec::new() };
+                let (st, sid) = {
+                    let b = source.borrow();
+                    (b.team, b.id)
+                };
+                let mut candidates: Vec<(f64, i32, UnitRef)> = Vec::new();
+                for u in board.borrow().all_units() {
+                    let (alive, team, id, pos) = {
+                        let b = u.borrow();
+                        (b.is_alive(), b.team, b.id, b.position)
+                    };
+                    if !alive || team != st || (!effect.include_caster && id == sid) {
+                        continue;
+                    }
+                    let Some(up) = pos else { continue };
+                    let d = board.borrow().l1_distance(sp, up);
+                    candidates.push((d, id, u));
+                }
+                candidates.sort_by(|a, b| {
+                    a.0.partial_cmp(&b.0)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| a.1.cmp(&b.1))
+                });
+                if effect.max_targets > 0 {
+                    candidates.truncate(effect.max_targets as usize);
+                }
+                candidates.into_iter().map(|(_, _, u)| u).collect()
+            }
+            SpellEffectTarget::ENEMIES_IN_CONE => {
+                let Some(sp) = source.borrow().position else { return Vec::new() };
+                let st = source.borrow().team;
+                let primary_id = if effect.exclude_primary {
+                    selected.map(|u| u.borrow().id)
+                } else {
+                    None
+                };
+                let (dx, dy) = selected
+                    .and_then(|t| t.borrow().position)
+                    .map(|tp| ((tp.0 - sp.0) as f64, (tp.1 - sp.1) as f64))
+                    .unwrap_or((1.0, 0.0));
+                let dir_len = (dx * dx + dy * dy).sqrt().max(1e-6);
+                let (ux, uy) = (dx / dir_len, dy / dir_len);
+                let half_angle_rad = (effect.cone_angle_deg.clamp(1.0, 360.0) * 0.5).to_radians();
+                let cos_lim = half_angle_rad.cos();
+                let max_r = effect.radius.max(1) as f64;
+                let mut out: Vec<(i32, UnitRef)> = Vec::new();
+                for u in board.borrow().all_units() {
+                    let (alive, team, id, pos) = {
+                        let b = u.borrow();
+                        (b.is_alive(), b.team, b.id, b.position)
+                    };
+                    if !alive || team == st || primary_id == Some(id) {
+                        continue;
+                    }
+                    let Some(up) = pos else { continue };
+                    let d = board.borrow().l1_distance(sp, up);
+                    if d > max_r + 1e-9 {
+                        continue;
+                    }
+                    let (vx, vy) = ((up.0 - sp.0) as f64, (up.1 - sp.1) as f64);
+                    let vlen = (vx * vx + vy * vy).sqrt();
+                    if vlen < 1e-6 || (vx * ux + vy * uy) / vlen >= cos_lim - 1e-6 {
+                        out.push((id, u));
+                    }
+                }
+                out.sort_by_key(|(id, _)| *id);
+                out.into_iter().map(|(_, u)| u).collect()
+            }
+            SpellEffectTarget::ENEMIES_IN_LINE => {
+                let Some(sp) = source.borrow().position else { return Vec::new() };
+                let st = source.borrow().team;
+                let (dx, dy) = selected
+                    .and_then(|t| t.borrow().position)
+                    .map(|tp| ((tp.0 - sp.0) as f64, (tp.1 - sp.1) as f64))
+                    .unwrap_or((1.0, 0.0));
+                let dir_len = (dx * dx + dy * dy).sqrt().max(1e-6);
+                let (ux, uy) = (dx / dir_len, dy / dir_len);
+                let max_r = if effect.radius > 0 { effect.radius as f64 } else { 12.0 };
+                let width = effect.line_width.max(0.5);
+                let mut out: Vec<(f64, i32, UnitRef)> = Vec::new();
+                for u in board.borrow().all_units() {
+                    let (alive, team, id, pos) = {
+                        let b = u.borrow();
+                        (b.is_alive(), b.team, b.id, b.position)
+                    };
+                    if !alive || team == st {
+                        continue;
+                    }
+                    let Some(up) = pos else { continue };
+                    let (vx, vy) = ((up.0 - sp.0) as f64, (up.1 - sp.1) as f64);
+                    let proj = vx * ux + vy * uy;
+                    let perp = (vx * uy - vy * ux).abs();
+                    if proj >= -0.1 && proj <= max_r + 0.5 && perp <= width {
+                        out.push((proj, id, u));
+                    }
+                }
+                out.sort_by(|a, b| {
+                    a.0.partial_cmp(&b.0)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| a.1.cmp(&b.1))
+                });
+                out.into_iter().map(|(_, _, u)| u).collect()
+            }
+            SpellEffectTarget::ENEMIES_IN_BEST_LINE => {
+                let Some(sp) = source.borrow().position else { return Vec::new() };
+                let st = source.borrow().team;
+                let enemies: Vec<(i32, Pos, f64, UnitRef)> = board
+                    .borrow()
+                    .all_units()
+                    .into_iter()
+                    .filter_map(|u| {
+                        let b = u.borrow();
+                        if b.is_alive() && b.team != st {
+                            b.position.map(|p| (b.id, p, b.current_health, u.clone()))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                if enemies.is_empty() {
+                    return Vec::new();
+                }
+                let max_r = if effect.radius > 0 { effect.radius as f64 } else { 12.0 };
+                let width = effect.line_width.max(0.85);
+                let mut best_hits: Vec<(f64, i32, UnitRef)> = Vec::new();
+                let mut best_key: (usize, i32) = (0, i32::MAX);
+                for &(cand_id, cand_pos, _, _) in &enemies {
+                    let (dx, dy) = ((cand_pos.0 - sp.0) as f64, (cand_pos.1 - sp.1) as f64);
+                    let dlen = (dx * dx + dy * dy).sqrt().max(1e-6);
+                    let (ux, uy) = (dx / dlen, dy / dlen);
+                    let mut hits: Vec<(f64, i32, UnitRef)> = Vec::new();
+                    for (eid, epos, ehp, eu) in &enemies {
+                        let (vx, vy) = ((epos.0 - sp.0) as f64, (epos.1 - sp.1) as f64);
+                        let proj = vx * ux + vy * uy;
+                        let perp = (vx * uy - vy * ux).abs();
+                        if proj >= -0.1 && proj <= max_r + 0.5 && perp <= width {
+                            hits.push((*ehp, *eid, eu.clone()));
+                        }
+                    }
+                    let key = (hits.len(), cand_id);
+                    if key.0 > best_key.0 || (key.0 == best_key.0 && key.1 < best_key.1) {
+                        best_key = key;
+                        best_hits = hits;
+                    }
+                }
+                // Sort by highest current health desc, then id asc for deterministic top-N/skip-N splits.
+                best_hits.sort_by(|a, b| {
+                    b.0.partial_cmp(&a.0)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| a.1.cmp(&b.1))
+                });
+                let skip = effect.skip_targets.max(0) as usize;
+                let mut sliced: Vec<UnitRef> = best_hits.into_iter().skip(skip).map(|(_, _, u)| u).collect();
+                if effect.max_targets > 0 {
+                    sliced.truncate(effect.max_targets as usize);
+                }
+                sliced
+            }
+            SpellEffectTarget::ENEMIES_IN_X_SHAPE => {
+                let Some(t) = selected else { return Vec::new() };
+                let Some(tp) = t.borrow().position else { return Vec::new() };
+                let st = source.borrow().team;
+                let primary_id = if effect.exclude_primary { Some(t.borrow().id) } else { None };
+                let max_r = effect.radius.max(2);
+                let mut out: Vec<(i32, UnitRef)> = Vec::new();
+                for u in board.borrow().all_units() {
+                    let (alive, team, id, pos) = {
+                        let b = u.borrow();
+                        (b.is_alive(), b.team, b.id, b.position)
+                    };
+                    if !alive || team == st || primary_id == Some(id) {
+                        continue;
+                    }
+                    let Some(up) = pos else { continue };
+                    let dr = (up.0 - tp.0).abs();
+                    let dc = (up.1 - tp.1).abs();
+                    // Diagonal arms (dr == dc) or immediate cross within arm length.
+                    if dr <= max_r && dc <= max_r && (dr == dc || (dr == 0 && dc <= 1) || (dc == 0 && dr <= 1)) {
+                        out.push((id, u));
+                    }
+                }
+                out.sort_by_key(|(id, _)| *id);
+                out.into_iter().map(|(_, u)| u).collect()
+            }
+            SpellEffectTarget::ENEMY_BEHIND_LEAST_ITEMS => {
+                let Some(sp) = source.borrow().position else { return Vec::new() };
+                let st = source.borrow().team;
+                let (primary_id, primary_dist) = selected
+                    .and_then(|t| {
+                        let b = t.borrow();
+                        b.position.map(|tp| (Some(b.id), board.borrow().l1_distance(sp, tp)))
+                    })
+                    .unwrap_or((None, 0.0));
+                let mut behind: Vec<(usize, f64, i32, UnitRef)> = Vec::new();
+                let mut fallback: Vec<(usize, f64, i32, UnitRef)> = Vec::new();
+                for u in board.borrow().all_units() {
+                    let (alive, team, id, pos, items) = {
+                        let b = u.borrow();
+                        (b.is_alive(), b.team, b.id, b.position, b.equipped_items.len())
+                    };
+                    if !alive || team == st || primary_id == Some(id) {
+                        continue;
+                    }
+                    let Some(up) = pos else { continue };
+                    let d = board.borrow().l1_distance(sp, up);
+                    if d > primary_dist + 1e-9 {
+                        behind.push((items, d, id, u));
+                    } else {
+                        fallback.push((items, d, id, u));
+                    }
+                }
+                let pool = if !behind.is_empty() { &mut behind } else { &mut fallback };
+                pool.sort_by(|a, b| {
+                    a.0.cmp(&b.0)
+                        .then_with(|| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+                        .then_with(|| a.2.cmp(&b.2))
+                });
+                pool.first().map(|(_, _, _, u)| vec![u.clone()]).unwrap_or_default()
+            }
+            SpellEffectTarget::ENEMIES_WITH_MARK => {
+                let Some(key) = effect.mark_key.as_deref() else { return Vec::new() };
+                let st = source.borrow().team;
+                let mut out: Vec<(i32, UnitRef)> = board
+                    .borrow()
+                    .all_units()
+                    .into_iter()
+                    .filter_map(|u| {
+                        let b = u.borrow();
+                        let has = b.active_status_effects.iter().any(|e| {
+                            e.effect_type == StatusEffectType::MARK
+                                && e.mark_key.as_deref() == Some(key)
+                                && !e.is_expired()
+                        });
+                        if b.is_alive() && b.team != st && has {
+                            Some((b.id, u.clone()))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                out.sort_by_key(|(id, _)| *id);
+                out.into_iter().map(|(_, u)| u).collect()
+            }
         }
+    }
+
+    fn bonus_stat_hits(effect: &SpellEffectConfig, source: &UnitRef) -> i32 {
+        let Some(bonus) = &effect.hits_per_bonus_stat else {
+            return 0;
+        };
+        if bonus.step <= 0.0 || !bonus.step.is_finite() {
+            return 0;
+        }
+        let b = source.borrow();
+        let bonus_val = match bonus.stat {
+            StatType::ATTACK_SPEED => {
+                let base = b.get_base_attack_speed().max(1e-6);
+                (b.get_attack_speed() / base - 1.0).max(0.0)
+            }
+            StatType::AD => (b.get_ad() - b.base_stats.ad).max(0.0),
+            StatType::SPELL_POWER => (b.get_spell_power() - b.base_stats.spell_power).max(0.0),
+            StatType::DEFENSE => (b.get_defense() - b.base_stats.defense).max(0.0),
+            StatType::RESISTANCE => (b.get_resistance() - b.base_stats.resistance).max(0.0),
+            StatType::HEALTH => (b.get_max_health() - b.base_stats.health).max(0.0),
+            _ => 0.0,
+        };
+        (bonus_val / bonus.step).floor().max(0.0) as i32
+    }
+
+    fn apply_mark_to_unit(
+        &self,
+        unit: &UnitRef,
+        spell_name: &str,
+        mark_key: &str,
+        src_id: i32,
+        src_team: crate::types::Team,
+        duration: i32,
+        add_stacks: i32,
+        max_stacks: i32,
+        stacking: bool,
+        tags: &[StatusTag],
+        frame_number: i32,
+    ) {
+        if !unit.borrow().is_alive() {
+            return;
+        }
+        let mut u = unit.borrow_mut();
+        if let Some(existing) = u.active_status_effects.iter_mut().find(|e| {
+            e.effect_type == StatusEffectType::MARK
+                && e.mark_key.as_deref() == Some(mark_key)
+                && e.source_unit_id == src_id
+        }) {
+            if stacking {
+                let next = existing.stack_count + add_stacks.max(1);
+                existing.stack_count = if max_stacks > 0 {
+                    next.min(max_stacks)
+                } else {
+                    next
+                };
+            } else {
+                existing.stack_count = add_stacks.max(1);
+            }
+            existing.set_duration(duration);
+            existing.applied_frame = frame_number;
+            existing.add_tags(tags);
+            return;
+        }
+        let stacks = if max_stacks > 0 {
+            add_stacks.max(1).min(max_stacks)
+        } else {
+            add_stacks.max(1)
+        };
+        let mut mark = StatusEffect::create_mark(
+            spell_name, mark_key, src_id, src_team, duration, stacks,
+        )
+        .with_tags(tags);
+        mark.applied_frame = frame_number;
+        u.active_status_effects.push(mark);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn deal_damage_hit(
+        &mut self,
+        effect: &SpellEffectConfig,
+        target: &UnitRef,
+        mut hit_damage: f64,
+        dmg_type: DamageType,
+        crit: bool,
+        source: &UnitRef,
+        board: &BoardRef,
+        selected: Option<&UnitRef>,
+        frame_number: i32,
+        crit_rate: f64,
+        crit_dmg: f64,
+        can_crit: bool,
+        is_crit_roll: bool,
+        scale: f64,
+        grant_fx_cursor: &mut i32,
+        killed_primary: &mut bool,
+    ) -> f64 {
+        let (src_id, src_team, engine_fps) = {
+            let b = source.borrow();
+            (b.id, b.team, b.params.engine_fps)
+        };
+        let spell_name = self.name.clone();
+        // 1. Optional mark-stack damage amplification.
+        if effect.damage_amp_per_mark_stacks > 0.0 {
+            if let Some(key) = effect.mark_key.as_deref() {
+                let stacks: i32 = target
+                    .borrow()
+                    .active_status_effects
+                    .iter()
+                    .filter(|e| {
+                        e.effect_type == StatusEffectType::MARK
+                            && e.mark_key.as_deref() == Some(key)
+                            && !e.is_expired()
+                    })
+                    .map(|e| e.stack_count)
+                    .sum();
+                let step = effect.mark_stack_step.max(1);
+                let steps = (stacks / step) as f64;
+                if steps > 0.0 {
+                    hit_damage *= 1.0 + steps * effect.damage_amp_per_mark_stacks;
+                }
+            }
+        }
+        // 2. Optional mark detonation (consume mark for bonus damage; else apply mark).
+        let mut detonated = false;
+        if effect.mark_detonate_multiplier > 0.0 {
+            if let Some(key) = effect.mark_key.as_deref() {
+                let had_mark = {
+                    let mut tb = target.borrow_mut();
+                    let before = tb.active_status_effects.len();
+                    tb.active_status_effects.retain(|e| {
+                        !(e.effect_type == StatusEffectType::MARK
+                            && e.mark_key.as_deref() == Some(key)
+                            && !e.is_expired())
+                    });
+                    tb.active_status_effects.len() < before
+                };
+                if had_mark {
+                    hit_damage *= effect.mark_detonate_multiplier;
+                    detonated = true;
+                } else {
+                    let duration_secs = Self::scaled_f(
+                        effect.duration_secs,
+                        effect.duration_per_level_secs,
+                        self.level,
+                    );
+                    let duration = crate::params::duration_seconds_to_frames_at_fps(
+                        duration_secs,
+                        engine_fps,
+                    );
+                    let tags = self.effect_tags(&[StatusTag::Debuff, StatusTag::Mark], &effect.tags);
+                    self.apply_mark_to_unit(
+                        target, &spell_name, key, src_id, src_team, duration, 1,
+                        effect.max_stacks, false, &tags, frame_number,
+                    );
+                }
+            }
+        }
+
+        let was_alive = target.borrow().is_alive();
+        let target_pos = target.borrow().position;
+        if effect.damage_falloff_per_hex > 0.0 {
+            let epicenter = selected
+                .and_then(|s| s.borrow().position)
+                .or_else(|| source.borrow().position);
+            if let (Some(ep), Some(tp)) = (epicenter, target_pos) {
+                let dist = board.borrow().l1_distance(ep, tp);
+                let mult = (1.0 - dist * effect.damage_falloff_per_hex).max(0.10);
+                hit_damage *= mult;
+            }
+        }
+        if effect.vs_role_amp > 0.0 {
+            if let Some(role) = effect.vs_role_amp_role.as_deref() {
+                let tb = target.borrow();
+                if tb.params.unit_has_role(&tb.unit_type, role) {
+                    hit_damage *= 1.0 + effect.vs_role_amp;
+                }
+            }
+        }
+        let hp_ratio = effect.target_max_health_ratio.at_level(self.level);
+        if hp_ratio > 0.0 {
+            let sp_mult = if effect.scale_target_hp_by_sp {
+                source.borrow().get_spell_power() / 100.0
+            } else {
+                1.0
+            };
+            hit_damage += hp_ratio * target.borrow().get_max_health() * sp_mult * scale;
+        }
+        let dmg = Damage {
+            value: hit_damage,
+            frame_number,
+            dmg_type: Some(dmg_type),
+            crit,
+            spell_name: Some(spell_name.clone()),
+            origin: DamageOrigin::Spell,
+            armor_pen_pct: effect.armor_pen_pct,
+            mr_pen_pct: effect.mr_pen_pct,
+            ..Damage::new(hit_damage, frame_number)
+        };
+        let mut actual = crate::unit::Unit::take_damage(target, dmg, Some(source), &spell_name);
+
+        // Optional execute threshold check after hit damage.
+        let exec_base = effect.execute_threshold_pct.at_level(self.level);
+        let exec_sp = effect.execute_threshold_sp_scale.at_level(self.level);
+        if (exec_base > 0.0 || exec_sp > 0.0) && target.borrow().is_alive() {
+            let thresh = (exec_base + exec_sp * source.borrow().get_spell_power() / 100.0).clamp(0.0, 0.99);
+            let (cur, max_hp) = {
+                let tb = target.borrow();
+                (tb.current_health, tb.get_max_health())
+            };
+            if max_hp > 0.0 && cur / max_hp <= thresh {
+                let exec_dmg = Damage {
+                    value: cur + 1.0,
+                    frame_number,
+                    dmg_type: Some(DamageType::TRUE),
+                    spell_name: Some(spell_name.clone()),
+                    origin: DamageOrigin::Spell,
+                    ..Damage::new(cur + 1.0, frame_number)
+                };
+                actual += crate::unit::Unit::take_damage(target, exec_dmg, Some(source), &spell_name);
+            }
+        }
+
+        // 3. Per-hit nested effects (e.g. Armor/MR shred per hit, or applying a mark stack per missile).
+        for sub in &effect.on_hit_effects {
+            self.apply_single_effect(
+                sub, source, board, Some(target), frame_number,
+                crit_rate, crit_dmg, can_crit, is_crit_roll, scale,
+                grant_fx_cursor, killed_primary,
+            );
+        }
+        // 4. Detonation nested effects.
+        if detonated {
+            for sub in &effect.on_detonate_effects {
+                self.apply_single_effect(
+                    sub, source, board, Some(target), frame_number,
+                    crit_rate, crit_dmg, can_crit, is_crit_roll, scale,
+                    grant_fx_cursor, killed_primary,
+                );
+            }
+        }
+        // 5. On-kill effects & overkill spillover.
+        if was_alive && !target.borrow().is_alive() {
+            if selected.is_some_and(|s| Rc::ptr_eq(s, target)) {
+                *killed_primary = true;
+            }
+            for sub in &effect.on_kill_effects {
+                if sub.require_mark_detonated && !detonated {
+                    continue;
+                }
+                self.apply_single_effect(
+                    sub, source, board, Some(target), frame_number,
+                    crit_rate, crit_dmg, can_crit, is_crit_roll, scale,
+                    grant_fx_cursor, killed_primary,
+                );
+            }
+            if effect.excess_damage_targets > 0 {
+                let excess = (hit_damage - actual).max(0.0);
+                if excess > 0.0 {
+                    if let Some(tp) = target_pos {
+                        let st = source.borrow().team;
+                        let mut spill: Vec<(f64, i32, UnitRef)> = Vec::new();
+                        for u in board.borrow().all_units() {
+                            let (alive, team, id, pos) = {
+                                let b = u.borrow();
+                                (b.is_alive(), b.team, b.id, b.position)
+                            };
+                            if !alive || team == st {
+                                continue;
+                            }
+                            let Some(up) = pos else { continue };
+                            let d = board.borrow().l1_distance(tp, up);
+                            spill.push((d, id, u));
+                        }
+                        spill.sort_by(|a, b| {
+                            a.0.partial_cmp(&b.0)
+                                .unwrap_or(std::cmp::Ordering::Equal)
+                                .then_with(|| a.1.cmp(&b.1))
+                        });
+                        spill.truncate(effect.excess_damage_targets as usize);
+                        if !spill.is_empty() {
+                            let share = excess / spill.len() as f64;
+                            for (_, _, su) in spill {
+                                if !su.borrow().is_alive() {
+                                    continue;
+                                }
+                                let mut rem_excess = share;
+                                let mut cur_target = su;
+                                for _chain_step in 0..8 {
+                                    if !cur_target.borrow().is_alive() || rem_excess <= 0.0 {
+                                        break;
+                                    }
+                                    let cpos = cur_target.borrow().position;
+                                    let sdmg = Damage {
+                                        value: rem_excess,
+                                        frame_number,
+                                        dmg_type: Some(dmg_type),
+                                        crit,
+                                        spell_name: Some(spell_name.clone()),
+                                        origin: DamageOrigin::Spell,
+                                        ..Damage::new(rem_excess, frame_number)
+                                    };
+                                    let dealt = crate::unit::Unit::take_damage(&cur_target, sdmg, Some(source), &spell_name);
+                                    if !effect.excess_damage_chain || cur_target.borrow().is_alive() {
+                                        break;
+                                    }
+                                    rem_excess = (rem_excess - dealt).max(0.0);
+                                    let Some(cp) = cpos else { break };
+                                    let next = board
+                                        .borrow()
+                                        .all_units()
+                                        .into_iter()
+                                        .filter_map(|u| {
+                                            let b = u.borrow();
+                                            if b.is_alive() && b.team != st {
+                                                b.position.map(|p| (board.borrow().l1_distance(cp, p), b.id, u.clone()))
+                                            } else {
+                                                None
+                                            }
+                                        })
+                                        .min_by(|a, b| {
+                                            a.0.partial_cmp(&b.0)
+                                                .unwrap_or(std::cmp::Ordering::Equal)
+                                                .then_with(|| a.1.cmp(&b.1))
+                                        })
+                                        .map(|(_, _, u)| u);
+                                    let Some(nu) = next else { break };
+                                    cur_target = nu;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        actual
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -525,21 +1433,33 @@ impl Spell {
         can_crit: bool,
         crit_roll: f64,
     ) {
-        let is_crit_roll = can_crit && crit_roll < crit_rate;
-        let (src_id, src_team, src_pos, engine_fps) = {
-            let b = source.borrow();
-            (b.id, b.team, b.position, b.params.engine_fps)
-        };
-        let spell_name = self.name.clone();
-        let mk = |value: f64, dmg_type: DamageType, crit: bool| Damage {
-            value,
+        self.execute_with_scale(
+            source,
+            board,
             frame_number,
-            dmg_type: Some(dmg_type),
-            crit,
-            spell_name: Some(spell_name.clone()),
-            origin: DamageOrigin::Spell,
-            ..Damage::new(value, frame_number)
-        };
+            crit_rate,
+            crit_dmg,
+            can_crit,
+            crit_roll,
+            1.0,
+            0,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn execute_with_scale(
+        &mut self,
+        source: &UnitRef,
+        board: &BoardRef,
+        frame_number: i32,
+        crit_rate: f64,
+        crit_dmg: f64,
+        can_crit: bool,
+        crit_roll: f64,
+        scale: f64,
+        recast_depth: i32,
+    ) {
+        let is_crit_roll = can_crit && crit_roll < crit_rate;
         let selected = self.target_unit();
         let effects = self.definition.effects.clone();
         let has_chain = effects
@@ -549,403 +1469,853 @@ impl Spell {
             self.last_chain_positions.clear();
         }
 
+        if recast_depth == 0 {
+            self.cast_count += 1;
+        }
         let mut grant_fx_cursor: i32 = 0;
+        let mut killed_primary = false;
+        let mut recast_scale = 0.0_f64;
         for effect in &effects {
-            let crit = effect.can_crit && is_crit_roll;
-            match effect.kind {
-                SpellEffectKind::DAMAGE => {
-                    let dmg_type = effect.damage_type.unwrap_or(DamageType::MAGICAL);
-                    let mut base_damage =
-                        (Self::scaled_value(self, &effect.values_by_star, effect.base_damage, effect.damage_per_level)
-                            * self.spell_power
-                            + self.caster_ratio_bonus(effect, source))
-                            .max(0.0);
-                    if crit {
-                        base_damage *= crit_dmg;
-                    }
-                    if effect.chain_bounces > 0 || effect.chain_bounces_per_level > 0 {
-                        let Some(tgt) = selected.clone() else { continue };
-                        if !tgt.borrow().is_alive() {
-                            continue;
-                        }
-                        let bounces =
-                            Self::scaled_i(effect.chain_bounces, effect.chain_bounces_per_level, self.level);
-                        let initial_damage = base_damage;
-                        let damage_floor = initial_damage * effect.min_damage_ratio.max(0.0);
-                        let mut current_damage = base_damage;
-                        let mut hit: HashSet<i32> = HashSet::new();
-                        let mut chain: Vec<Pos> = Vec::new();
-                        if let Some(p) = src_pos {
-                            chain.push(p);
-                        }
-                        crate::unit::Unit::take_damage(
-                            &tgt,
-                            mk(current_damage, dmg_type, crit),
-                            Some(source),
-                            &spell_name,
-                        );
-                        hit.insert(tgt.borrow().id);
-                        if let Some(p) = tgt.borrow().position {
-                            chain.push(p);
-                        }
-                        let tgt_team = tgt.borrow().team;
-                        let mut last_hit = tgt;
-                        for _ in 0..bounces {
-                            current_damage = (current_damage
-                                * (1.0 - effect.chain_damage_reduction))
-                                .max(damage_floor);
-                            let Some(last_pos) = last_hit.borrow().position else { break };
-                            let enemies = board.borrow().get_units_by_team(tgt_team);
-                            let mut next: Option<UnitRef> = None;
-                            let mut best = f64::MAX;
-                            for u in enemies {
-                                let (alive, id, pos) = {
-                                    let b = u.borrow();
-                                    (b.is_alive(), b.id, b.position)
-                                };
-                                if !alive || hit.contains(&id) {
-                                    continue;
-                                }
-                                let Some(pos) = pos else { continue };
-                                let d = board.borrow().l1_distance(last_pos, pos);
-                                if d < best {
-                                    best = d;
-                                    next = Some(u);
-                                }
-                            }
-                            let Some(next) = next else { break };
-                            crate::unit::Unit::take_damage(
-                                &next,
-                                mk(current_damage, dmg_type, crit),
-                                Some(source),
-                                &spell_name,
-                            );
-                            hit.insert(next.borrow().id);
-                            if let Some(p) = next.borrow().position {
-                                chain.push(p);
-                            }
-                            last_hit = next;
-                        }
-                        self.last_chain_positions = chain;
-                    } else if effect.splash_ratio > 0.0 {
-                        let Some(tgt) = selected.clone() else { continue };
-                        if !tgt.borrow().is_alive() {
-                            continue;
-                        }
-                        crate::unit::Unit::take_damage(
-                            &tgt,
-                            mk(base_damage, dmg_type, crit),
-                            Some(source),
-                            &spell_name,
-                        );
-                        let tp_opt = tgt.borrow().position;
-                        if let Some(tp) = tp_opt {
-                            let (tteam, tid) = {
-                                let b = tgt.borrow();
-                                (b.team, b.id)
-                            };
-                            let adj = board.borrow().adjacent_units(tp);
-                            for u in adj {
-                                let (alive, team, id) = {
-                                    let b = u.borrow();
-                                    (b.is_alive(), b.team, b.id)
-                                };
-                                if alive && id != tid && team == tteam {
-                                    crate::unit::Unit::take_damage(
-                                        &u,
-                                        mk(base_damage * effect.splash_ratio, dmg_type, crit),
-                                        Some(source),
-                                        &spell_name,
-                                    );
-                                }
-                            }
-                        }
-                    } else {
-                        let targets = self.effect_targets(effect, source, board, selected.as_ref());
-                        for u in targets {
-                            if !u.borrow().is_alive() {
-                                continue;
-                            }
-                            crate::unit::Unit::take_damage(
-                                &u,
-                                mk(base_damage, dmg_type, crit),
-                                Some(source),
-                                &spell_name,
-                            );
-                        }
-                    }
-                }
-                SpellEffectKind::SHIELD => {
-                    let amount = (Self::scaled_value(
-                        self,
-                        &effect.values_by_star,
-                        effect.amount,
-                        effect.amount_per_level,
-                    ) * self.spell_power
-                        + self.caster_ratio_bonus(effect, source))
-                    .max(0.0)
-                        * self.missing_health_multiplier(effect, source)
-                        * (1.0 + source.borrow().get_heal_amp());
-                    let duration_secs = Self::scaled_f(
-                        effect.duration_secs,
-                        effect.duration_per_level_secs,
-                        self.level,
-                    );
-                    let duration = crate::params::duration_seconds_to_frames_at_fps(
-                        duration_secs,
-                        engine_fps,
-                    );
-                    let tags = self.effect_tags(&[StatusTag::Buff, StatusTag::Shield], &effect.tags);
-                    let targets = self.effect_targets(effect, source, board, selected.as_ref());
-                    for u in targets {
-                        if !u.borrow().is_alive() {
-                            continue;
-                        }
-                        let shield = StatusEffect::create_shield(
-                            &spell_name, src_id, src_team, amount, duration,
-                        )
-                        .with_tags(&tags);
-                        crate::unit::Unit::apply_status_effect(&u, shield, frame_number);
-                    }
-                }
-                SpellEffectKind::HEAL => {
-                    let amount = (Self::scaled_value(
-                        self,
-                        &effect.values_by_star,
-                        effect.amount,
-                        effect.amount_per_level,
-                    ) * self.spell_power
-                        + self.caster_ratio_bonus(effect, source))
-                    .max(0.0)
-                        * self.missing_health_multiplier(effect, source);
-                    let targets = self.effect_targets(effect, source, board, selected.as_ref());
-                    for t in targets {
-                        if !t.borrow().is_alive() {
-                            continue;
-                        }
-                        let dmg = Damage {
-                            value: amount,
-                            frame_number,
-                            heal: true,
-                            spell_name: Some(spell_name.clone()),
-                            origin: DamageOrigin::Spell,
-                            ..Damage::new(amount, frame_number)
-                        };
-                        crate::unit::Unit::heal(&t, dmg, Some(source), &spell_name);
-                    }
-                }
-                SpellEffectKind::STUN => {
-                    let duration_secs = Self::scaled_f(
-                        effect.duration_secs,
-                        effect.duration_per_level_secs,
-                        self.level,
-                    );
-                    let duration = crate::params::duration_seconds_to_frames_at_fps(
-                        duration_secs,
-                        engine_fps,
-                    );
-                    let tags = self.effect_tags(
-                        &[StatusTag::Debuff, StatusTag::Stun, StatusTag::CrowdControl],
-                        &effect.tags,
-                    );
-                    let targets = self.effect_targets(effect, source, board, selected.as_ref());
-                    for t in targets {
-                        if !t.borrow().is_alive() {
-                            continue;
-                        }
-                        let stun =
-                            StatusEffect::create_stun(&spell_name, src_id, src_team, duration)
-                                .with_tags(&tags);
-                        crate::unit::Unit::apply_status_effect(&t, stun, frame_number);
-                    }
-                }
-                SpellEffectKind::STAT_BUFF => {
-                    let amount = Self::scaled_value(
-                        self,
-                        &effect.values_by_star,
-                        effect.amount,
-                        effect.amount_per_level,
-                    ) * self.spell_power
-                        + self.caster_ratio_bonus(effect, source);
-                    let duration_secs = Self::scaled_f(
-                        effect.duration_secs,
-                        effect.duration_per_level_secs,
-                        self.level,
-                    );
-                    let duration = crate::params::duration_seconds_to_frames_at_fps(
-                        duration_secs,
-                        engine_fps,
-                    );
-                    let stat = effect.stat.unwrap_or(StatType::ATTACK_SPEED);
-                    let tags = self.effect_tags(
-                        &[
-                            if amount < 0.0 {
-                                StatusTag::Debuff
-                            } else {
-                                StatusTag::Buff
-                            },
-                            StatusTag::StatBuff,
-                        ],
-                        &effect.tags,
-                    );
-                    let targets = self.effect_targets(effect, source, board, selected.as_ref());
-                    for t in targets {
-                        if !t.borrow().is_alive() {
-                            continue;
-                        }
-                        let mut u = t.borrow_mut();
-                        if effect.stacking {
-                            if let Some(existing) = u.active_status_effects.iter_mut().find(|e| {
-                                e.effect_type == StatusEffectType::STAT_BUFF
-                                    && e.name == spell_name
-                                    && e.buff_stat == stat
-                                    && e.source_unit_id == src_id
-                            }) {
-                                existing.stack_count += 1;
-                                existing.buff_value += amount;
-                                existing.set_duration(duration);
-                                existing.add_tags(&tags);
-                                continue;
-                            }
-                        }
-                        let mut e = StatusEffect::create_stat_buff(
-                            &spell_name,
-                            src_id,
-                            src_team,
-                            stat,
-                            amount,
-                            duration,
-                            effect.is_multiplicative,
-                            amount < 0.0,
-                        )
-                        .with_tags(&tags);
-                        e.stack_count = 1;
-                        u.active_status_effects.push(e);
-                    }
-                }
-                SpellEffectKind::DOT => {
-                    let dmg_type = effect.damage_type.unwrap_or(DamageType::MAGICAL);
-                    let dmg_per_tick = (Self::scaled_value(
-                        self,
-                        &effect.values_by_star,
-                        effect.damage_per_tick,
-                        effect.damage_per_tick_per_level,
-                    ) * self.spell_power
-                        + self.caster_ratio_bonus(effect, source))
-                    .max(0.0);
-                    let duration_secs = Self::scaled_f(
-                        effect.duration_secs,
-                        effect.duration_per_level_secs,
-                        self.level,
-                    );
-                    let duration = crate::params::duration_seconds_to_frames_at_fps(
-                        duration_secs,
-                        engine_fps,
-                    );
-                    let tick_interval =
-                        crate::params::seconds_to_frames_at_fps(effect.tick_interval_secs, engine_fps)
-                            .max(1);
-                    let tags = self.effect_tags(&[StatusTag::Debuff, StatusTag::Dot], &effect.tags);
-                    let targets = self.effect_targets(effect, source, board, selected.as_ref());
-                    for t in targets {
-                        if !t.borrow().is_alive() {
-                            continue;
-                        }
-                        let dot = StatusEffect::create_do_t(
-                            &spell_name,
-                            src_id,
-                            src_team,
-                            dmg_per_tick,
-                            dmg_type,
-                            duration,
-                            tick_interval,
-                            Some(source),
-                            can_crit && effect.can_crit,
-                            crit_rate,
-                            crit_dmg,
-                        )
-                        .with_damage_origin(DamageOrigin::Spell)
-                        .with_tags(&tags);
-                        crate::unit::Unit::apply_status_effect(&t, dot, frame_number);
-                    }
-                }
-                SpellEffectKind::BLINK_TO_TARGET => {
-                    let Some(tgt) = selected.clone() else { continue };
-                    let tp = tgt.borrow().position;
-                    if let (Some(sp), Some(tp)) = (src_pos, tp) {
-                        let mut valid: Vec<Pos> = board
-                            .borrow()
-                            .adjacent_positions(tp)
-                            .into_iter()
-                            .filter(|p| {
-                                let b = board.borrow();
-                                (b.is_empty_cell(*p) && !b.is_planned_cell(*p)) || *p == sp
-                            })
-                            .collect();
-                        valid.sort_by(|a, b| {
-                            let bb = board.borrow();
-                            bb.l1_distance(sp, *a).partial_cmp(&bb.l1_distance(sp, *b)).unwrap()
-                        });
-                        if let Some(&dest) = valid.first() {
-                            board.borrow_mut().move_unit(sp, dest);
-                        }
-                    }
-                }
-                SpellEffectKind::SET_CASTER_TARGET => {
-                    let targets = self.effect_targets(effect, source, board, selected.as_ref());
-                    if let Some(t) = targets.first() {
-                        source.borrow_mut().current_target = Some(Rc::downgrade(t));
-                    }
-                }
-                SpellEffectKind::GRANT_CAUSE_EFFECTS => {
-                    if effect.special_effects.is_empty() {
-                        continue;
-                    }
-                    let duration_secs = Self::scaled_f(
-                        effect.duration_secs,
-                        effect.duration_per_level_secs,
-                        self.level,
-                    );
-                    let duration = crate::params::duration_seconds_to_frames_at_fps(
-                        duration_secs,
-                        engine_fps,
-                    );
-                    let tags = self.effect_tags(&[], &effect.tags);
-                    let targets = self.effect_targets(effect, source, board, selected.as_ref());
-                    for special in &effect.special_effects {
-                        let fx_idx = grant_fx_cursor;
-                        grant_fx_cursor += 1;
-                        let listener_name = format!("Spell:{spell_name}:grant:{fx_idx}");
-                        for u in &targets {
-                            if !u.borrow().is_alive() {
-                                continue;
-                            }
-                            let mut listener = StatusEffect::create_cause_effects(
-                                &listener_name,
-                                src_id,
-                                src_team,
-                                format!("Spell:{spell_name}"),
-                                StatusTag::Spell,
-                                fx_idx,
-                                vec![special.clone()],
-                                duration,
-                            )
-                            .with_tags(&tags);
-                            listener.source_unit = Some(Rc::downgrade(source));
-                            crate::unit::Unit::upsert_cause_effect(u, listener, frame_number);
-                        }
+            if effect.only_first_cast && self.cast_count != 1 {
+                continue;
+            }
+            if effect.only_after_first_cast && self.cast_count <= 1 {
+                continue;
+            }
+            if effect.min_cast_count > 0 && self.cast_count < effect.min_cast_count {
+                continue;
+            }
+            if effect.max_cast_count > 0 && self.cast_count > effect.max_cast_count {
+                continue;
+            }
+            if effect.cast_parity == 1 && self.cast_count % 2 == 0 {
+                continue;
+            }
+            if effect.cast_parity == 2 && self.cast_count % 2 != 0 {
+                continue;
+            }
+            if effect.every_nth_cast > 0 && self.cast_count % effect.every_nth_cast != 0 {
+                continue;
+            }
+            if effect.skip_on_nth_cast > 0 && self.cast_count % effect.skip_on_nth_cast == 0 {
+                continue;
+            }
+            if effect.on_kill_recast_scale > 0.0 {
+                recast_scale = effect.on_kill_recast_scale;
+            }
+            self.apply_single_effect(
+                effect,
+                source,
+                board,
+                selected.as_ref(),
+                frame_number,
+                crit_rate,
+                crit_dmg,
+                can_crit,
+                is_crit_roll,
+                scale,
+                &mut grant_fx_cursor,
+                &mut killed_primary,
+            );
+        }
+
+        if recast_depth == 0 {
+            if self.definition.target.range_increase_per_cast != 0 {
+                self.target_range += self.definition.target.range_increase_per_cast;
+            }
+            if self.definition.target.restore_target {
+                if let Some(orig) = self.original_target.as_ref().and_then(|w| w.upgrade()) {
+                    if orig.borrow().is_alive() {
+                        source.borrow_mut().current_target = Some(Rc::downgrade(&orig));
                     }
                 }
             }
         }
 
-        if self.definition.target.range_increase_per_cast != 0 {
-            self.target_range += self.definition.target.range_increase_per_cast;
+        if recast_scale > 0.0
+            && killed_primary
+            && recast_depth < 8
+            && source.borrow().is_alive()
+            && self.prepare(source, board)
+        {
+            self.execute_with_scale(
+                source,
+                board,
+                frame_number,
+                crit_rate,
+                crit_dmg,
+                can_crit,
+                crit_roll,
+                scale * recast_scale,
+                recast_depth + 1,
+            );
         }
-        if self.definition.target.restore_target {
-            if let Some(orig) = self.original_target.as_ref().and_then(|w| w.upgrade()) {
-                if orig.borrow().is_alive() {
-                    source.borrow_mut().current_target = Some(Rc::downgrade(&orig));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn apply_single_effect(
+        &mut self,
+        effect: &SpellEffectConfig,
+        source: &UnitRef,
+        board: &BoardRef,
+        selected: Option<&UnitRef>,
+        frame_number: i32,
+        crit_rate: f64,
+        crit_dmg: f64,
+        can_crit: bool,
+        is_crit_roll: bool,
+        scale: f64,
+        grant_fx_cursor: &mut i32,
+        killed_primary: &mut bool,
+    ) {
+        let (src_id, src_team, src_pos, engine_fps) = {
+            let b = source.borrow();
+            (b.id, b.team, b.position, b.params.engine_fps)
+        };
+        let spell_name = self.name.clone();
+        let crit = effect.can_crit && is_crit_roll;
+        match effect.kind {
+            SpellEffectKind::DAMAGE => {
+                let dmg_type = if effect.adaptive_higher_stat {
+                    let sb = source.borrow();
+                    if sb.get_spell_power() > sb.get_ad() {
+                        DamageType::MAGICAL
+                    } else {
+                        DamageType::PHYSICAL
+                    }
+                } else {
+                    effect.damage_type.unwrap_or(DamageType::MAGICAL)
+                };
+                let adaptive_bonus = if effect.adaptive_higher_stat {
+                    let sb = source.borrow();
+                    let ab = effect.adaptive_base.at_level(self.level);
+                    if sb.get_spell_power() > sb.get_ad() {
+                        ab * sb.get_spell_power() / 100.0
+                    } else {
+                        ab * sb.get_attack_damage() / 100.0
+                    }
+                } else {
+                    0.0
+                };
+                let mut base_damage =
+                    (Self::scaled_value(self, &effect.values_by_star, effect.base_damage, effect.damage_per_level)
+                        * self.spell_power
+                        + self.caster_ratio_bonus(effect, source)
+                        + adaptive_bonus)
+                        .max(0.0)
+                        * scale;
+                if crit {
+                    base_damage *= crit_dmg;
+                }
+                let mut total_damage_dealt = 0.0;
+                if effect.chain_bounces > 0 || effect.chain_bounces_per_level > 0 {
+                    let Some(tgt) = selected.cloned() else { return };
+                    if !tgt.borrow().is_alive() {
+                        return;
+                    }
+                    let bounces =
+                        Self::scaled_i(effect.chain_bounces, effect.chain_bounces_per_level, self.level);
+                    let initial_damage = base_damage;
+                    let damage_floor = initial_damage * effect.min_damage_ratio.max(0.0);
+                    let mut current_damage = base_damage;
+                    let mut hit: HashSet<i32> = HashSet::new();
+                    let mut chain: Vec<Pos> = Vec::new();
+                    if let Some(p) = src_pos {
+                        chain.push(p);
+                    }
+                    total_damage_dealt += self.deal_damage_hit(
+                        effect, &tgt, current_damage, dmg_type, crit, source, board,
+                        selected, frame_number, crit_rate, crit_dmg, can_crit, is_crit_roll,
+                        scale, grant_fx_cursor, killed_primary,
+                    );
+                    hit.insert(tgt.borrow().id);
+                    if let Some(p) = tgt.borrow().position {
+                        chain.push(p);
+                    }
+                    let tgt_team = tgt.borrow().team;
+                    let mut last_hit = tgt;
+                    for _ in 0..bounces {
+                        current_damage = (current_damage
+                            * (1.0 - effect.chain_damage_reduction))
+                            .max(damage_floor);
+                        let Some(last_pos) = last_hit.borrow().position else { break };
+                        let enemies = board.borrow().get_units_by_team(tgt_team);
+                        let last_id = last_hit.borrow().id;
+                        let mut next: Option<UnitRef> = None;
+                        let mut best = f64::MAX;
+                        for u in &enemies {
+                            let (alive, id, pos) = {
+                                let b = u.borrow();
+                                (b.is_alive(), b.id, b.position)
+                            };
+                            if !alive {
+                                continue;
+                            }
+                            if effect.chain_allow_repeat {
+                                if id == last_id {
+                                    continue;
+                                }
+                            } else if hit.contains(&id) {
+                                continue;
+                            }
+                            let Some(pos) = pos else { continue };
+                            let d = board.borrow().l1_distance(last_pos, pos);
+                            if d < best {
+                                best = d;
+                                next = Some(u.clone());
+                            }
+                        }
+                        if next.is_none() && effect.chain_allow_repeat && last_hit.borrow().is_alive() {
+                            next = Some(last_hit.clone());
+                        }
+                        let Some(next) = next else { break };
+                        total_damage_dealt += self.deal_damage_hit(
+                            effect, &next, current_damage, dmg_type, crit, source, board,
+                            selected, frame_number, crit_rate, crit_dmg, can_crit, is_crit_roll,
+                            scale, grant_fx_cursor, killed_primary,
+                        );
+                        hit.insert(next.borrow().id);
+                        if let Some(p) = next.borrow().position {
+                            chain.push(p);
+                        }
+                        last_hit = next;
+                    }
+                    self.last_chain_positions = chain;
+                } else if effect.splash_ratio > 0.0 {
+                    let Some(tgt) = selected.cloned() else { return };
+                    if !tgt.borrow().is_alive() {
+                        return;
+                    }
+                    total_damage_dealt += self.deal_damage_hit(
+                        effect, &tgt, base_damage, dmg_type, crit, source, board,
+                        selected, frame_number, crit_rate, crit_dmg, can_crit, is_crit_roll,
+                        scale, grant_fx_cursor, killed_primary,
+                    );
+                    let tp_opt = tgt.borrow().position;
+                    if let Some(tp) = tp_opt {
+                        let (tteam, tid) = {
+                            let b = tgt.borrow();
+                            (b.team, b.id)
+                        };
+                        let adj = board.borrow().adjacent_units(tp);
+                        for u in adj {
+                            let (alive, team, id) = {
+                                let b = u.borrow();
+                                (b.is_alive(), b.team, b.id)
+                            };
+                            if alive && id != tid && team == tteam {
+                                total_damage_dealt += self.deal_damage_hit(
+                                    effect, &u, base_damage * effect.splash_ratio, dmg_type, crit,
+                                    source, board, selected, frame_number, crit_rate, crit_dmg,
+                                    can_crit, is_crit_roll, scale, grant_fx_cursor, killed_primary,
+                                );
+                            }
+                        }
+                    }
+                } else {
+                    let targets: Vec<UnitRef> = self
+                        .effect_targets(effect, source, board, selected)
+                        .into_iter()
+                        .filter(|u| u.borrow().is_alive())
+                        .collect();
+                    if targets.is_empty() {
+                        return;
+                    }
+                    let mut hits = ((effect.hit_count.at_level(self.level).round() as i32).max(1)
+                        + Self::bonus_stat_hits(effect, source)
+                        + (self.cast_count.saturating_sub(1)) * effect.bonus_hits_per_cast)
+                        .max(1);
+                    if effect.max_hit_count > 0 {
+                        hits = hits.min(effect.max_hit_count);
+                    }
+                    let per_hit_damage = if effect.split_damage
+                        && !effect.distribute_across_targets
+                        && targets.len() > 1
+                    {
+                        base_damage / targets.len() as f64
+                    } else {
+                        base_damage
+                    };
+                    if effect.distribute_across_targets {
+                        let mut rr_idx = 0usize;
+                        for h in 0..hits {
+                            let alive: Vec<UnitRef> = targets
+                                .iter()
+                                .filter(|u| u.borrow().is_alive())
+                                .cloned()
+                                .collect();
+                            if alive.is_empty() {
+                                break;
+                            }
+                            let tgt = &alive[rr_idx % alive.len()];
+                            rr_idx += 1;
+                            let mult = if hits > 1 && h == hits - 1 {
+                                effect.final_hit_multiplier
+                            } else {
+                                1.0
+                            };
+                            total_damage_dealt += self.deal_damage_hit(
+                                effect, tgt, per_hit_damage * mult, dmg_type, crit,
+                                source, board, selected, frame_number, crit_rate, crit_dmg,
+                                can_crit, is_crit_roll, scale, grant_fx_cursor, killed_primary,
+                            );
+                        }
+                    } else {
+                        for h in 0..hits {
+                            let mult = if hits > 1 && h == hits - 1 {
+                                effect.final_hit_multiplier
+                            } else {
+                                1.0
+                            };
+                            for u in &targets {
+                                if !u.borrow().is_alive() {
+                                    continue;
+                                }
+                                total_damage_dealt += self.deal_damage_hit(
+                                    effect, u, per_hit_damage * mult, dmg_type, crit,
+                                    source, board, selected, frame_number, crit_rate, crit_dmg,
+                                    can_crit, is_crit_roll, scale, grant_fx_cursor, killed_primary,
+                                );
+                            }
+                        }
+                    }
+                }
+                if effect.heal_pct_of_damage > 0.0
+                    && total_damage_dealt > 0.0
+                    && source.borrow().is_alive()
+                {
+                    let heal_amt = total_damage_dealt * effect.heal_pct_of_damage;
+                    let dmg = Damage {
+                        value: heal_amt,
+                        frame_number,
+                        heal: true,
+                        spell_name: Some(spell_name.clone()),
+                        origin: DamageOrigin::Spell,
+                        ..Damage::new(heal_amt, frame_number)
+                    };
+                    crate::unit::Unit::heal(source, dmg, Some(source), &spell_name);
+                }
+            }
+            SpellEffectKind::SHIELD => {
+                let amount = (Self::scaled_value(
+                    self,
+                    &effect.values_by_star,
+                    effect.amount,
+                    effect.amount_per_level,
+                ) * self.spell_power
+                    + self.caster_ratio_bonus(effect, source))
+                .max(0.0)
+                    * scale
+                    * self.missing_health_multiplier(effect, source)
+                    * (1.0 + source.borrow().get_heal_amp());
+                let duration_secs = Self::scaled_f(
+                    effect.duration_secs,
+                    effect.duration_per_level_secs,
+                    self.level,
+                );
+                let duration = crate::params::duration_seconds_to_frames_at_fps(
+                    duration_secs,
+                    engine_fps,
+                );
+                let tags = self.effect_tags(&[StatusTag::Buff, StatusTag::Shield], &effect.tags);
+                let targets = self.effect_targets(effect, source, board, selected);
+                for u in targets {
+                    if !u.borrow().is_alive() {
+                        continue;
+                    }
+                    let shield = StatusEffect::create_shield(
+                        &spell_name, src_id, src_team, amount, duration,
+                    )
+                    .with_tags(&tags);
+                    crate::unit::Unit::apply_status_effect(&u, shield, frame_number);
+                }
+            }
+            SpellEffectKind::HEAL => {
+                let recent_bonus = if effect.recent_damage_ratio > 0.0 && effect.recent_damage_window_secs > 0.0 {
+                    let wf = crate::params::seconds_to_frames_at_fps(effect.recent_damage_window_secs, engine_fps);
+                    source.borrow().recent_damage_in_window(frame_number, wf) * effect.recent_damage_ratio
+                } else {
+                    0.0
+                };
+                let amount = (Self::scaled_value(
+                    self,
+                    &effect.values_by_star,
+                    effect.amount,
+                    effect.amount_per_level,
+                ) * self.spell_power
+                    + self.caster_ratio_bonus(effect, source)
+                    + recent_bonus)
+                .max(0.0)
+                    * scale
+                    * self.missing_health_multiplier(effect, source);
+                let targets = self.effect_targets(effect, source, board, selected);
+                for t in targets {
+                    if !t.borrow().is_alive() {
+                        continue;
+                    }
+                    let dmg = Damage {
+                        value: amount,
+                        frame_number,
+                        heal: true,
+                        spell_name: Some(spell_name.clone()),
+                        origin: DamageOrigin::Spell,
+                        ..Damage::new(amount, frame_number)
+                    };
+                    crate::unit::Unit::heal(&t, dmg, Some(source), &spell_name);
+                }
+            }
+            SpellEffectKind::STUN => {
+                let duration_secs = Self::scaled_f(
+                    effect.duration_secs,
+                    effect.duration_per_level_secs,
+                    self.level,
+                );
+                let duration = crate::params::duration_seconds_to_frames_at_fps(
+                    duration_secs,
+                    engine_fps,
+                );
+                let tags = self.effect_tags(
+                    &[StatusTag::Debuff, StatusTag::Stun, StatusTag::CrowdControl],
+                    &effect.tags,
+                );
+                let targets = self.effect_targets(effect, source, board, selected);
+                for t in targets {
+                    if !t.borrow().is_alive() {
+                        continue;
+                    }
+                    let stun =
+                        StatusEffect::create_stun(&spell_name, src_id, src_team, duration)
+                            .with_tags(&tags);
+                    crate::unit::Unit::apply_status_effect(&t, stun, frame_number);
+                }
+            }
+            SpellEffectKind::STAT_BUFF => {
+                let amount = (Self::scaled_value(
+                    self,
+                    &effect.values_by_star,
+                    effect.amount,
+                    effect.amount_per_level,
+                ) * self.spell_power
+                    + self.caster_ratio_bonus(effect, source))
+                    * scale;
+                let duration_secs = Self::scaled_f(
+                    effect.duration_secs,
+                    effect.duration_per_level_secs,
+                    self.level,
+                );
+                let duration = crate::params::duration_seconds_to_frames_at_fps(
+                    duration_secs,
+                    engine_fps,
+                );
+                let stat = effect.stat.unwrap_or(StatType::ATTACK_SPEED);
+                let tags = self.effect_tags(
+                    &[
+                        if amount < 0.0 {
+                            StatusTag::Debuff
+                        } else {
+                            StatusTag::Buff
+                        },
+                        StatusTag::StatBuff,
+                    ],
+                    &effect.tags,
+                );
+                let targets = self.effect_targets(effect, source, board, selected);
+                for t in targets {
+                    if !t.borrow().is_alive() {
+                        continue;
+                    }
+                    let mut u = t.borrow_mut();
+                    if effect.stacking {
+                        if let Some(existing) = u.active_status_effects.iter_mut().find(|e| {
+                            e.effect_type == StatusEffectType::STAT_BUFF
+                                && e.name == spell_name
+                                && e.buff_stat == stat
+                                && e.source_unit_id == src_id
+                        }) {
+                            existing.stack_count += 1;
+                            existing.buff_value += amount;
+                            existing.set_duration(duration);
+                            existing.add_tags(&tags);
+                            continue;
+                        }
+                    }
+                    let mut e = StatusEffect::create_stat_buff(
+                        &spell_name,
+                        src_id,
+                        src_team,
+                        stat,
+                        amount,
+                        duration,
+                        effect.is_multiplicative,
+                        amount < 0.0,
+                    )
+                    .with_tags(&tags);
+                    e.stack_count = 1;
+                    u.active_status_effects.push(e);
+                }
+            }
+            SpellEffectKind::DOT => {
+                let dmg_type = effect.damage_type.unwrap_or(DamageType::MAGICAL);
+                let dmg_per_tick = (Self::scaled_value(
+                    self,
+                    &effect.values_by_star,
+                    effect.damage_per_tick,
+                    effect.damage_per_tick_per_level,
+                ) * self.spell_power
+                    + self.caster_ratio_bonus(effect, source))
+                .max(0.0)
+                    * scale;
+                let duration_secs = Self::scaled_f(
+                    effect.duration_secs,
+                    effect.duration_per_level_secs,
+                    self.level,
+                );
+                let duration = crate::params::duration_seconds_to_frames_at_fps(
+                    duration_secs,
+                    engine_fps,
+                );
+                let tick_interval =
+                    crate::params::seconds_to_frames_at_fps(effect.tick_interval_secs, engine_fps)
+                        .max(1);
+                let tags = self.effect_tags(&[StatusTag::Debuff, StatusTag::Dot], &effect.tags);
+                let targets = self.effect_targets(effect, source, board, selected);
+                let hp_ratio = effect.target_max_health_ratio.at_level(self.level);
+                for t in targets {
+                    if !t.borrow().is_alive() {
+                        continue;
+                    }
+                    let tick_val = dmg_per_tick + hp_ratio * t.borrow().get_max_health();
+                    let dot = StatusEffect::create_do_t(
+                        &spell_name,
+                        src_id,
+                        src_team,
+                        tick_val,
+                        dmg_type,
+                        duration,
+                        tick_interval,
+                        Some(source),
+                        can_crit && effect.can_crit,
+                        crit_rate,
+                        crit_dmg,
+                    )
+                    .with_damage_origin(if effect.tags.contains(&StatusTag::Burn) {
+                        DamageOrigin::Burn
+                    } else {
+                        DamageOrigin::Spell
+                    })
+                    .with_tags(&tags);
+                    crate::unit::Unit::apply_status_effect(&t, dot, frame_number);
+                }
+            }
+            SpellEffectKind::BLINK_TO_TARGET => {
+                let Some(tgt) = selected.cloned() else { return };
+                let tp = tgt.borrow().position;
+                if let (Some(sp), Some(tp)) = (src_pos, tp) {
+                    let mut valid: Vec<Pos> = board
+                        .borrow()
+                        .adjacent_positions(tp)
+                        .into_iter()
+                        .filter(|p| {
+                            let b = board.borrow();
+                            (b.is_empty_cell(*p) && !b.is_planned_cell(*p)) || *p == sp
+                        })
+                        .collect();
+                    valid.sort_by(|a, b| {
+                        let bb = board.borrow();
+                        bb.l1_distance(sp, *a).partial_cmp(&bb.l1_distance(sp, *b)).unwrap()
+                    });
+                    if let Some(&dest) = valid.first() {
+                        board.borrow_mut().move_unit(sp, dest);
+                    }
+                }
+            }
+            SpellEffectKind::SET_CASTER_TARGET => {
+                let targets = self.effect_targets(effect, source, board, selected);
+                if let Some(t) = targets.first() {
+                    source.borrow_mut().current_target = Some(Rc::downgrade(t));
+                }
+            }
+            SpellEffectKind::GRANT_CAUSE_EFFECTS => {
+                if effect.special_effects.is_empty() {
+                    return;
+                }
+                let duration_secs = Self::scaled_f(
+                    effect.duration_secs,
+                    effect.duration_per_level_secs,
+                    self.level,
+                );
+                let duration = crate::params::duration_seconds_to_frames_at_fps(
+                    duration_secs,
+                    engine_fps,
+                );
+                let tags = self.effect_tags(&[], &effect.tags);
+                let targets = self.effect_targets(effect, source, board, selected);
+                for special in &effect.special_effects {
+                    let fx_idx = *grant_fx_cursor;
+                    *grant_fx_cursor += 1;
+                    let base_name = format!("Spell:{spell_name}:grant:{fx_idx}");
+                    for u in &targets {
+                        if !u.borrow().is_alive() {
+                            continue;
+                        }
+                        let listener_name = if effect.stacking {
+                            let existing = u
+                                .borrow()
+                                .active_status_effects
+                                .iter()
+                                .filter(|e| {
+                                    e.effect_type == StatusEffectType::CAUSE_EFFECTS
+                                        && e.name.starts_with(&base_name)
+                                        && e.source_unit_id == src_id
+                                })
+                                .count();
+                            format!("{base_name}:s{existing}")
+                        } else {
+                            base_name.clone()
+                        };
+                        let mut listener = StatusEffect::create_cause_effects(
+                            &listener_name,
+                            src_id,
+                            src_team,
+                            format!("Spell:{spell_name}"),
+                            StatusTag::Spell,
+                            fx_idx,
+                            vec![special.clone()],
+                            duration,
+                        )
+                        .with_tags(&tags);
+                        listener.source_unit = Some(Rc::downgrade(source));
+                        if let Some(bstat) = special.bonus_stat {
+                            let sp = source.borrow().get_spell_power();
+                            let bval = special.bonus_stat_value
+                                + special.bonus_stat_spell_power_base.at_level(self.level) * sp / 100.0;
+                            listener.buff_stat = bstat;
+                            listener.buff_value = bval;
+                        }
+                        if effect.stacking {
+                            crate::unit::Unit::apply_status_effect(u, listener, frame_number);
+                        } else {
+                            crate::unit::Unit::upsert_cause_effect(u, listener, frame_number);
+                        }
+                    }
+                }
+            }
+            SpellEffectKind::APPLY_MARK => {
+                let Some(key) = effect.mark_key.as_deref() else { return };
+                let add_stacks = (Self::scaled_value(
+                    self,
+                    &effect.values_by_star,
+                    effect.amount,
+                    effect.amount_per_level,
+                )
+                .round() as i32)
+                    .max(1);
+                let duration_secs = Self::scaled_f(
+                    effect.duration_secs,
+                    effect.duration_per_level_secs,
+                    self.level,
+                );
+                let duration = crate::params::duration_seconds_to_frames_at_fps(
+                    duration_secs,
+                    engine_fps,
+                );
+                let tags = self.effect_tags(&[StatusTag::Debuff, StatusTag::Mark], &effect.tags);
+                let targets = self.effect_targets(effect, source, board, selected);
+                let src_level = source.borrow().level.max(1);
+                for t in targets {
+                    let dur_for_t = if effect.low_star_duration_secs > 0.0 && t.borrow().level < src_level {
+                        crate::params::duration_seconds_to_frames_at_fps(effect.low_star_duration_secs, engine_fps)
+                    } else {
+                        duration
+                    };
+                    self.apply_mark_to_unit(
+                        &t, &spell_name, key, src_id, src_team, dur_for_t, add_stacks,
+                        effect.max_stacks, effect.stacking, &tags, frame_number,
+                    );
+                    let mut reached_threshold = false;
+                    {
+                        let mut tb = t.borrow_mut();
+                        if let Some(m) = tb.active_status_effects.iter_mut().find(|e| {
+                            e.effect_type == StatusEffectType::MARK
+                                && e.mark_key.as_deref() == Some(key)
+                                && e.source_unit_id == src_id
+                        }) {
+                            if effect.damage_amp_per_mark_stacks > 0.0 {
+                                m.mark_damage_amp_per_stack = effect.damage_amp_per_mark_stacks;
+                            }
+                            if effect.transfer_on_death {
+                                m.transfer_on_death = true;
+                            }
+                            if !effect.on_death_explode_effects.is_empty() {
+                                m.on_death_explode_effects = effect.on_death_explode_effects.clone();
+                                m.source_unit = Some(Rc::downgrade(source));
+                            }
+                            if effect.mark_threshold_stacks > 0 && m.stack_count >= effect.mark_threshold_stacks {
+                                reached_threshold = true;
+                            }
+                        }
+                        if reached_threshold {
+                            tb.active_status_effects.retain(|e| {
+                                !(e.effect_type == StatusEffectType::MARK
+                                    && e.mark_key.as_deref() == Some(key)
+                                    && e.source_unit_id == src_id)
+                            });
+                        }
+                    }
+                    if reached_threshold {
+                        for sub in &effect.on_threshold_effects {
+                            self.apply_single_effect(
+                                sub, source, board, Some(&t), frame_number,
+                                crit_rate, crit_dmg, can_crit, is_crit_roll, scale,
+                                grant_fx_cursor, killed_primary,
+                            );
+                        }
+                    }
+                }
+            }
+            SpellEffectKind::GAIN_MANA => {
+                let amount = (Self::scaled_value(
+                    self,
+                    &effect.values_by_star,
+                    effect.amount,
+                    effect.amount_per_level,
+                ) * self.spell_power
+                    + self.caster_ratio_bonus(effect, source))
+                .max(0.0)
+                    * scale;
+                let targets = self.effect_targets(effect, source, board, selected);
+                for t in targets {
+                    if !t.borrow().is_alive() {
+                        continue;
+                    }
+                    let mut tb = t.borrow_mut();
+                    let amp = 1.0 + tb.get_mana_amp();
+                    tb.current_mana = (tb.current_mana + amount * amp).min(tb.base_stats.max_mana);
+                }
+            }
+            SpellEffectKind::REPOSITION_NEARBY => {
+                if let Some(sp) = src_pos {
+                    let mut empty: Vec<Pos> = board
+                        .borrow()
+                        .adjacent_positions(sp)
+                        .into_iter()
+                        .filter(|p| {
+                            let b = board.borrow();
+                            b.is_empty_cell(*p) && !b.is_planned_cell(*p)
+                        })
+                        .collect();
+                    empty.sort();
+                    if let Some(&dest) = empty.first() {
+                        board.borrow_mut().move_unit(sp, dest);
+                    }
+                }
+            }
+            SpellEffectKind::PUSH_TARGET => {
+                let Some(sp) = src_pos else { return };
+                let targets = self.effect_targets(effect, source, board, selected);
+                for t in targets {
+                    let Some(tp) = t.borrow().position else { continue };
+                    let (dx, dy) = ((tp.0 - sp.0) as f64, (tp.1 - sp.1) as f64);
+                    let mut best: Option<(f64, Pos)> = None;
+                    for adj in board.borrow().adjacent_positions(tp) {
+                        let ok = {
+                            let b = board.borrow();
+                            b.is_empty_cell(adj) && !b.is_planned_cell(adj)
+                        };
+                        if !ok {
+                            continue;
+                        }
+                        let dot = (adj.0 - tp.0) as f64 * dx + (adj.1 - tp.1) as f64 * dy;
+                        if dot > 0.0 && best.map(|(bd, _)| dot > bd).unwrap_or(true) {
+                            best = Some((dot, adj));
+                        }
+                    }
+                    if let Some((_, dest)) = best {
+                        board.borrow_mut().move_unit(tp, dest);
+                    }
+                }
+            }
+            SpellEffectKind::TAUNT => {
+                let targets = self.effect_targets(effect, source, board, selected);
+                for t in targets {
+                    if t.borrow().is_alive() {
+                        t.borrow_mut().current_target = Some(Rc::downgrade(source));
+                    }
+                }
+            }
+            SpellEffectKind::STEAL_STAT => {
+                let Some(stat) = effect.stat else { return };
+                let amount = (Self::scaled_value(
+                    self,
+                    &effect.values_by_star,
+                    effect.amount,
+                    effect.amount_per_level,
+                ) * self.spell_power
+                    + self.caster_ratio_bonus(effect, source))
+                .max(0.0)
+                    * scale;
+                let duration_secs = Self::scaled_f(
+                    effect.duration_secs,
+                    effect.duration_per_level_secs,
+                    self.level,
+                );
+                let duration = crate::params::duration_seconds_to_frames_at_fps(duration_secs, engine_fps);
+                let targets = self.effect_targets(effect, source, board, selected);
+                let mut total_stolen = 0.0;
+                for t in targets {
+                    if !t.borrow().is_alive() {
+                        continue;
+                    }
+                    let cur = {
+                        let tb = t.borrow();
+                        match stat {
+                            StatType::DEFENSE => tb.get_defense(),
+                            StatType::RESISTANCE => tb.get_resistance(),
+                            StatType::AD => tb.get_ad(),
+                            StatType::SPELL_POWER => tb.get_spell_power(),
+                            StatType::ATTACK_SPEED => tb.get_attack_speed(),
+                            _ => amount,
+                        }
+                    };
+                    let stolen = amount.min(cur.max(0.0));
+                    if stolen <= 0.0 {
+                        continue;
+                    }
+                    total_stolen += stolen;
+                    let mut tb = t.borrow_mut();
+                    let debuff_name = format!("{spell_name}:steal_debuff");
+                    if let Some(ex) = tb.active_status_effects.iter_mut().find(|e| {
+                        e.effect_type == StatusEffectType::STAT_BUFF
+                            && e.name == debuff_name
+                            && e.buff_stat == stat
+                            && e.source_unit_id == src_id
+                    }) {
+                        ex.buff_value -= stolen;
+                        ex.stack_count += 1;
+                        ex.set_duration(duration);
+                    } else {
+                        tb.active_status_effects.push(StatusEffect::create_stat_buff(
+                            &debuff_name, src_id, src_team, stat, -stolen, duration, false, true,
+                        ));
+                    }
+                }
+                if total_stolen > 0.0 && source.borrow().is_alive() {
+                    let mut sb = source.borrow_mut();
+                    let buff_name = format!("{spell_name}:steal_buff");
+                    if let Some(ex) = sb.active_status_effects.iter_mut().find(|e| {
+                        e.effect_type == StatusEffectType::STAT_BUFF
+                            && e.name == buff_name
+                            && e.buff_stat == stat
+                            && e.source_unit_id == src_id
+                    }) {
+                        ex.buff_value += total_stolen;
+                        ex.stack_count += 1;
+                        ex.set_duration(duration);
+                    } else {
+                        sb.active_status_effects.push(StatusEffect::create_stat_buff(
+                            &buff_name, src_id, src_team, stat, total_stolen, duration, false, false,
+                        ));
+                    }
                 }
             }
         }

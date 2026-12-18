@@ -152,7 +152,7 @@ pub struct UnitSnapshot {
     pub spell_name: Option<String>,
     pub current_health: f64,
     pub max_health: f64,
-    /// Trait enum names (e.g. "BULWARK").
+    /// Trait keys (e.g. "bulwark").
     pub traits: Vec<String>,
 }
 

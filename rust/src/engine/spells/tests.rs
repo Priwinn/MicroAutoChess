@@ -27,17 +27,17 @@ fn base_spell_is_a_config_defined_noop() {
 
     let gp = GameParams::default();
     gp.validate().unwrap();
-    let def = gp.spell_params.get("noop_mana_consume").expect("noop_mana_consume config entry");
-    assert!(def.effects.is_empty(), "noop_mana_consume has no effects");
+    let def = gp.spell_params.get("empty_cast").expect("empty_cast config entry");
+    assert!(def.effects.is_empty(), "empty_cast has no effects");
     let params = Rc::new(gp);
     let board: BoardRef = Rc::new(RefCell::new(Board::new(BoardKind::Hex, params.board_size)));
     let caster = crate::unit::Unit::new(
-        UnitType::new("MAGE"),
+        UnitType::new("mage"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         params.clone(),
     );
-    let spell = create_spell("noop_mana_consume", Some(&params)).expect("noop_mana_consume creates");
+    let spell = create_spell("empty_cast", Some(&params)).expect("empty_cast creates");
     assert_eq!(spell.borrow().description(), "Consumes mana with no additional effect.");
     assert!(spell.borrow_mut().prepare(&caster, &board));
     let (hp, effects) = {
@@ -78,25 +78,25 @@ fn spell_caster_base_scaling_per_star_values_and_target_radius_scale_damage() {
         .find(|p| *p != caster_pos)
         .expect("adjacent position");
     let caster = crate::unit::Unit::new(
-        UnitType::new("MAGE"),
+        UnitType::new("mage"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         params.clone(),
     );
     let target = crate::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         UnitRarity::COMMON,
         Team::TEAM_2,
         params.clone(),
     );
     let near = crate::unit::Unit::new(
-        UnitType::new("WARRIOR"),
+        UnitType::new("warrior"),
         UnitRarity::COMMON,
         Team::TEAM_2,
         params.clone(),
     );
     let far = crate::unit::Unit::new(
-        UnitType::new("ARCHER"),
+        UnitType::new("archer"),
         UnitRarity::COMMON,
         Team::TEAM_2,
         params.clone(),
@@ -115,11 +115,11 @@ fn spell_caster_base_scaling_per_star_values_and_target_radius_scale_damage() {
     caster
         .borrow_mut()
         .equipped_items
-        .push(Rc::new(RefCell::new(Item::new(ItemT::new("WARRIORS_BLADE")))));
+        .push(Rc::new(RefCell::new(Item::new(ItemT::new("warriors_blade")))));
     caster
         .borrow_mut()
         .equipped_items
-        .push(Rc::new(RefCell::new(Item::new(ItemT::new("ARCHMAGE_ROD")))));
+        .push(Rc::new(RefCell::new(Item::new(ItemT::new("archmage_rod")))));
 
     let def = SpellDefinition {
         name: "Base Scaling Test".into(),
@@ -181,19 +181,19 @@ fn spell_lowest_health_ally_in_range_and_chain_damage_floor() {
     board.borrow_mut().players.insert(Team::TEAM_2, p2.clone());
 
     let caster = crate::unit::Unit::new(
-        UnitType::new("MAGE"),
+        UnitType::new("mage"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         params.clone(),
     );
     let ally = crate::unit::Unit::new(
-        UnitType::new("WARRIOR"),
+        UnitType::new("warrior"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         params.clone(),
     );
     let healthy_ally = crate::unit::Unit::new(
-        UnitType::new("ARCHER"),
+        UnitType::new("archer"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         params.clone(),
@@ -275,7 +275,7 @@ fn spell_lowest_health_ally_in_range_and_chain_damage_floor() {
         .into_iter()
         .map(|pos| {
             let u = crate::unit::Unit::new(
-                UnitType::new("TANK"),
+                UnitType::new("tank"),
                 UnitRarity::COMMON,
                 Team::TEAM_2,
                 params.clone(),
@@ -452,6 +452,7 @@ fn config_defined_custom_spell_roundtrips_and_executes() {
             color: [12, 34, 56],
             ..Default::default()
         },
+        ..Default::default()
     };
     gp.spell_params.insert("Test Bolt".into(), def);
     gp.validate().unwrap();
@@ -461,13 +462,13 @@ fn config_defined_custom_spell_roundtrips_and_executes() {
     let params = Rc::new(reloaded);
     let board: BoardRef = Rc::new(RefCell::new(Board::new(BoardKind::Hex, params.board_size)));
     let caster = crate::unit::Unit::new(
-        UnitType::new("MAGE"),
+        UnitType::new("mage"),
         UnitRarity::COMMON,
         Team::TEAM_1,
         params.clone(),
     );
     let target = crate::unit::Unit::new(
-        UnitType::new("TANK"),
+        UnitType::new("tank"),
         UnitRarity::COMMON,
         Team::TEAM_2,
         params.clone(),
@@ -493,4 +494,202 @@ fn config_defined_custom_spell_roundtrips_and_executes() {
         .active_status_effects
         .iter()
         .any(|e| e.name == "Test Bolt" && e.remaining_duration == 14));
+}
+
+#[test]
+fn wave1_multihit_distribute_split_final_multiplier_and_heal_pct() {
+    use crate::board::{Board, BoardKind};
+    use crate::params::{ScalingValue, SpellTargetConfig, StatHitBonus};
+    use crate::types::{Team, UnitRarity, UnitType};
+
+    let params = Rc::new(GameParams::default());
+    let board: BoardRef = Rc::new(RefCell::new(Board::new(BoardKind::Hex, params.board_size)));
+    let caster = crate::unit::Unit::new(UnitType::new("mage"), UnitRarity::COMMON, Team::TEAM_1, params.clone());
+    let e1 = crate::unit::Unit::new(UnitType::new("tank"), UnitRarity::COMMON, Team::TEAM_2, params.clone());
+    let e2 = crate::unit::Unit::new(UnitType::new("tank"), UnitRarity::COMMON, Team::TEAM_2, params.clone());
+    for (u, pos) in [(&caster, (0, 0)), (&e1, (0, 1)), (&e2, (0, 2))] {
+        u.borrow_mut().position = Some(pos);
+        board.borrow_mut().cells.get_mut(&pos).unwrap().place_unit(u);
+    }
+    caster.borrow_mut().current_target = Some(Rc::downgrade(&e1));
+
+    // Give caster +70% bonus AS -> 2 bonus hits with step 0.35 (base 3 + 2 = 5 hits distributed across 2 enemies).
+    // Final hit has 2.0x multiplier -> hits are [10, 10, 10, 10, 20] = 60 total true damage (e1 gets 10+10+20=40, e2 gets 10+10=20).
+    let as_buff = StatusEffect::create_stat_buff("AS", 0, Team::TEAM_1, StatType::ATTACK_SPEED, 0.70, 100, false, false);
+    caster.borrow_mut().active_status_effects.push(as_buff);
+    caster.borrow_mut().current_health = 100.0;
+
+    let def = SpellDefinition {
+        name: "Volley Test".into(),
+        target: SpellTargetConfig { kind: SpellTargetKind::CURRENT_TARGET, ..Default::default() },
+        effects: vec![SpellEffectConfig {
+            kind: SpellEffectKind::DAMAGE,
+            target: SpellEffectTarget::N_NEAREST_ENEMIES,
+            max_targets: 2,
+            damage_type: Some(DamageType::TRUE),
+            base_damage: 10.0,
+            hit_count: ScalingValue::Scalar(3.0),
+            hits_per_bonus_stat: Some(StatHitBonus { stat: StatType::ATTACK_SPEED, step: 0.35 }),
+            distribute_across_targets: true,
+            final_hit_multiplier: 2.0,
+            heal_pct_of_damage: 0.5,
+            on_hit_effects: vec![SpellEffectConfig {
+                kind: SpellEffectKind::STAT_BUFF,
+                target: SpellEffectTarget::TARGET,
+                stat: Some(StatType::DEFENSE),
+                amount: -1.0,
+                stacking: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut sp = Spell::from_definition("Volley Test", def);
+    let e1_before = e1.borrow().current_health;
+    let e2_before = e2.borrow().current_health;
+    let e1_def_before = e1.borrow().get_defense();
+    assert!(sp.prepare(&caster, &board));
+    sp.execute(&caster, &board, 1, 0.0, 1.5, false, 0.0);
+
+    assert!(((e1_before - e1.borrow().current_health) - 40.0).abs() < 1e-6);
+    assert!(((e2_before - e2.borrow().current_health) - 20.0).abs() < 1e-6);
+    assert!(((e1_def_before - e1.borrow().get_defense()) - 3.0).abs() < 1e-6);
+    assert!((caster.borrow().current_health - 130.0).abs() < 1e-6, "healed 50% of 60 = 30");
+
+    // Split damage across 2 enemies: 100 total -> 50 each.
+    let split_def = SpellDefinition {
+        name: "Split Test".into(),
+        target: SpellTargetConfig { kind: SpellTargetKind::SELF, ..Default::default() },
+        effects: vec![SpellEffectConfig {
+            kind: SpellEffectKind::DAMAGE,
+            target: SpellEffectTarget::ALL_ENEMIES,
+            damage_type: Some(DamageType::TRUE),
+            base_damage: 100.0,
+            split_damage: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut split_sp = Spell::from_definition("Split Test", split_def);
+    let b1 = e1.borrow().current_health;
+    let b2 = e2.borrow().current_health;
+    assert!(split_sp.prepare(&caster, &board));
+    split_sp.execute(&caster, &board, 2, 0.0, 1.5, false, 0.0);
+    assert!(((b1 - e1.borrow().current_health) - 50.0).abs() < 1e-6);
+    assert!(((b2 - e2.borrow().current_health) - 50.0).abs() < 1e-6);
+}
+
+#[test]
+fn wave1_marks_detonation_stack_amp_on_kill_recast_and_excess_spill() {
+    use crate::board::{Board, BoardKind};
+    use crate::params::SpellTargetConfig;
+    use crate::types::{Team, UnitRarity, UnitType};
+
+    let params = Rc::new(GameParams::default());
+    let board: BoardRef = Rc::new(RefCell::new(Board::new(BoardKind::Hex, params.board_size)));
+    let caster = crate::unit::Unit::new(UnitType::new("mage"), UnitRarity::COMMON, Team::TEAM_1, params.clone());
+    let e1 = crate::unit::Unit::new(UnitType::new("tank"), UnitRarity::COMMON, Team::TEAM_2, params.clone());
+    let e2 = crate::unit::Unit::new(UnitType::new("tank"), UnitRarity::COMMON, Team::TEAM_2, params.clone());
+    for (u, pos) in [(&caster, (0, 0)), (&e1, (0, 1)), (&e2, (0, 2))] {
+        u.borrow_mut().position = Some(pos);
+        board.borrow_mut().cells.get_mut(&pos).unwrap().place_unit(u);
+    }
+
+    // Highest damage dealt selector picks e2 after e2 deals damage.
+    e2.borrow_mut().damage_dealt_this_combat = 500.0;
+    e1.borrow_mut().damage_dealt_this_combat = 100.0;
+    let mut hd_sp = Spell::from_definition(
+        "HD Test",
+        SpellDefinition {
+            name: "HD Test".into(),
+            target: SpellTargetConfig { kind: SpellTargetKind::HIGHEST_DAMAGE_DEALT_ENEMY, ..Default::default() },
+            ..Default::default()
+        },
+    );
+    assert!(hd_sp.prepare(&caster, &board));
+    assert_eq!(hd_sp.target_unit().unwrap().borrow().id, e2.borrow().id);
+
+    // Mark detonation (first cast marks for 100, second cast detonates for 150 and grants +0.08 Damage Amp).
+    caster.borrow_mut().current_target = Some(Rc::downgrade(&e1));
+    let mut det_sp = Spell::from_definition(
+        "Detonate Test",
+        SpellDefinition {
+            name: "Detonate Test".into(),
+            target: SpellTargetConfig { kind: SpellTargetKind::CURRENT_TARGET, ..Default::default() },
+            effects: vec![SpellEffectConfig {
+                kind: SpellEffectKind::DAMAGE,
+                target: SpellEffectTarget::TARGET,
+                damage_type: Some(DamageType::TRUE),
+                base_damage: 100.0,
+                mark_key: Some("echo_mark".into()),
+                mark_detonate_multiplier: 1.5,
+                on_detonate_effects: vec![SpellEffectConfig {
+                    kind: SpellEffectKind::STAT_BUFF,
+                    target: SpellEffectTarget::CASTER,
+                    stat: Some(StatType::DAMAGE_AMP),
+                    amount: 0.08,
+                    stacking: true,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+    );
+    let h0 = e1.borrow().current_health;
+    assert!(det_sp.prepare(&caster, &board));
+    det_sp.execute(&caster, &board, 1, 0.0, 1.5, false, 0.0);
+    assert!(((h0 - e1.borrow().current_health) - 100.0).abs() < 1e-6);
+    assert!((caster.borrow().get_damage_amp() - 0.0).abs() < 1e-6);
+
+    let h1 = e1.borrow().current_health;
+    det_sp.execute(&caster, &board, 2, 0.0, 1.5, false, 0.0);
+    assert!(((h1 - e1.borrow().current_health) - 150.0).abs() < 1e-6);
+    assert!((caster.borrow().get_damage_amp() - 0.08).abs() < 1e-6);
+
+    // On-kill mana gain + excess damage spill + flat DR check.
+    caster.borrow_mut().active_status_effects.clear();
+    e1.borrow_mut().current_health = 20.0;
+    let e2_hp_before = e2.borrow().current_health;
+    caster.borrow_mut().current_mana = 0.0;
+    let mut spill_sp = Spell::from_definition(
+        "Spill Test",
+        SpellDefinition {
+            name: "Spill Test".into(),
+            target: SpellTargetConfig { kind: SpellTargetKind::CURRENT_TARGET, ..Default::default() },
+            effects: vec![SpellEffectConfig {
+                kind: SpellEffectKind::DAMAGE,
+                target: SpellEffectTarget::TARGET,
+                damage_type: Some(DamageType::TRUE),
+                base_damage: 100.0,
+                excess_damage_targets: 2,
+                on_kill_effects: vec![SpellEffectConfig {
+                    kind: SpellEffectKind::GAIN_MANA,
+                    target: SpellEffectTarget::CASTER,
+                    amount: 8.0,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+    );
+    assert!(spill_sp.prepare(&caster, &board));
+    spill_sp.execute(&caster, &board, 3, 0.0, 1.5, false, 0.0);
+    assert!(!e1.borrow().is_alive());
+    assert!((caster.borrow().current_mana - 8.0).abs() < 1e-6);
+    assert!((e2_hp_before - e2.borrow().current_health - 80.0).abs() < 1e-6, "80 excess spills to sole living enemy e2");
+
+    // Flat DR reduces incoming damage after mitigation.
+    let fdr = StatusEffect::create_stat_buff("FlatDR", 0, Team::TEAM_2, StatType::FLAT_DAMAGE_REDUCTION, 15.0, 100, false, false);
+    e2.borrow_mut().active_status_effects.push(fdr);
+    let e2_before_fdr = e2.borrow().current_health;
+    crate::unit::Unit::take_damage(
+        &e2,
+        Damage { value: 50.0, dmg_type: Some(DamageType::TRUE), ..Damage::new(50.0, 4) },
+        Some(&caster),
+        "Test",
+    );
+    assert!(((e2_before_fdr - e2.borrow().current_health) - 35.0).abs() < 1e-6);
 }

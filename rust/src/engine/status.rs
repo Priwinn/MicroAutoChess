@@ -22,6 +22,10 @@ pub struct Damage {
     pub is_attack: bool,
     /// Classification of the damage source (spell/basic attack/item/etc.).
     pub origin: DamageOrigin,
+    /// Fraction of target Armor ignored for PHYSICAL damage (0.0..=1.0).
+    pub armor_pen_pct: f64,
+    /// Fraction of target Magic Resist ignored for MAGICAL damage (0.0..=1.0).
+    pub mr_pen_pct: f64,
 }
 
 impl Damage {
@@ -39,6 +43,8 @@ impl Damage {
             match_id: None,
             is_attack: false,
             origin: DamageOrigin::Other,
+            armor_pen_pct: 0.0,
+            mr_pen_pct: 0.0,
         }
     }
 
@@ -100,8 +106,16 @@ pub struct StatusEffect {
     pub shield_amount: f64,
     pub max_shield_amount: f64,
     pub shield_decays: bool,
-    /// Number of aggregated stacks represented by this STAT_BUFF.
+    /// Number of aggregated stacks represented by this STAT_BUFF or MARK.
     pub stack_count: i32,
+    /// Optional named key for `StatusEffectType::MARK` debuffs.
+    pub mark_key: Option<String>,
+    /// Optional per-stack damage amplification the mark's source deals to this target (e.g. 0.15 per mark).
+    pub mark_damage_amp_per_stack: f64,
+    /// If true, when the holder dies, transfer this MARK's stacks to the nearest living ally.
+    pub transfer_on_death: bool,
+    /// Optional effects fired on the holder's killer/source when the marked holder dies (e.g. viral explosion).
+    pub on_death_explode_effects: Vec<crate::items::EffectSpec>,
     // Granted cause/effect trigger listeners (StatusEffectType::CAUSE_EFFECTS)
     pub cause_effects: Vec<crate::items::ItemSpecialEffect>,
     pub cause_source: String,
@@ -128,6 +142,7 @@ impl StatusEffect {
             StatusEffectType::SHIELD => vec![StatusTag::Buff, StatusTag::Shield],
             StatusEffectType::STAT_BUFF => vec![StatusTag::Buff, StatusTag::StatBuff],
             StatusEffectType::CAUSE_EFFECTS => vec![StatusTag::Buff, StatusTag::Trigger],
+            StatusEffectType::MARK => vec![StatusTag::Debuff, StatusTag::Mark],
         };
         Self {
             id: EFFECT_COUNTER.fetch_add(1, Ordering::Relaxed),
@@ -156,6 +171,10 @@ impl StatusEffect {
             max_shield_amount: 0.0,
             shield_decays: false,
             stack_count: 1,
+            mark_key: None,
+            mark_damage_amp_per_stack: 0.0,
+            transfer_on_death: false,
+            on_death_explode_effects: Vec::new(),
             cause_effects: Vec::new(),
             cause_source: String::new(),
             cause_source_tag: StatusTag::Item,
@@ -336,6 +355,10 @@ impl StatusEffect {
             max_shield_amount: self.max_shield_amount,
             shield_decays: self.shield_decays,
             stack_count: self.stack_count,
+            mark_key: self.mark_key.clone(),
+            mark_damage_amp_per_stack: self.mark_damage_amp_per_stack,
+            transfer_on_death: self.transfer_on_death,
+            on_death_explode_effects: self.on_death_explode_effects.clone(),
             cause_effects: self.cause_effects.clone(),
             cause_source: self.cause_source.clone(),
             cause_source_tag: self.cause_source_tag,
@@ -475,6 +498,24 @@ impl StatusEffect {
     pub fn create_untargetable(name: &str, source_id: i32, source_team: Team, duration: i32) -> Self {
         let mut e = Self::create_stat_buff(name, source_id, source_team, StatType::HEALTH, 0.0, duration, false, false);
         e.add_tags(&[StatusTag::Untargetable]);
+        e
+    }
+
+    /// Named stackable/consumable mark debuff.
+    pub fn create_mark(
+        name: &str,
+        mark_key: &str,
+        source_id: i32,
+        source_team: Team,
+        duration: i32,
+        stacks: i32,
+    ) -> Self {
+        let mut e = Self::new(name, StatusEffectType::MARK);
+        e.source_unit_id = source_id;
+        e.source_team = source_team;
+        e.mark_key = Some(mark_key.to_string());
+        e.stack_count = stacks.max(1);
+        e.set_duration(duration);
         e
     }
 

@@ -1,6 +1,9 @@
 name: Shield Quake
 description: Gains a {shield_amount} shield for {shield_duration} seconds. Deals {damage} magic damage to adjacent enemies and stuns them for {stun_duration} seconds.
 spellDelaySecs: 0.2
+castAnimationSecs: 0.97
+manaLockSecs: 4.00
+manaLockMode: WHILE_SELF_SHIELD_HOLDS
 range: 1
 ranged: false
 target:

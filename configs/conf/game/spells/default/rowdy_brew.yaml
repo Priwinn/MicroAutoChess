@@ -1,6 +1,9 @@
 name: Rowdy Brew
 description: For 5 seconds, restores {grant_1} Health per second and deals bonus magic damage on attack. For every 3-star Star Idols ally, increases both effects by 12%.
 spellDelaySecs: 0.2
+castAnimationSecs: 0.70
+manaLockSecs: 5.00
+manaLockMode: WHILE_SELF_SHIELD_HOLDS
 range: 1
 ranged: false
 target:

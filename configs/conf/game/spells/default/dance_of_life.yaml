@@ -1,6 +1,9 @@
 name: Dance of Life
 description: Heals for {heal_amount} and hurls a javelin for {damage} magic damage, scattering 3 flowers around the target that each deal {damage_2} magic damage in a 1-hex radius. Shifts into Cougar Form.
 spellDelaySecs: 0.25
+castImpactSecs: 0.76
+castAnimationSecs: 1.48
+manaLockSecs: 1.48
 range: 6
 ranged: true
 target:

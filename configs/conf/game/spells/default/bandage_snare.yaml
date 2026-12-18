@@ -1,6 +1,9 @@
 name: Bandage Snare
 description: Heals self for {heal_amount} and snares the 4 nearest enemies, dealing {damage} magic damage and stunning them for {stun_duration} seconds.
 spellDelaySecs: 0.2
+castImpactSecs: 0.01
+castAnimationSecs: 0.01
+manaLockSecs: 0.01
 range: 2
 ranged: false
 target:

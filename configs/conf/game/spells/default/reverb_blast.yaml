@@ -1,6 +1,8 @@
 name: Reverb Blast
 description: Blasts the target for {damage} physical damage and marks them; if already marked, detonates for 150% damage and gains 8% Damage Amp for the rest of combat.
 spellDelaySecs: 0.2
+castAnimationSecs: 1.20
+manaLockSecs: 1.20
 range: 4
 ranged: true
 target:

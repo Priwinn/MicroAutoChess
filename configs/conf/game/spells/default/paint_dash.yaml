@@ -1,6 +1,9 @@
 name: Paint Dash
 description: Dashes through the best line dealing {damage} physical damage and painting enemies (+10% damage taken). Every 3rd cast ignites all painted enemies for {damage_2} physical damage.
 spellDelaySecs: 0.2
+castImpactSecs: 0.37
+castAnimationSecs: 1.02
+manaLockSecs: 1.02
 range: 2
 ranged: false
 target:

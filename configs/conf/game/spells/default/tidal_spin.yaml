@@ -1,6 +1,9 @@
 name: Tidal Spin
 description: Gains {effect_1} bonus max Health for the rest of combat. Deals {damage} physical damage to adjacent enemies.
 spellDelaySecs: 0.2
+castImpactSecs: 0.45
+castAnimationSecs: 1.21
+manaLockSecs: 1.21
 range: 1
 ranged: false
 target:

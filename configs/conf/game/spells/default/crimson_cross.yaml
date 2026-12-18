@@ -1,6 +1,9 @@
 name: Crimson Cross
 description: Strikes the target for {damage} physical damage and other enemies in an X shape for {damage_2} physical damage, executing low-Health enemies.
 spellDelaySecs: 0.2
+castImpactSecs: 0.48
+castAnimationSecs: 1.00
+manaLockSecs: 1.00
 range: 2
 ranged: false
 target:

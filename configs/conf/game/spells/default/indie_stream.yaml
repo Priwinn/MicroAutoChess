@@ -1,6 +1,9 @@
 name: Indie Stream
 description: Releases a stream of notes dealing {dot_damage} magic damage per tick over 2.5 seconds. At Indie Pop Tier 2, fires 6 bonus notes ({damage} magic damage each) at nearby enemies. At Indie Pop Tier 3, also hits every enemy for {damage_2} magic damage.
 spellDelaySecs: 0.2
+castImpactSecs: 0.26
+castAnimationSecs: 0.91
+manaLockSecs: 0.91
 range: 4
 ranged: true
 target:

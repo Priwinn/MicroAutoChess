@@ -1,6 +1,8 @@
 name: Truth Wave
 description: Heals for {heal_amount} and fires a wave dealing {damage} physical damage to enemies in a line, reducing their Damage Amp by 10% for 4 seconds.
 spellDelaySecs: 0.2
+castAnimationSecs: 1.75
+manaLockSecs: 1.75
 range: 3
 ranged: false
 target:

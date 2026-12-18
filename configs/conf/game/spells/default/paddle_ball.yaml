@@ -1,6 +1,9 @@
 name: Paddle Ball
 description: Redirects a paddle ball at the farthest enemy, dealing {damage} magic damage and ricocheting excess overkill damage to the next enemy.
 spellDelaySecs: 0.3
+castImpactSecs: 0.29
+castAnimationSecs: 1.81
+manaLockSecs: 1.81
 range: 4
 ranged: true
 target:

@@ -2,6 +2,9 @@ name: Path Breaker
 passiveDescription: Bias Upgrade: Gains 25 Armor and Magic Resist, and attacks deal bonus physical damage scaling with Armor and Magic Resist.
 description: Gains a {shield_amount} shield for {shield_duration} seconds, pushes and stuns enemies in a line for {stun_duration} seconds, slams them for {damage} physical damage, and taunts nearby enemies.
 spellDelaySecs: 0.2
+castAnimationSecs: 0.87
+manaLockSecs: 4.00
+manaLockMode: WHILE_SELF_SHIELD_HOLDS
 range: 2
 ranged: false
 target:

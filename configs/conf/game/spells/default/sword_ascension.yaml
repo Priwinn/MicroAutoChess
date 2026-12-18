@@ -10,6 +10,10 @@ passives:
         damageType: MAGICAL
         spellPowerBase: [40, 60, 500]
 spellDelaySecs: 0.2
+castImpactSecs: 0.13
+castAnimationSecs: 0.49
+manaLockSecs: 4.00
+manaLockMode: EFFECT_DURATION
 range: 4
 ranged: false
 target:

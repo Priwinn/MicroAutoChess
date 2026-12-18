@@ -2,6 +2,10 @@ name: Amp Surge
 passiveDescription: Your strongest copy gains bonus Health equal to 75% of your Hype.
 description: Amps up for 8 seconds, healing for {grant_1} Health each second.
 spellDelaySecs: 0.2
+castImpactSecs: 0.69
+castAnimationSecs: 1.00
+manaLockSecs: 8.00
+manaLockMode: EFFECT_DURATION
 range: 1
 ranged: false
 target:

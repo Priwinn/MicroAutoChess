@@ -1,6 +1,9 @@
 name: Trickster Ring
 description: Heals for {heal_amount} and sends clones in a 2-hex circle that deal {damage} physical damage and steal 5 Armor and 5 Magic Resist from each enemy hit.
 spellDelaySecs: 0.2
+castImpactSecs: 0.05
+castAnimationSecs: 0.12
+manaLockSecs: 0.12
 range: 2
 ranged: false
 target:

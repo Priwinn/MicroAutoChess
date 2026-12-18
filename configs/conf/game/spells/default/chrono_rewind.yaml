@@ -2,6 +2,9 @@ name: Chrono Rewind
 passiveDescription: Tracks 30% of damage taken over the last 4 seconds for rewinding.
 description: Instantly heals for 30% of damage taken in the last 4 seconds plus {heal_amount}, then strikes the target for {damage} magic damage.
 spellDelaySecs: 0.2
+castImpactSecs: 0.09
+castAnimationSecs: 1.10
+manaLockSecs: 1.10
 range: 1
 ranged: false
 target:

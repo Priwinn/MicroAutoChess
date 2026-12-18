@@ -1,6 +1,8 @@
 name: Triple Detonation
 description: Throws {hit_count} bombs at nearby enemies each dealing {damage} physical damage; the final blast deals 200% damage.
 spellDelaySecs: 0.2
+castAnimationSecs: 0.64
+manaLockSecs: 0.64
 range: 4
 ranged: true
 target:

@@ -1,6 +1,9 @@
 name: Cannon Crash
 description: Gains 15% Durability for 2 seconds and heals for {heal_amount}, then crashes on the target dealing {damage} magic damage and stunning adjacent enemies for {stun_duration} second.
 spellDelaySecs: 0.5
+castImpactSecs: 2.00
+castAnimationSecs: 2.00
+manaLockSecs: 2.00
 range: 2
 ranged: false
 target:

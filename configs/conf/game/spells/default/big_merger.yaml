@@ -21,6 +21,9 @@ passives:
         maxHealthRatio: 0.03
         valuesByStar: [50, 75, 1000]
 spellDelaySecs: 0.2
+castAnimationSecs: 0.86
+manaLockSecs: 5.00
+manaLockMode: EFFECT_DURATION
 range: 2
 ranged: false
 target:

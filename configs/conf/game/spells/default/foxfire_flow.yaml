@@ -1,6 +1,9 @@
 name: Foxfire Flow
 description: Launches 6 fox-fires (+2 per cast, up to 14) at the target for {damage} magic damage each. At 14 fox-fires, launches a heart for {damage_2} magic damage and splits 14 fox-fires across enemies within 2 hexes.
 spellDelaySecs: 0.2
+castImpactSecs: 0.52
+castAnimationSecs: 0.94
+manaLockSecs: 0.94
 range: 4
 ranged: true
 target:

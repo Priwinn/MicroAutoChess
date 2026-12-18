@@ -1,6 +1,9 @@
 name: Record Stack
 description: Throws a spinning disc dealing {damage} magic damage and stacking a disc (passes to another enemy on death). At 5 discs, topples to deal heavy magic damage to the target and split across 4 nearby enemies.
 spellDelaySecs: 0.2
+castImpactSecs: 0.37
+castAnimationSecs: 1.00
+manaLockSecs: 1.00
 range: 4
 ranged: true
 target:

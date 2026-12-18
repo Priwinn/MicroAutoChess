@@ -1,6 +1,9 @@
 name: Pinball Shot
 description: Fires a pinball dealing {damage} physical damage and bouncing up to 11 more times (12 hits total, -30% per hit, minimum 20%).
 spellDelaySecs: 0.2
+castImpactSecs: 0.29
+castAnimationSecs: 1.05
+manaLockSecs: 1.05
 range: 4
 ranged: true
 target:

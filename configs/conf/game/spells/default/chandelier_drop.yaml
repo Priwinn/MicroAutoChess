@@ -10,6 +10,9 @@ passives:
         stat: LIFE_STEAL
         value: 0.30
 spellDelaySecs: 0.2
+castImpactSecs: 0.14
+castAnimationSecs: 0.96
+manaLockSecs: 0.96
 range: 2
 ranged: false
 target:

@@ -1,6 +1,9 @@
 name: Rift Beam
 description: Fires a blast through the best line, dealing {damage} magic damage to the 2 highest-Health enemies hit and {damage_2} magic damage to the rest.
 spellDelaySecs: 0.2
+castImpactSecs: 0.02
+castAnimationSecs: 0.52
+manaLockSecs: 0.52
 range: 4
 ranged: true
 target:

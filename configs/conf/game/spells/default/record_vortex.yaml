@@ -1,6 +1,8 @@
 name: Record Vortex
 description: Throws a spinning record dealing {damage} physical damage and creating a 3-second vortex dealing {grant_1} physical damage per second to nearby enemies.
 spellDelaySecs: 0.2
+castAnimationSecs: 1.66
+manaLockSecs: 1.66
 range: 4
 ranged: true
 target:

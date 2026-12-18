@@ -1,6 +1,9 @@
 name: Laser Barrage
 description: Dashes and fires {hit_count} lasers in a line toward the target, each dealing {damage} physical damage and ignoring 35% Armor.
 spellDelaySecs: 0.2
+castImpactSecs: 0.07
+castAnimationSecs: 0.40
+manaLockSecs: 0.40
 range: 4
 ranged: true
 target:

@@ -1,6 +1,9 @@
 name: Grave Solo
 description: Restores {heal_amount} Health and creates a 2-hex zone for 4 seconds dealing {grant_1} magic damage per second, ending in a finale blast that slows enemies by 20% for 4 seconds.
 spellDelaySecs: 0.2
+castImpactSecs: 0.15
+castAnimationSecs: 2.71
+manaLockSecs: 2.71
 range: 2
 ranged: false
 target:

@@ -1,6 +1,9 @@
 name: Hype Encore
 description: Alternates between granting an ally bonus Attack Speed plus {grant_1} magic damage on hit for 5 seconds, and granting an ally bonus max Health plus a 1-hex magic aura for 5 seconds.
 spellDelaySecs: 0.2
+castImpactSecs: 0.31
+castAnimationSecs: 1.00
+manaLockSecs: 1.00
 range: 4
 ranged: false
 target:

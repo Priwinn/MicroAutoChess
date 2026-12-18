@@ -1,6 +1,10 @@
 name: Doom Grasp
 description: Briefly gains 40% Durability and drags a claw in a line for {damage} magic damage. The 4 closest enemies take {damage_2} bonus magic damage and are pulled inward. On first cast, ascends for the rest of combat with +20% Omnivamp, +1 Attack Range, and slamming AoE basic attacks.
 spellDelaySecs: 0.3
+castImpactSecs: 1.48
+castAnimationSecs: 1.58
+manaLockSecs: 60.00
+manaLockMode: EFFECT_DURATION
 range: 4
 ranged: false
 target:

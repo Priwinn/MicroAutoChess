@@ -2,6 +2,9 @@ name: Sonic Encore
 passiveDescription: Cannot attack and is Unstoppable. Every 3 seconds, gains {passive_2_1} Mana, deals {passive_2_2} magic damage to the nearest enemies, and shields 2 nearest allies for {passive_2_3}. Bias Upgrade: Gains 2/2/30 Mana Regen.
 description: Unleashes a sonic wave splitting {damage} magic damage among all enemies and Stunning them for {stun_duration} seconds. Grants a {shield_amount} Shield split among all allies for {shield_duration} seconds.
 spellDelaySecs: 0.3
+castImpactSecs: 1.27
+castAnimationSecs: 2.60
+manaLockSecs: 2.60
 range: 8
 ranged: false
 target:

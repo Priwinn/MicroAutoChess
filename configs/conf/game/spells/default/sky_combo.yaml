@@ -1,6 +1,9 @@
 name: Sky Combo
 description: Unleashes Dragon Slam ({damage} physical + AoE) and Tempest Spin ({damage_2} physical + stun). Subsequent casts add Celestial Punch ({damage_3} physical, detonating marked targets for 400% damage).
 spellDelaySecs: 0.2
+castImpactSecs: 0.38
+castAnimationSecs: 1.15
+manaLockSecs: 1.15
 range: 2
 ranged: false
 target:

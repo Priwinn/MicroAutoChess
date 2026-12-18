@@ -1,6 +1,9 @@
 name: Blues Barrage
 description: Fires {hit_count} missiles split across the 3 closest enemies, each dealing {damage} magic damage and stacking Blues (+5% damage per 3 stacks).
 spellDelaySecs: 0.2
+castImpactSecs: 0.51
+castAnimationSecs: 2.18
+manaLockSecs: 2.18
 range: 4
 ranged: true
 target:

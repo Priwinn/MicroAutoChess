@@ -1,6 +1,9 @@
 name: Feather Storm
 description: Summons {hit_count} feathers that strike the target, each dealing {damage} physical damage and reducing Armor by 1.
 spellDelaySecs: 0.2
+castImpactSecs: 0.25
+castAnimationSecs: 2.12
+manaLockSecs: 2.12
 range: 4
 ranged: true
 target:

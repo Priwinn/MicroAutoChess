@@ -1,6 +1,9 @@
 name: Fawn Pulse
 description: Heals self for {heal_amount}. Deals {damage} magic damage to enemies within 1 hex of the target and reduces their Damage Amp by 10% for 5 seconds.
 spellDelaySecs: 0.2
+castImpactSecs: 0.79
+castAnimationSecs: 1.36
+manaLockSecs: 1.36
 range: 2
 ranged: false
 target:

@@ -1,6 +1,9 @@
 name: Patron Field
 description: Creates a 2-hex field for 5 seconds, healing self for {grant_1} and nearby allies for {grant_2} each second while dealing {grant_3} magic damage to enemies and Captivating them.
 spellDelaySecs: 0.2
+castImpactSecs: 0.18
+castAnimationSecs: 2.01
+manaLockSecs: 2.01
 range: 2
 ranged: false
 target:

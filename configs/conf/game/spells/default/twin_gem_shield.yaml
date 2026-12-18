@@ -1,6 +1,10 @@
 name: Twin Gem Shield
 description: Grants a {shield_amount} shield for {shield_duration} seconds to self and the lowest-Health damaged ally within 2 hexes.
 spellDelaySecs: 0.1
+castImpactSecs: 0.26
+castAnimationSecs: 0.77
+manaLockSecs: 4.00
+manaLockMode: WHILE_SELF_SHIELD_HOLDS
 range: 2
 ranged: false
 target:

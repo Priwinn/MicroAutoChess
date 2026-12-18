@@ -2,6 +2,9 @@ name: Shadow Swipe
 passiveDescription: Bias Upgrade: At 70% Health, briefly becomes untargetable and gains 35% Damage Amp for the rest of combat.
 description: Dashes and swipes in a 2-hex line, dealing {damage} physical damage.
 spellDelaySecs: 0.2
+castImpactSecs: 0.46
+castAnimationSecs: 0.73
+manaLockSecs: 0.73
 range: 2
 ranged: false
 target:

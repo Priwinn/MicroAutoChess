@@ -1,6 +1,9 @@
 name: Confetti Burst
 description: Throws {hit_count} confetti streams at the target, each dealing {damage} magic damage; on kill, permanently gains 1 Spell Power across rounds.
 spellDelaySecs: 0.2
+castImpactSecs: 0.23
+castAnimationSecs: 0.80
+manaLockSecs: 0.80
 range: 4
 ranged: true
 target:

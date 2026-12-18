@@ -1,6 +1,9 @@
 name: Rocket Barrage
 description: Fires {hit_count} missiles (+1 per 35% bonus Attack Speed) at nearby enemies, each dealing {damage} physical damage.
 spellDelaySecs: 0.2
+castImpactSecs: 0.56
+castAnimationSecs: 2.24
+manaLockSecs: 2.24
 range: 4
 ranged: true
 target:

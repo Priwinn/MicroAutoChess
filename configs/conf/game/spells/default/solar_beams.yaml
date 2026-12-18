@@ -1,6 +1,10 @@
 name: Solar Beams
 description: Gains a {shield_amount} shield for {shield_duration} seconds and calls down {hit_count} beams on nearby enemies, each dealing {damage} magic damage and reducing Magic Resist by 4.
 spellDelaySecs: 0.2
+castImpactSecs: 0.66
+castAnimationSecs: 1.62
+manaLockSecs: 4.00
+manaLockMode: WHILE_SELF_SHIELD_HOLDS
 range: 2
 ranged: false
 target:

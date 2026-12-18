@@ -2,6 +2,9 @@ name: Beat Upswing
 passiveDescription: Gains 1 to 4 Beats per attack (every 15 Beats grants an inactive trait emblem and raises the threshold). Every 4 seconds, gains full Mana and casts.
 description: Gains a {shield_amount} Shield for {shield_duration} seconds and deals {damage} physical damage to enemies within 2 hexes. Then strikes the target 4 times for {damage_2} physical damage each (plus bonus AD damage per Beat).
 spellDelaySecs: 0.25
+castImpactSecs: 0.23
+castAnimationSecs: 1.09
+manaLockSecs: 1.09
 range: 2
 ranged: false
 target:

@@ -1,6 +1,10 @@
 name: Rhythm Blaster
 description: Gains a {shield_amount} Shield for {shield_duration} seconds and summons 3 untargetable Sound Speakers that pulse magic damage scaling with Armor and Magic Resist each second. Mounts up for the next cast.
 spellDelaySecs: 0.25
+castImpactSecs: 0.93
+castAnimationSecs: 2.44
+manaLockSecs: 4.00
+manaLockMode: EFFECT_DURATION
 range: 1
 ranged: false
 target:

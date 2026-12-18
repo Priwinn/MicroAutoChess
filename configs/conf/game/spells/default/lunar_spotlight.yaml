@@ -1,6 +1,9 @@
 name: Lunar Spotlight
 description: Deals {damage} magic damage to the target (spilling excess damage to 2 nearest enemies on kill) and splits {damage_2} magic damage among enemies within 2 hexes. Bias Upgrade: Fires 5 bonus blasts at the target.
 spellDelaySecs: 0.2
+castImpactSecs: 0.96
+castAnimationSecs: 1.30
+manaLockSecs: 1.30
 range: 4
 ranged: true
 target:

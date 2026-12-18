@@ -1,6 +1,9 @@
 name: Crushing Strike
 description: Bashes the target for {damage} magic damage, healing for 20% of damage dealt, and gains 15% Attack Speed for the rest of combat. Pulse Sync Upgrade: Also fires beams at the 2 nearest enemies.
 spellDelaySecs: 0.2
+castImpactSecs: 0.42
+castAnimationSecs: 0.58
+manaLockSecs: 0.58
 range: 1
 ranged: false
 target:

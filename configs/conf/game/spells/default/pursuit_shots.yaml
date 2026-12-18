@@ -1,6 +1,8 @@
 name: Pursuit Shots
 description: Dashes to a nearby hex and fires {hit_count} shots at the target, each dealing {damage} physical damage.
 spellDelaySecs: 0.2
+castAnimationSecs: 0.93
+manaLockSecs: 0.93
 range: 4
 ranged: true
 target:

@@ -1,6 +1,9 @@
 name: Smash Royalties
 description: Heals for {heal_amount} and deals {damage} magic damage in a 2-hex line. Quest: Gains 3 Fame (+1 per 10 player gold, up to +7) on cast; at 175 Fame, turns Platinum (+15% Durability) and grants 1 gold on cast instead.
 spellDelaySecs: 0.25
+castImpactSecs: 0.77
+castAnimationSecs: 1.15
+manaLockSecs: 1.15
 range: 2
 ranged: false
 target:

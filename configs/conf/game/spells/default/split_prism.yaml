@@ -1,6 +1,9 @@
 name: Split Prism
 description: Fires a split light beam dealing {damage} magic damage to the target and {damage_2} magic damage to a nearby enemy, gaining 8 Mana for each kill.
 spellDelaySecs: 0.2
+castImpactSecs: 0.31
+castAnimationSecs: 1.60
+manaLockSecs: 1.60
 range: 4
 ranged: true
 target:

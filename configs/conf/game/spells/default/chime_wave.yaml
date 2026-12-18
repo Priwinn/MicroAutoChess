@@ -2,6 +2,8 @@ name: Chime Wave
 passiveDescription: Attacks grant {passive_1_1} bonus Mana.
 description: Summons a wave of chimes in a line dealing {damage} magic damage, reduced by 30% per hex passed through (minimum 25%). Grants 1 player XP on cast.
 spellDelaySecs: 0.25
+castAnimationSecs: 1.10
+manaLockSecs: 1.10
 range: 6
 ranged: true
 target:

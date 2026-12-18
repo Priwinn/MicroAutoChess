@@ -12,6 +12,9 @@ passives:
         value: 1.0
         durationSecs: 7.0
 spellDelaySecs: 0.2
+castImpactSecs: 0.20
+castAnimationSecs: 1.31
+manaLockSecs: 1.31
 range: 4
 ranged: true
 target:

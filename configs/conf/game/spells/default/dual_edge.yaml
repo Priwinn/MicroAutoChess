@@ -12,6 +12,9 @@ passives:
         tags:
           - adaptive_attacks
 spellDelaySecs: 0.2
+castImpactSecs: 0.38
+castAnimationSecs: 0.67
+manaLockSecs: 0.67
 range: 2
 ranged: false
 target:

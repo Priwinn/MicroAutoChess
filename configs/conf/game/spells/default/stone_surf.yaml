@@ -1,6 +1,8 @@
 name: Stone Surf
 description: Throws {hit_count} rocks at the target for {damage} magic damage each. Every 3rd cast repositions and surfs in a line dealing {damage_2} plus max-Health magic damage and knocking up enemies.
 spellDelaySecs: 0.2
+castAnimationSecs: 1.91
+manaLockSecs: 1.91
 range: 4
 ranged: true
 target:

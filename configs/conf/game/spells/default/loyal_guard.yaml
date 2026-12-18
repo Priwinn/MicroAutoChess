@@ -2,6 +2,10 @@ name: Loyal Guard
 passiveDescription: At 30% Health or when an allied Pyro Fan dies, becomes enraged, gaining 300 max Health, 100 AD, and 200% Attack Speed decaying over 6 seconds.
 description: Gains a {shield_amount} Shield for {shield_duration} seconds. While enraged, refreshes the decaying 200% Attack Speed.
 spellDelaySecs: 0.2
+castImpactSecs: 0.20
+castAnimationSecs: 0.74
+manaLockSecs: 4.00
+manaLockMode: WHILE_SELF_SHIELD_HOLDS
 range: 1
 ranged: false
 target:

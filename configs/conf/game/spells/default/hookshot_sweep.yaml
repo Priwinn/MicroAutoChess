@@ -12,6 +12,9 @@ passives:
         damageType: PHYSICAL
         attackDamageBase: [90, 135, 210]
 spellDelaySecs: 0.2
+castImpactSecs: 0.53
+castAnimationSecs: 0.90
+manaLockSecs: 0.90
 range: 2
 ranged: false
 target:

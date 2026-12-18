@@ -1,6 +1,9 @@
 name: Chord Volley
 description: Deals {damage} physical damage to the target and {splash_damage} to adjacent enemies. Reduces the Attack Speed of enemies within 1 hex of the target by 20% for 4 seconds.
 spellDelaySecs: 0.2
+castImpactSecs: 0.43
+castAnimationSecs: 1.00
+manaLockSecs: 1.00
 range: 4
 ranged: true
 target:

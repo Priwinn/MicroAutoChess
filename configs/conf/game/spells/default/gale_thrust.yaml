@@ -1,6 +1,9 @@
 name: Gale Thrust
 description: Dashes and thrusts in a line dealing {damage} physical damage. Every 3rd cast knocks up the target for {damage_2} physical damage and slams nearby enemies for {damage_3} physical damage.
 spellDelaySecs: 0.2
+castImpactSecs: 0.24
+castAnimationSecs: 0.78
+manaLockSecs: 0.78
 range: 2
 ranged: false
 target:

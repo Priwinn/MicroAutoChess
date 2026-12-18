@@ -1,6 +1,9 @@
 name: Shuffled Ring
 description: Dashes to strike the target for {damage} physical damage and other enemies in a line for {damage_2} physical damage. Cycles through 4 modes each cast: Red (+20% bonus damage), Green (heal), Blue (+10 Mana), and Gold (+1 gold and +20% bonus damage).
 spellDelaySecs: 0.2
+castImpactSecs: 0.40
+castAnimationSecs: 1.50
+manaLockSecs: 1.50
 range: 2
 ranged: false
 target:

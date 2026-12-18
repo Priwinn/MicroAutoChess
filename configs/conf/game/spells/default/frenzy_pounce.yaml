@@ -1,6 +1,9 @@
 name: Frenzy Pounce
 description: Heals for {heal_amount} and dashes to the farthest enemy within 3 hexes, dealing {damage} physical damage in a 1-hex area. The next 3 attacks gain 200% Attack Speed and slash for {grant_1} physical damage.
 spellDelaySecs: 0.2
+castImpactSecs: 0.51
+castAnimationSecs: 1.41
+manaLockSecs: 1.41
 range: 3
 ranged: false
 target:

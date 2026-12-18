@@ -1,6 +1,9 @@
 name: Dissonant Beam
 description: Fires a beam dealing {damage} magic damage to the target, then explodes 4 times in a 1-hex area for {damage_2} magic damage each and 30% Magic Resist Shred for 4 seconds.
 spellDelaySecs: 0.3
+castImpactSecs: 0.35
+castAnimationSecs: 2.47
+manaLockSecs: 2.47
 range: 4
 ranged: true
 target:

@@ -1,6 +1,9 @@
 name: Hostile Chord
 description: Applies 2 stacks of Toxin ({dot_damage} magic damage/sec over 15s) to the target and 1 stack to 2 nearby unpoisoned enemies, Captivating them for 3s (6s if lower star level).
 spellDelaySecs: 0.2
+castImpactSecs: 0.20
+castAnimationSecs: 0.93
+manaLockSecs: 0.93
 range: 4
 ranged: true
 target:

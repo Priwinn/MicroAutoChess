@@ -1,6 +1,9 @@
 name: Fiend Thesis
 description: First cast enters Demon Form, gaining {effect_1} max Health and dealing {grant_1} magic damage per second to adjacent enemies. Subsequent casts heal for {heal_amount} and increase aura damage.
 spellDelaySecs: 0.2
+castImpactSecs: 0.62
+castAnimationSecs: 1.36
+manaLockSecs: 1.36
 range: 1
 ranged: false
 target:

@@ -1,6 +1,9 @@
 name: Horned Slam
 description: Heals self for {heal_amount} (increased by up to 100% based on missing Health). Deals {damage} magic damage to enemies within 3 hexes of the target and stuns them for {stun_duration} seconds.
 spellDelaySecs: 0.2
+castImpactSecs: 0.63
+castAnimationSecs: 1.15
+manaLockSecs: 1.15
 range: 2
 ranged: false
 target:

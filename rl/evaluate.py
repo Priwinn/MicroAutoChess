@@ -31,7 +31,7 @@ def env_kwargs_from_cfg(cfg: DictConfig) -> dict:
         config_path=config_path,
         config_json=config_json,
         max_episode_steps=int(env_cfg.max_episode_steps),
-        host_dll=env_cfg.get("host_dll", None),
+        host_bin=env_cfg.get("host_bin", None),
     )
 
 

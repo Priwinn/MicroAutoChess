@@ -1,101 +1,87 @@
 # MicroAutoChess
 
 ## About
-MicroAutoChess is a lightweight research environment and proof-of-concept for auto-battler style games, inspired by Teamfight Tactics and MicroRTS. The project aims to provide a clean-room, minimal implementation for research and experiments in game AI, strategy, and automated playtesting. 
+MicroAutoChess is a lightweight research environment and proof-of-concept for auto-battler style games, inspired by Teamfight Tactics and MicroRTS. The project provides a clean-room, deterministic, config-driven implementation for research and experiments in game AI, strategy, balance sweeps, and reinforcement learning.
 
 ## Current State
-The live engine is the C# port (`csharp/MicroAutoChess.Core`, .NET 10): an 8-player auto-battler match loop with a shared finite shop bag, rerolls, player XP/levels, star-ups, bench, items (equip/combine/drops), traits, matchmaking with ghost pairings, and four heuristic baseline AI players. It runs as a local hotseat PvP app (Avalonia, `csharp/MicroAutoChess.PvP`) and as a PvE visualizer (`csharp/MicroAutoChess.AvaloniaApp`). The original Python PvE game (`src/core`, budget buying against 10 levels to the MOST MAGNIFICENT victory screen) is kept as a legacy reference and is no longer extended.
+The live engine, interactive UIs, benchmark, and RL bridge host are written in **Rust** (`rust/`, crate `microautochess`) with canonical **Hydra YAML** configuration under `configs/conf/**` and a Python Gymnasium/MaskablePPO RL harness under `rl/`.
 
-Agent/research infrastructure (headless runner, observation/action DTOs, state forking, config files, replays, Gymnasium env) is documented and tracked in [`docs/agents/`](docs/agents/README.md).
+Implemented systems include:
+- 8-player (configurable 2–8) auto-battler match loop with shared finite shop bag, rerolls, shop locking, player XP/levels, 3-copy star-ups (including full-bench star-up purchases), bench/board swaps, and elimination standings.
+- Carousel draft rounds, PvE monster rounds with per-player component bags, and PvP matchmaking with ghost pairings.
+- Config-backed registries (auto-discovered from `configs/conf/game/**` at build time and overridable via YAML/JSON at runtime): 15 default units (9 shoppable + 6 PvE monsters, plus 79 playable roster units under `configs/conf/game/units/19_2/` via the `19_2` overlay), 90 configurable spells (with spell-attached passives and live caster-scaled descriptions), 10 default traits (plus 34 `19_2` overlay traits), 44 items (8 basic components + 36 combined recipes with cause/effect triggers), and 6 combat roles.
+- Deterministic combat simulation (`DeterministicRandom`), mid-combat and prep-phase state forking, headless match execution (`HeadlessMatch`), serializable observation/action DTOs, JSONL replay recording/verification, and heuristic baseline bots (`Random`, `Focused`, `OneTrick`, `TwoTrick`, `DtoAgent`).
+- Playable egui desktop UIs for PvE (`microautochess-pve-ui`) and hotseat/AI PvP (`microautochess-pvp-ui`), plus a simulation benchmark (`microautochess-bench`) and bot sweep example (`examples/sweep.rs`).
 
-## Features
-- Simple, seeded combat simulation suitable for reproducible experiments
-- Configurable unit definitions, levels, and spells (`GameParams` in C#)
-- Visualizers for playing and inspecting combat
-- Headless, UI-free match runner for bots/tests (`HeadlessMatch` in Core)
+> [!NOTE]
+> The legacy **Python** (`src/`) and **C#** (`csharp/`, `MicroAutoChess.sln`) implementations have been removed from `rust-port` and archived on branch `archive/python-csharp`.
 
-## Getting Started (running the game)
-If you are running windows you can access an .exe in [releases](https://github.com/Priwinn/MicroAutoChess/releases) or in the [itch page](https://priwinn.itch.io/microautochess)
+Detailed Rust architecture and UI notes live in [rust/README.md](rust/README.md).
 
 ## Getting Started (dev)
-These instructions get you a local development environment running quickly.
 
 ### Prerequisites
-- .NET SDK 10 (C# engine — recommended)
-- Python 3.8+ (3.10 recommended) — only for the legacy Python game / RL env
+- Rust toolchain (`rustc` / `cargo`, edition 2021)
+- Python 3.10+ (only required for the RL training/evaluation harness under `rl/`)
 
-### Quickstart (C#)
+### Quickstart (Rust)
 1. Clone the repository:
 
+   ```powershell
    git clone <repo-url>
    cd MicroAutoChess
+   ```
 
-2. Build everything:
+2. Run the test suite:
 
-   dotnet build MicroAutoChess.sln
+   ```powershell
+   cargo test --manifest-path rust\Cargo.toml
+   ```
 
-3. Run a game:
+3. Run the playable UIs:
 
-   dotnet run --project csharp\MicroAutoChess.PvP          # local PvP (hotseat + bots)
-   dotnet run --project csharp\MicroAutoChess.AvaloniaApp  # PvE visualizer
-   dotnet run --project csharp\MicroAutoChess.App          # console combat demo
+   ```powershell
+   cargo run --manifest-path rust\Cargo.toml --bin microautochess-pvp-ui   # local PvP (hotseat + AI)
+   cargo run --manifest-path rust\Cargo.toml --bin microautochess-pve-ui   # PvE ladder visualizer
+   ```
 
-4. Run the tests:
+4. Run headless benchmarks and bot sweeps:
 
-   dotnet test csharp\MicroAutoChess.Tests\MicroAutoChess.Tests.csproj
+   ```powershell
+   cargo run --release --manifest-path rust\Cargo.toml --bin microautochess-bench -- --seeds 100 --seed-base 1000 --players 8
+   cargo run --manifest-path rust\Cargo.toml --example sweep -- 5 1000 8
+   ```
 
-### Quickstart (legacy Python)
-1. Create and activate a virtual environment:
+### Quickstart (RL harness)
+1. Build the Rust RL bridge host:
 
-   python -m venv .venv
+   ```powershell
+   cargo build --manifest-path rust\Cargo.toml --bin microautochess-rl-host
+   ```
 
-   PowerShell:  .\.venv\Scripts\Activate.ps1
-   cmd:         .\.venv\Scripts\activate.bat
+2. Install Python RL dependencies (`rl/requirements.txt`) in a virtual environment and point `MAC_RL_HOST_BIN` at the Rust binary:
 
-   If you use the provided `build` scripts they expect the venv to be at `.venv`.
+   ```powershell
+   pip install -r rl\requirements.txt
+   $env:MAC_RL_HOST_BIN = "$PWD\rust\target\debug\microautochess-rl-host.exe"
+   python rl\test_env.py
+   python rl\train.py train.timesteps=30000 env.player_count=4 env.opponents=random train.envs=4 train.out=rl/runs/rust-smoke
+   ```
 
-2. Install runtime deps:
+## Roadmap
 
-   pip install -r requirements.txt
+### Game Mechanics
+- ✅ Meta game: random shop (shared finite bag), refresh, shop lock, level up, local PvP, PvE rounds, carousel drafts.
+- ✅ Core mechanics: star up, 44 items (equip/combine/component bag/special effects), 10 config-backed traits, 6 combat roles, configurable spells & unit passives.
+- ⬜ Remote/networked PvP.
 
-3. Run the visualizer:
-
-   python src\core\visualize_combat.py
-
-### Running headless
-C# headless play (no UI, seeded, reproducible) is available via `HeadlessMatch`
-in `csharp/MicroAutoChess.Core`, used by the tests and the RL bridge host.
-Python headless mode (`combat_test.py`) is legacy and its behaviour has not
-been checked against `visualize_combat.py`; sorting units by position ensures
-reproducibility there.
-
-
-## Build (Windows)
-Build the C# solution with `dotnet build MicroAutoChess.sln` (above).
-
-For the legacy Python game, the repository includes `build_exe.ps1` at the
-repo root, which packages the visualizer into a single-file Windows executable
-using PyInstaller. The script expects a virtualenv at `.venv`.
-
-PowerShell:
-
-   .\build_exe.ps1
-
-## Future Roadmap
-
-Game Mechanics
-
-- ✅ Meta game: random shop (shared finite bag), refresh, level up, local PvP (C#).
-- ✅ Other core mechanics: star up, items, traits (C#).
-- Remote/networked PvP.
-
-Game AI
-- Clearer separation between visualisation and game engine.
-- ✅ Minimal API for external agents to query game state and submit actions (for RL and search agents): headless runner + serializable observation/action DTOs in C# Core.
-- ✅ Create a forward model: state forking/cloning in C# Core.
-- ✅ Parameter config files to study meta shifts and balance tuning (board types, sizes, numeric values, etc.): JSON `GameParams` load/save in C# Core.
-- ✅ Integrate with RL libraries (Stable Baselines, RLlib) and provide baseline agents: heuristic baselines in C#; Gymnasium + MaskablePPO env over a bridge host (`rl/`, smoke-trained vs Random).
-- ✅ Save and load replay files (JSONL, C# Core).
+### Game AI
+- ✅ Clear separation between visualization (`rust/src/bin/*_ui/`, `rust/src/ui/`) and headless engine (`rust/src/{foundation,config,engine,game}/`).
+- ✅ Minimal API for external agents: `HeadlessMatch`, serializable `Observation` / `PlayerActionDto`, and `get_legal_actions`.
+- ✅ Forward model: owned copyable `DeterministicRandom` + `fork()`/`clone` across engine and manager types.
+- ✅ Parameter config files: Hydra YAML groups under `configs/conf/**` with JSON/YAML overlay loading, validation, and hashing.
+- ✅ RL integration & baselines: JSON-lines `microautochess-rl-host` + Gymnasium/MaskablePPO env (`rl/`) + 4 heuristic baselines.
+- ✅ Save and load replay files: JSONL recording, verification, and `ReplayPlayer` library API (`rust/src/game/replay.rs`).
 
 ## Contributing
 Contributions are welcome. Please:

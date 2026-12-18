@@ -170,5 +170,9 @@ cython_debug/
 # RL training runs / sweep output (regenerable)
 rl/runs/
 sweep-results.csv
-# Local working docs (not tracked)
+# Local working docs & agent tooling (not tracked)
 /docs/
+AGENTS.md
+.agents/
+.opencode/
+.agent-snapshots/

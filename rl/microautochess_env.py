@@ -1,6 +1,6 @@
-"""Gymnasium env for MicroAutoChess over the C# RL bridge host (M6).
+"""Gymnasium env for MicroAutoChess over the Rust RL bridge host (`microautochess-rl-host`).
 
-Protocol: one C# host process (csharp/MicroAutoChess.RlHost) speaking
+Protocol: one Rust host process (`rust/src/bin/rl_host.rs`) speaking
 JSON-lines on stdin/stdout. Episode = one match; the learner occupies one
 seat (External) and acts once per preparation tick; bots complete their
 prep before the learner each round. See docs/agents/RL.md.
@@ -26,36 +26,37 @@ import numpy as np
 from gymnasium import spaces
 
 UNIT_TYPES = [
-    "WARRIOR", "ARCHER", "MAGE", "TANK", "ASSASSIN",
-    "LIGHTNING_MAGE", "ICE_TANK", "EARTH_TANK", "FOREST_ARCHER",
+    "warrior", "archer", "mage", "tank", "assassin",
+    "lightning_mage", "ice_tank", "earth_tank", "forest_archer",
 ]
 RARITY_IDX = {"COMMON": 0, "UNCOMMON": 1, "RARE": 2, "EPIC": 3, "LEGENDARY": 4}
 ITEM_TYPES = [
-    "WARRIORS_BLADE", "LINKED_MAIL", "WARDING_CLOAK", "OGRE_BELT", "HUNTSMAN_BOW",
-    "ARCHMAGE_ROD",
-    "LIMITLESS_EDGE", "REBIRTH_PLATE", "RUNEBLADE_HARVESTER", "CRIMSON_LIFEBLADE",
-    "BONEBREAKER_BLADE", "SPELL_EDGE", "THORNPLATE", "STONEWARD_AEGIS",
-    "MOUNTAINHEART", "EVASION_CLOAK", "STORM_IDOL", "WYRMCLAW_MANTLE", "GALE_CHARM",
-    "WARDING_BLADE", "DOOMSPIRE_CROWN", "BULWARK_VALOR", "RALLY_HORN",
-    "BLIGHT_TOME", "TWIN_SHOT_BOW", "FURYBRAND", "ARCHONS_STAFF",
+    "warriors_blade", "linked_mail", "warding_cloak", "ogre_belt", "huntsman_bow",
+    "archmage_rod",
+    "limitless_edge", "rebirth_plate", "runeblade_harvester", "crimson_lifeblade",
+    "bonebreaker_blade", "spell_edge", "thornplate", "stoneward_aegis",
+    "mountainheart", "evasion_cloak", "storm_idol", "wyrmclaw_mantle", "gale_charm",
+    "warding_blade", "doomspire_crown", "bulwark_valor", "rally_horn",
+    "blight_tome", "twin_shot_bow", "furybrand", "archons_staff",
 ]
 
 
-def _find_host_dll(explicit=None):
+def _find_host_bin(explicit=None):
     if explicit:
         return Path(explicit)
-    env = os.environ.get("MAC_RL_HOST_DLL")
+    env = os.environ.get("MAC_RL_HOST_BIN")
     if env:
         return Path(env)
     root = Path(__file__).resolve().parents[1]
-    for cfg in ("Debug", "Release"):
-        dll = root / "csharp" / "MicroAutoChess.RlHost" / "bin" / cfg / "net10.0" / "MicroAutoChess.RlHost.dll"
-        if dll.exists():
-            return dll
+    exe = "microautochess-rl-host.exe" if os.name == "nt" else "microautochess-rl-host"
+    for profile in ("release", "debug"):
+        cand = root / "rust" / "target" / profile / exe
+        if cand.exists():
+            return cand
     raise RuntimeError(
-        "RL host DLL not found. Build it first:\n"
-        "  dotnet build csharp/MicroAutoChess.RlHost/MicroAutoChess.RlHost.csproj\n"
-        "or set MAC_RL_HOST_DLL to the built MicroAutoChess.RlHost.dll."
+        "RL host binary not found. Build it first:\n"
+        "  cargo build --manifest-path rust/Cargo.toml --bin microautochess-rl-host\n"
+        "or set MAC_RL_HOST_BIN to the built microautochess-rl-host binary."
     )
 
 
@@ -70,7 +71,7 @@ class MicroAutoChessEnv(gym.Env):
         config_path=None,
         config_json=None,
         max_episode_steps=10000,
-        host_dll=None,
+        host_bin=None,
     ):
         super().__init__()
         self.player_count = int(player_count)
@@ -79,7 +80,7 @@ class MicroAutoChessEnv(gym.Env):
         self.config_path = config_path
         self.config_json = config_json
         self.max_episode_steps = int(max_episode_steps)
-        self._host_dll = None if os.environ.get("MAC_RL_HOST_BIN") else _find_host_dll(host_dll)
+        self._host_bin = _find_host_bin(host_bin)
         self._proc = None
 
         cfg = {}
@@ -123,11 +124,7 @@ class MicroAutoChessEnv(gym.Env):
     # -- host process ------------------------------------------------------
     def _ensure_host(self):
         if self._proc is None or self._proc.poll() is not None:
-            host_bin = os.environ.get("MAC_RL_HOST_BIN")
-            if host_bin:
-                cmd = [host_bin]
-            else:
-                cmd = ["dotnet", str(self._host_dll)]
+            cmd = [str(self._host_bin)]
             self._proc = subprocess.Popen(
                 cmd,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,

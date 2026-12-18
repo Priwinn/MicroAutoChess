@@ -101,6 +101,8 @@ pub struct StatusEffect {
     // Stat buff
     pub buff_stat: StatType,
     pub buff_value: f64,
+    pub initial_buff_value: f64,
+    pub buff_decays: bool,
     pub is_multiplicative: bool,
     // Shield
     pub shield_amount: f64,
@@ -166,6 +168,8 @@ impl StatusEffect {
             crit_dmg: 1.0,
             buff_stat: StatType::AD,
             buff_value: 0.0,
+            initial_buff_value: 0.0,
+            buff_decays: false,
             is_multiplicative: false,
             shield_amount: 0.0,
             max_shield_amount: 0.0,
@@ -243,6 +247,7 @@ impl StatusEffect {
         match self.effect_type {
             StatusEffectType::DOT => true,
             StatusEffectType::SHIELD if self.shield_decays && self.total_duration > 0 => true,
+            StatusEffectType::STAT_BUFF if self.buff_decays && self.total_duration > 0 => true,
             _ => !self.permanent,
         }
     }
@@ -312,6 +317,12 @@ impl StatusEffect {
             self.shield_amount = self.shield_amount.min(self.max_shield_amount * frac);
             return;
         }
+        if self.effect_type == StatusEffectType::STAT_BUFF && self.buff_decays && self.total_duration > 0 {
+            self.remaining_duration -= 1;
+            let frac = (self.remaining_duration.max(0) as f64) / self.total_duration as f64;
+            self.buff_value = self.initial_buff_value * frac;
+            return;
+        }
         if !self.permanent {
             self.remaining_duration -= 1;
         }
@@ -350,6 +361,8 @@ impl StatusEffect {
             crit_dmg: self.crit_dmg,
             buff_stat: self.buff_stat,
             buff_value: self.buff_value,
+            initial_buff_value: self.initial_buff_value,
+            buff_decays: self.buff_decays,
             is_multiplicative: self.is_multiplicative,
             shield_amount: self.shield_amount,
             max_shield_amount: self.max_shield_amount,

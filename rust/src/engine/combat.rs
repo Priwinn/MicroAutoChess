@@ -129,6 +129,9 @@ pub struct CombatEngine {
     item_once_used: std::collections::HashSet<(i32, i32, i32)>,
     item_periodic_next: HashMap<(i32, i32, i32), i32>,
     item_event_cursor: usize,
+    /// Temporary combat-only summoned units / placeables (placed on `board.cells`,
+    /// never inserted into `player.units_on_board`).
+    pub summons: Vec<UnitRef>,
 }
 
 /// Context for one cause/effect trigger.
@@ -215,6 +218,7 @@ impl CombatEngine {
             item_once_used: std::collections::HashSet::new(),
             item_periodic_next: HashMap::new(),
             item_event_cursor: 0,
+            summons: Vec::new(),
         };
         engine.set_teams();
         engine.apply_trait_bonuses();
@@ -298,61 +302,301 @@ impl CombatEngine {
         traits::apply_trait_bonuses(&t2, Team::TEAM_2, gp);
     }
 
-    /// Install configured inherent unit passive cause/effect listeners
-    /// (`units.<TYPE>.specialEffects`) before combat-start dispatch runs.
-    fn apply_unit_passives(&self) {
+    fn install_unit_passives(&self, u: &UnitRef) {
         let gp = self
             .params
             .clone()
             .unwrap_or_else(crate::params::default_params);
-        for u in units_of(&self.player1)
-            .into_iter()
-            .chain(units_of(&self.player2))
-        {
-            let (ut, id, team, spell_passives, spell_name) = {
-                let b = u.borrow();
-                let (sp_passives, sp_name) = match &b.base_stats.spell {
-                    Some(s) => {
-                        let sb = s.borrow();
-                        (sb.definition.passives.clone(), sb.name.clone())
-                    }
-                    None => (Vec::new(), String::new()),
-                };
-                (b.unit_type, b.id, b.team, sp_passives, sp_name)
-            };
-            if let Some(def) = gp.units.get(&ut) {
-                for (fx_idx, fx) in def.special_effects.iter().enumerate() {
-                    let listener_name = format!("Unit:{}:passive:{}", ut.as_str(), fx_idx);
-                    let source_label = format!("Unit:{}", ut.as_str());
-                    let listener = StatusEffect::create_cause_effects(
-                        &listener_name,
-                        id,
-                        team,
-                        source_label,
-                        StatusTag::Unit,
-                        fx_idx as i32,
-                        vec![fx.clone()],
-                        0,
-                    );
-                    crate::unit::Unit::upsert_cause_effect(&u, listener, 0);
+        let (ut, id, team, spell_passives, spell_name) = {
+            let b = u.borrow();
+            let (sp_passives, sp_name) = match &b.base_stats.spell {
+                Some(s) => {
+                    let sb = s.borrow();
+                    (sb.definition.passives.clone(), sb.name.clone())
                 }
-            }
-            for (fx_idx, fx) in spell_passives.into_iter().enumerate() {
-                let listener_name = format!("Spell:{}:passive:{}", spell_name, fx_idx);
-                let source_label = format!("Spell:{}", spell_name);
+                None => (Vec::new(), String::new()),
+            };
+            (b.unit_type, b.id, b.team, sp_passives, sp_name)
+        };
+        if let Some(def) = gp.units.get(&ut) {
+            for (fx_idx, fx) in def.special_effects.iter().enumerate() {
+                let listener_name = format!("Unit:{}:passive:{}", ut.as_str(), fx_idx);
+                let source_label = format!("Unit:{}", ut.as_str());
                 let listener = StatusEffect::create_cause_effects(
                     &listener_name,
                     id,
                     team,
                     source_label,
-                    StatusTag::Spell,
+                    StatusTag::Unit,
                     fx_idx as i32,
-                    vec![fx],
+                    vec![fx.clone()],
                     0,
                 );
-                crate::unit::Unit::upsert_cause_effect(&u, listener, 0);
+                crate::unit::Unit::upsert_cause_effect(u, listener, self.frame_number);
             }
         }
+        for (fx_idx, fx) in spell_passives.into_iter().enumerate() {
+            let listener_name = format!("Spell:{}:passive:{}", spell_name, fx_idx);
+            let source_label = format!("Spell:{}", spell_name);
+            let listener = StatusEffect::create_cause_effects(
+                &listener_name,
+                id,
+                team,
+                source_label,
+                StatusTag::Spell,
+                fx_idx as i32,
+                vec![fx],
+                0,
+            );
+            crate::unit::Unit::upsert_cause_effect(u, listener, self.frame_number);
+        }
+    }
+
+    /// Install configured inherent unit passive cause/effect listeners
+    /// (`units.<TYPE>.specialEffects`) before combat-start dispatch runs.
+    fn apply_unit_passives(&self) {
+        for u in units_of(&self.player1)
+            .into_iter()
+            .chain(units_of(&self.player2))
+        {
+            self.install_unit_passives(&u);
+        }
+    }
+
+    fn all_combat_units(&self) -> Vec<UnitRef> {
+        let mut v = units_of(&self.player1);
+        v.extend(units_of(&self.player2));
+        v.extend(self.summons.iter().cloned());
+        v
+    }
+
+    /// Switch a unit into a named alternate combat form (or back to base form
+    /// when `form_key` is `None`, empty, or `"base"`).
+    pub fn switch_unit_form(&mut self, unit: &UnitRef, form_key: Option<String>) {
+        if !unit.borrow().is_alive() {
+            return;
+        }
+        let target_key = form_key.and_then(|k| {
+            let trimmed = k.trim();
+            if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("base") {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        });
+        let gp = self
+            .params
+            .clone()
+            .unwrap_or_else(crate::params::default_params);
+        let (ut, id, team, level, old_max_hp) = {
+            let b = unit.borrow();
+            (b.unit_type, b.id, b.team, b.level, b.get_max_health())
+        };
+        let Some(entry) = gp.units.get(&ut) else { return };
+        let form_cfg = target_key
+            .as_deref()
+            .and_then(|fk| entry.forms.get(fk).cloned());
+        let new_spell_name = form_cfg
+            .as_ref()
+            .and_then(|f| f.spell_name.clone())
+            .unwrap_or_else(|| entry.base_stats.spell_name.clone());
+        let new_range = form_cfg
+            .as_ref()
+            .and_then(|f| f.range)
+            .unwrap_or(entry.base_stats.range);
+        let new_spell = crate::spells::create_spell(&new_spell_name, Some(&gp));
+        if let Some(ref s) = new_spell {
+            s.borrow_mut().update_level(level);
+        }
+        {
+            let mut ub = unit.borrow_mut();
+            ub.active_status_effects.retain(|e| {
+                !(e.name.starts_with("Form:bonus:") || e.name.starts_with("Form:passive:"))
+            });
+            ub.active_form = if form_cfg.is_some() { target_key.clone() } else { None };
+            ub.base_stats.range = new_range;
+            if new_spell.is_some() {
+                ub.base_stats.spell = new_spell;
+            }
+            if let Some(ref f) = form_cfg {
+                let bonuses = [
+                    ("hp", StatType::HEALTH, f.health_bonus),
+                    ("ad", StatType::AD, f.ad_bonus),
+                    ("sp", StatType::SPELL_POWER, f.spell_power_bonus),
+                    ("as", StatType::ATTACK_SPEED, f.attack_speed_bonus),
+                    ("def", StatType::DEFENSE, f.defense_bonus),
+                    ("res", StatType::RESISTANCE, f.resistance_bonus),
+                    ("ov", StatType::LIFE_STEAL, f.omnivamp_bonus),
+                ];
+                for (label, stat, val) in bonuses {
+                    if val.abs() > 1e-9 {
+                        let mut eff = StatusEffect::create_stat_buff(
+                            &format!("Form:bonus:{label}"),
+                            id,
+                            team,
+                            stat,
+                            val,
+                            StatusEffect::PERMANENT_DURATION,
+                            false,
+                            val < 0.0,
+                        );
+                        eff.applied_frame = self.frame_number;
+                        ub.active_status_effects.push(eff);
+                    }
+                }
+            }
+        }
+        if let (Some(ref fk), Some(ref f)) = (&target_key, &form_cfg) {
+            for (idx, fx) in f.extra_passives.iter().enumerate() {
+                let listener = StatusEffect::create_cause_effects(
+                    &format!("Form:passive:{fk}:{idx}"),
+                    id,
+                    team,
+                    format!("Form:{fk}"),
+                    StatusTag::Unit,
+                    idx as i32,
+                    vec![fx.clone()],
+                    0,
+                );
+                crate::unit::Unit::upsert_cause_effect(unit, listener, self.frame_number);
+            }
+        }
+        let new_max_hp = unit.borrow().get_max_health();
+        let mut ub = unit.borrow_mut();
+        if ub.is_alive() {
+            if new_max_hp > old_max_hp {
+                ub.current_health = (ub.current_health + (new_max_hp - old_max_hp)).min(new_max_hp);
+            } else if ub.current_health > new_max_hp {
+                ub.current_health = new_max_hp;
+            }
+        }
+    }
+
+    fn despawn_summon(&mut self, unit: &UnitRef) {
+        let pos_opt = unit.borrow().position;
+        if let Some(pos) = pos_opt {
+            self.board.borrow_mut().remove_unit_from_cell(pos);
+        }
+        let mut ub = unit.borrow_mut();
+        ub.current_health = 0.0;
+        ub.position = None;
+        ub.planned_position = None;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_summon(
+        &mut self,
+        owner: &UnitRef,
+        anchor: Option<Pos>,
+        unit_type: &str,
+        count: i32,
+        duration_secs: f64,
+        max_attacks: i32,
+        inherit_owner_stats: bool,
+        ad_scale: f64,
+        sp_scale: f64,
+        hp_scale: f64,
+    ) -> Vec<UnitRef> {
+        let gp = self
+            .params
+            .clone()
+            .unwrap_or_else(crate::params::default_params);
+        let Some(&ut) = gp.units.keys().find(|k| k.as_str().eq_ignore_ascii_case(unit_type)) else {
+            return Vec::new();
+        };
+        let is_untargetable = gp.units.get(&ut).map(|e| e.untargetable).unwrap_or(false);
+        let (owner_id, owner_team, owner_level, owner_pos, owner_atk, owner_sp, owner_hp, owner_def, owner_res) = {
+            let ob = owner.borrow();
+            (
+                ob.id,
+                ob.team,
+                ob.level.max(1),
+                ob.position,
+                ob.get_attack_damage(),
+                ob.get_spell_power(),
+                ob.get_max_health(),
+                ob.get_defense(),
+                ob.get_resistance(),
+            )
+        };
+        let center = anchor.or(owner_pos).unwrap_or((0, 0));
+        let mut empty_cells: Vec<(i32, Pos)> = {
+            let board = self.board.borrow();
+            board
+                .cells
+                .keys()
+                .filter(|&&p| board.is_empty_cell(p) && !board.is_planned_cell(p))
+                .map(|&p| ((p.0 - center.0).abs() + (p.1 - center.1).abs(), p))
+                .collect()
+        };
+        empty_cells.sort_by_key(|&(d, p)| (d, p));
+        let n = (count.max(1) as usize).min(empty_cells.len());
+        let rem_frames = if duration_secs > 0.0 {
+            Some(self.seconds_to_frames(duration_secs).max(1))
+        } else {
+            None
+        };
+        let rem_attacks = if max_attacks > 0 { Some(max_attacks) } else { None };
+        let hp_mult = gp.star_multiplier(&gp.star_health_multipliers, owner_level).max(1e-6);
+        let atk_mult = gp.star_multiplier(&gp.star_attack_multipliers, owner_level).max(1e-6);
+        let mut spawned = Vec::with_capacity(n);
+        for (_, pos) in empty_cells.into_iter().take(n) {
+            let summon = crate::unit::Unit::new(ut, crate::types::UnitRarity::COMMON, owner_team, gp.clone());
+            {
+                let mut sb = summon.borrow_mut();
+                sb.level = owner_level;
+                if let Some(ref sp) = sb.base_stats.spell {
+                    sp.borrow_mut().update_level(owner_level);
+                }
+                sb.is_summon = true;
+                sb.summon_owner_id = Some(owner_id);
+                sb.summon_remaining_frames = rem_frames;
+                sb.summon_remaining_attacks = rem_attacks;
+                if inherit_owner_stats {
+                    sb.base_stats.defense = owner_def;
+                    sb.base_stats.resistance = owner_res;
+                    sb.base_stats.ad = 100.0;
+                    if ad_scale > 0.0 {
+                        sb.base_stats.basic_ad = (owner_atk * ad_scale) / atk_mult;
+                    }
+                    if sp_scale > 0.0 {
+                        sb.base_stats.spell_power = owner_sp * sp_scale;
+                    } else {
+                        sb.base_stats.spell_power = owner_sp;
+                    }
+                    if hp_scale > 0.0 {
+                        sb.base_stats.health = (owner_hp * hp_scale) / hp_mult;
+                    }
+                }
+                if is_untargetable {
+                    let eff = StatusEffect::create_stat_buff(
+                        "Summon:untargetable",
+                        owner_id,
+                        owner_team,
+                        StatType::HEALTH,
+                        0.0,
+                        StatusEffect::PERMANENT_DURATION,
+                        false,
+                        false,
+                    )
+                    .with_tags(&[StatusTag::Untargetable, StatusTag::Invulnerable]);
+                    sb.active_status_effects.push(eff);
+                }
+                sb.combat_log = Some(Rc::downgrade(&self.combat_log));
+            }
+            let mh = summon.borrow().get_max_health();
+            summon.borrow_mut().current_health = mh;
+            if let Some(cell) = self.board.borrow_mut().cells.get_mut(&pos) {
+                cell.place_unit(&summon);
+            }
+            self.install_unit_passives(&summon);
+            for cause in [CauseKind::PASSIVE, CauseKind::COMBAT_START] {
+                self.fire_item_effects(&summon, cause, &ItemEffectCtx::default());
+            }
+            self.summons.push(summon.clone());
+            spawned.push(summon);
+        }
+        spawned
     }
 
     fn snapshot_traits(&mut self) {
@@ -398,8 +642,14 @@ impl CombatEngine {
             if all.is_empty() {
                 break;
             }
-            let t1_alive = all.iter().any(|u| u.borrow().team == Team::TEAM_1);
-            let t2_alive = all.iter().any(|u| u.borrow().team == Team::TEAM_2);
+            let t1_alive = all.iter().any(|u| {
+                let b = u.borrow();
+                !b.is_summon && b.team == Team::TEAM_1
+            });
+            let t2_alive = all.iter().any(|u| {
+                let b = u.borrow();
+                !b.is_summon && b.team == Team::TEAM_2
+            });
             if !t1_alive {
                 return 2;
             }
@@ -431,9 +681,10 @@ impl CombatEngine {
     }
 
     fn all_alive_units(&self) -> Vec<UnitRef> {
-        let mut v = units_of(&self.player1);
-        v.extend(units_of(&self.player2));
-        v.into_iter().filter(|u| u.borrow().is_alive()).collect()
+        self.all_combat_units()
+            .into_iter()
+            .filter(|u| u.borrow().is_alive())
+            .collect()
     }
 
     fn team_has_alive_units(&self, player: &PlayerRef) -> bool {
@@ -564,6 +815,29 @@ impl CombatEngine {
                     CauseKind::PASSIVE,
                 );
             }
+        }
+        // Tick temporary combat summon lifetimes and prune dead/expired summons.
+        if !self.summons.is_empty() {
+            let mut expired_summons: Vec<UnitRef> = Vec::new();
+            for s in &self.summons {
+                let mut sb = s.borrow_mut();
+                if !sb.is_alive() {
+                    if sb.position.is_some() {
+                        expired_summons.push(s.clone());
+                    }
+                    continue;
+                }
+                if let Some(ref mut rem) = sb.summon_remaining_frames {
+                    *rem -= 1;
+                    if *rem <= 0 {
+                        expired_summons.push(s.clone());
+                    }
+                }
+            }
+            for s in expired_summons {
+                self.despawn_summon(&s);
+            }
+            self.summons.retain(|s| s.borrow().is_alive());
         }
         let tick_interval_secs = self
             .params
@@ -775,6 +1049,9 @@ impl CombatEngine {
             }
         }
 
+        if !unit.borrow().can_attack() {
+            return Some(PlannedAction::new(unit.clone(), CombatAction::WAIT));
+        }
         let (urange, roffset) = {
             let b = unit.borrow();
             (b.get_range(), self.board.borrow().range_offset)
@@ -1083,6 +1360,18 @@ impl CombatEngine {
                     self.fire_item_effects(&action.unit, CauseKind::BASIC_ATTACK_CRIT, &hit_ctx);
                 }
             }
+            let summon_done = {
+                let mut ub = action.unit.borrow_mut();
+                if let Some(ref mut rem) = ub.summon_remaining_attacks {
+                    *rem -= 1;
+                    *rem <= 0
+                } else {
+                    false
+                }
+            };
+            if summon_done {
+                self.despawn_summon(&action.unit);
+            }
         }
     }
 
@@ -1108,6 +1397,39 @@ impl CombatEngine {
                 can_crit,
                 roll,
             );
+            let post_actions = std::mem::take(&mut spell_ref.borrow_mut().pending_actions);
+            for pa in post_actions {
+                match pa {
+                    crate::spells::PostSpellAction::SwitchForm { unit, form_key } => {
+                        self.switch_unit_form(&unit, form_key);
+                    }
+                    crate::spells::PostSpellAction::SummonUnit {
+                        owner,
+                        anchor,
+                        unit_type,
+                        count,
+                        duration_secs,
+                        max_attacks,
+                        inherit_owner_stats,
+                        ad_scale,
+                        sp_scale,
+                        hp_scale,
+                    } => {
+                        self.spawn_summon(
+                            &owner,
+                            anchor,
+                            &unit_type,
+                            count,
+                            duration_secs,
+                            max_attacks,
+                            inherit_owner_stats,
+                            ad_scale,
+                            sp_scale,
+                            hp_scale,
+                        );
+                    }
+                }
+            }
             let mut ev = CombatEvent::new(self.frame_number, CombatEventType::SPELL_EXECUTED);
             ev.source = Some(action.unit.clone());
             ev.target = action.target.clone();
@@ -1133,9 +1455,9 @@ impl CombatEngine {
             );
             // Enemy-held effects that react to casts (e.g. Storm Idol).
             let caster_team = action.unit.borrow().team;
-            let enemies: Vec<UnitRef> = units_of(&self.player1)
+            let enemies: Vec<UnitRef> = self
+                .all_combat_units()
                 .into_iter()
-                .chain(units_of(&self.player2))
                 .filter(|u| {
                     let b = u.borrow();
                     b.is_alive() && b.team != caster_team
@@ -1290,6 +1612,18 @@ impl CombatEngine {
                 if fx.cause.kind != cause {
                     continue;
                 }
+                if cause == CauseKind::ALLY_DIED {
+                    if let Some(req_ut) = &fx.cause.unit_type {
+                        let matched = ctx
+                            .target
+                            .as_ref()
+                            .map(|t| t.borrow().unit_type.as_str().eq_ignore_ascii_case(req_ut))
+                            .unwrap_or(false);
+                        if !matched {
+                            continue;
+                        }
+                    }
+                }
                 let key = (holder_id, item_id, fx_idx as i32);
                 if fx.once_per_combat && self.item_once_used.contains(&key) {
                     continue;
@@ -1386,6 +1720,18 @@ impl CombatEngine {
                     let fx = &cause_effects[si];
                     if fx.cause.kind != cause {
                         continue;
+                    }
+                    if cause == CauseKind::ALLY_DIED {
+                        if let Some(req_ut) = &fx.cause.unit_type {
+                            let matched = ctx
+                                .target
+                                .as_ref()
+                                .map(|t| t.borrow().unit_type.as_str().eq_ignore_ascii_case(req_ut))
+                                .unwrap_or(false);
+                            if !matched {
+                                continue;
+                            }
+                        }
                     }
                     if fx.once_per_combat && cause_once_used[si] {
                         continue;
@@ -1501,7 +1847,7 @@ impl CombatEngine {
     /// current frame (target left the aura, or the aura source died/ended).
     fn cleanup_stale_aura_effects(&self) {
         let frame = self.frame_number;
-        for u in units_of(&self.player1).into_iter().chain(units_of(&self.player2)) {
+        for u in self.all_combat_units() {
             u.borrow_mut().active_status_effects.retain(|e| {
                 !e.has_tag(StatusTag::Aura) || e.applied_frame == frame
             });
@@ -1743,6 +2089,24 @@ impl CombatEngine {
                         }
                     }
                 }
+                if !t.borrow().is_alive() {
+                    let (dead_team, dead_id) = {
+                        let tb = t.borrow();
+                        (tb.team, tb.id)
+                    };
+                    let allies: Vec<UnitRef> = self
+                        .all_combat_units()
+                        .into_iter()
+                        .filter(|u| {
+                            let b = u.borrow();
+                            b.is_alive() && b.team == dead_team && b.id != dead_id && !b.is_summon
+                        })
+                        .collect();
+                    let ally_ctx = ItemEffectCtx { target: Some(t.clone()), ..Default::default() };
+                    for ally in &allies {
+                        self.fire_item_effects(ally, CauseKind::ALLY_DIED, &ally_ctx);
+                    }
+                }
                 if let Some(k) = killer {
                     if !Rc::ptr_eq(k, t) && k.borrow().is_alive() {
                         {
@@ -1781,7 +2145,7 @@ impl CombatEngine {
             (b.team, b.position.unwrap_or((999, 999)))
         };
         let mut best: Option<(i32, UnitRef)> = None;
-        for u in units_of(&self.player1).into_iter().chain(units_of(&self.player2)) {
+        for u in self.all_combat_units() {
             let b = u.borrow();
             if b.team == ht || !b.is_alive() || b.is_untargetable() {
                 continue;
@@ -1801,9 +2165,9 @@ impl CombatEngine {
             (b.team, b.id)
         };
         let mut best: Option<(f64, UnitRef)> = None;
-        for u in units_of(&self.player1).into_iter().chain(units_of(&self.player2)) {
+        for u in self.all_combat_units() {
             let b = u.borrow();
-            if b.team != ht || b.id == hid || !b.is_alive() {
+            if b.team != ht || b.id == hid || !b.is_alive() || (b.is_summon && b.is_untargetable()) {
                 continue;
             }
             let frac = b.current_health / b.get_max_health().max(1.0);
@@ -1875,9 +2239,8 @@ impl CombatEngine {
             (b.team, b.position.unwrap_or((999, 999)))
         };
         let board = self.board.borrow();
-        units_of(&self.player1)
+        self.all_combat_units()
             .into_iter()
-            .chain(units_of(&self.player2))
             .filter(|u| {
                 let b = u.borrow();
                 b.is_alive()
@@ -1899,7 +2262,15 @@ impl CombatEngine {
                 .collect(),
             EffectTarget::NEAREST_ENEMY => self.nearest_enemy(holder).into_iter().collect(),
             EffectTarget::LOWEST_ALLY => self.lowest_ally(holder).into_iter().collect(),
-            EffectTarget::ENEMIES_IN_AURA => self.enemies_within(holder, spec.aura_range),
+            EffectTarget::ENEMIES_IN_AURA => {
+                let mut out = self.enemies_within(holder, spec.aura_range);
+                if spec.exclude_primary {
+                    if let Some(pid) = ctx.target.as_ref().map(|t| t.borrow().id) {
+                        out.retain(|u| u.borrow().id != pid);
+                    }
+                }
+                out
+            }
             EffectTarget::NEAREST_ENEMY_IN_AURA => {
                 let (hpos, _) = {
                     let b = holder.borrow();
@@ -1932,6 +2303,122 @@ impl CombatEngine {
                             && b.team == ht
                             && b.id != hid
                             && b.position.map(|p| board.l2_distance(hpos, p) <= r).unwrap_or(false)
+                    })
+                    .collect()
+            }
+            EffectTarget::N_NEAREST_ENEMIES => {
+                let (ht, hpos, level) = {
+                    let b = holder.borrow();
+                    (b.team, b.position.unwrap_or((999, 999)), b.level.max(1))
+                };
+                let max_t = if !spec.max_targets_by_star.is_empty() {
+                    spec.max_targets_by_star[((level - 1) as usize).min(spec.max_targets_by_star.len() - 1)]
+                } else {
+                    spec.max_targets
+                };
+                let primary_id = if spec.exclude_primary {
+                    ctx.target.as_ref().map(|t| t.borrow().id)
+                } else {
+                    None
+                };
+                let board = self.board.borrow();
+                let mut candidates: Vec<(i32, i32, UnitRef)> = self
+                    .all_combat_units()
+                    .into_iter()
+                    .filter_map(|u| {
+                        let b = u.borrow();
+                        if !b.is_alive() || b.is_untargetable() || b.team == ht || primary_id == Some(b.id) {
+                            return None;
+                        }
+                        let p = b.position?;
+                        Some((board.l1_distance(hpos, p).round() as i32, b.id, u.clone()))
+                    })
+                    .collect();
+                candidates.sort_by_key(|(d, id, _)| (*d, *id));
+                if max_t > 0 {
+                    candidates.truncate(max_t as usize);
+                }
+                candidates.into_iter().map(|(_, _, u)| u).collect()
+            }
+            EffectTarget::N_NEAREST_ALLIES => {
+                let (ht, hid, hpos, level) = {
+                    let b = holder.borrow();
+                    (b.team, b.id, b.position.unwrap_or((999, 999)), b.level.max(1))
+                };
+                let max_t = if !spec.max_targets_by_star.is_empty() {
+                    spec.max_targets_by_star[((level - 1) as usize).min(spec.max_targets_by_star.len() - 1)]
+                } else {
+                    spec.max_targets
+                };
+                let board = self.board.borrow();
+                let mut candidates: Vec<(i32, i32, UnitRef)> = self
+                    .all_combat_units()
+                    .into_iter()
+                    .filter_map(|u| {
+                        let b = u.borrow();
+                        if !b.is_alive()
+                            || (b.is_summon && b.is_untargetable())
+                            || b.team != ht
+                            || (!spec.include_caster && b.id == hid)
+                        {
+                            return None;
+                        }
+                        let p = b.position?;
+                        Some((board.l1_distance(hpos, p).round() as i32, b.id, u.clone()))
+                    })
+                    .collect();
+                candidates.sort_by_key(|(d, id, _)| (*d, *id));
+                if max_t > 0 {
+                    candidates.truncate(max_t as usize);
+                }
+                candidates.into_iter().map(|(_, _, u)| u).collect()
+            }
+            EffectTarget::ENEMIES_IN_CONE => {
+                let (ht, hpos) = {
+                    let b = holder.borrow();
+                    (b.team, b.position.unwrap_or((999, 999)))
+                };
+                let tpos = ctx
+                    .target
+                    .as_ref()
+                    .and_then(|t| t.borrow().position)
+                    .unwrap_or((hpos.0 + 1, hpos.1));
+                let primary_id = if spec.exclude_primary {
+                    ctx.target.as_ref().map(|t| t.borrow().id)
+                } else {
+                    None
+                };
+                let radius = if spec.aura_range > 0.0 { spec.aura_range } else { 2.0 };
+                let half_angle = (if spec.cone_angle_deg > 0.0 { spec.cone_angle_deg } else { 90.0 }) * 0.5;
+                let cos_lim = half_angle.to_radians().cos();
+                let (fx, fy) = ((tpos.0 - hpos.0) as f64, (tpos.1 - hpos.1) as f64);
+                let flen = (fx * fx + fy * fy).sqrt().max(1e-6);
+                let board = self.board.borrow();
+                self.all_combat_units()
+                    .into_iter()
+                    .filter(|u| {
+                        let b = u.borrow();
+                        if !b.is_alive() || b.is_untargetable() || b.team == ht || primary_id == Some(b.id) {
+                            return false;
+                        }
+                        let Some(p) = b.position else { return false };
+                        let dist = board.l2_distance(hpos, p);
+                        if dist <= 1e-6 || dist > radius + 0.5 {
+                            return false;
+                        }
+                        let (dx, dy) = ((p.0 - hpos.0) as f64, (p.1 - hpos.1) as f64);
+                        let dlen = (dx * dx + dy * dy).sqrt().max(1e-6);
+                        ((fx * dx + fy * dy) / (flen * dlen)) >= cos_lim - 1e-6
+                    })
+                    .collect()
+            }
+            EffectTarget::ALL_ENEMIES => {
+                let ht = holder.borrow().team;
+                self.all_combat_units()
+                    .into_iter()
+                    .filter(|u| {
+                        let b = u.borrow();
+                        b.is_alive() && !b.is_untargetable() && b.team != ht
                     })
                     .collect()
             }
@@ -2018,7 +2505,10 @@ impl CombatEngine {
         let is_aura = cause_kind == CauseKind::AURA;
         // Resolve the enclosing special's default duration in place instead
         // of cloning the whole EffectSpec for every application.
-        let duration_secs = if spec.duration_secs <= 0.0 && default_duration_secs > 0.0 {
+        let duration_secs = if !spec.duration_by_star.is_empty() {
+            let lvl = holder.borrow().level.max(1) as usize;
+            spec.duration_by_star[(lvl - 1).min(spec.duration_by_star.len() - 1)]
+        } else if spec.duration_secs <= 0.0 && default_duration_secs > 0.0 {
             default_duration_secs
         } else {
             spec.duration_secs
@@ -2113,6 +2603,18 @@ impl CombatEngine {
                     }
                     let tags = source_tags(spec, &[], is_aura, source_tag);
                     let reached = self.gain_stat_buff(&target, holder_id, holder_team, &stack_name, stat, value, spec.is_multiplicative, spec.max_stacks, duration_secs, &tags);
+                    if spec.decay {
+                        let mut tb = target.borrow_mut();
+                        if let Some(ex) = tb.active_status_effects.iter_mut().find(|e| {
+                            e.effect_type == crate::types::StatusEffectType::STAT_BUFF
+                                && e.name == stack_name
+                                && e.source_unit_id == holder_id
+                        }) {
+                            ex.buff_decays = true;
+                            ex.initial_buff_value = value;
+                            ex.buff_value = value;
+                        }
+                    }
                     if reached && !spec.full_stack_effects.is_empty() {
                         for sub in &spec.full_stack_effects {
                             self.apply_effect(holder, source_label, source_tag, fx_idx, spec_idx, sub, duration_secs, ctx, cause_kind);
@@ -2552,6 +3054,30 @@ impl CombatEngine {
                         tb.active_status_effects.push(eff);
                     }
                 }
+                EffectKind::SWITCH_FORM => {
+                    self.switch_unit_form(&target, spec.form_key.clone());
+                }
+                EffectKind::SUMMON_UNIT => {
+                    let Some(ut) = spec.summon_unit_type.as_deref() else { continue };
+                    let level = holder.borrow().level.max(1);
+                    let anchor = if spec.summon_near_target {
+                        ctx.target.as_ref().and_then(|t| t.borrow().position).or_else(|| holder.borrow().position)
+                    } else {
+                        holder.borrow().position
+                    };
+                    self.spawn_summon(
+                        holder,
+                        anchor,
+                        ut,
+                        spec.summon_count.max(1),
+                        spec.summon_duration_secs,
+                        spec.summon_max_attacks,
+                        spec.summon_inherit_owner_stats,
+                        spec.summon_ad_scale.at_level(level),
+                        spec.summon_sp_scale.at_level(level),
+                        spec.summon_hp_scale.at_level(level),
+                    );
+                }
                 EffectKind::EQUIP_RANDOM_ITEMS => unreachable!(),
             }
         }
@@ -2596,6 +3122,7 @@ impl CombatEngine {
             item_once_used: self.item_once_used.clone(),
             item_periodic_next: self.item_periodic_next.clone(),
             item_event_cursor: self.item_event_cursor,
+            summons: crate::unit::Unit::clone_set(&self.summons, &mut unit_map, &mut item_map),
         };
 
         let remap = |u: &Option<UnitRef>| -> Option<UnitRef> {
@@ -2637,7 +3164,11 @@ impl CombatEngine {
             });
         }
         let log_weak = Rc::downgrade(&fork.combat_log);
-        for u in units_of(&fork.player1).iter().chain(units_of(&fork.player2).iter()) {
+        for u in units_of(&fork.player1)
+            .iter()
+            .chain(units_of(&fork.player2).iter())
+            .chain(fork.summons.iter())
+        {
             u.borrow_mut().combat_log = Some(log_weak.clone());
         }
         {

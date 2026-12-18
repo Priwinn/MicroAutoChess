@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
 use crate::items::{ItemDefinition, ItemSpecialEffect, ItemType};
@@ -90,10 +90,32 @@ impl Default for UnitBaseStatsConfig {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
+/// Alternate combat form definition for transforming / multi-form units.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct UnitFormConfig {
+    pub health_bonus: f64,
+    pub ad_bonus: f64,
+    pub spell_power_bonus: f64,
+    pub attack_speed_bonus: f64,
+    pub defense_bonus: f64,
+    pub resistance_bonus: f64,
+    pub omnivamp_bonus: f64,
+    pub range: Option<f64>,
+    pub spell_name: Option<String>,
+    pub can_attack: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_passives: Vec<ItemSpecialEffect>,
+}
+
 /// One entry of the unified unit registry (`units.<UNIT_TYPE>.yaml`):
 /// base stats, traits, shop rarity, display name/symbol, gameplay roles, and
 /// optional shop ordering in a single per-unit config file.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct UnitRegistryEntry {
     /// Display name shown in UIs (falls back to the unit key when empty).
@@ -112,7 +134,35 @@ pub struct UnitRegistryEntry {
     /// combat-start listeners, e.g. on-attack/periodic unit passives).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub special_effects: Vec<ItemSpecialEffect>,
+    /// When false, this unit never issues basic attacks or moves to attack; it
+    /// only casts spells and runs periodic/passive listeners (e.g. support casters/placeables).
+    #[serde(default = "default_true")]
+    pub can_attack: bool,
+    /// When true, spawned summons of this unit start permanently untargetable and invulnerable.
+    #[serde(default)]
+    pub untargetable: bool,
+    /// Named alternate combat forms reachable via `SWITCH_FORM`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub forms: BTreeMap<String, UnitFormConfig>,
     pub rarity: Option<UnitRarity>,
+}
+
+impl Default for UnitRegistryEntry {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            symbol: String::new(),
+            roles: Vec::new(),
+            shop_order: None,
+            base_stats: UnitBaseStatsConfig::default(),
+            traits: Vec::new(),
+            special_effects: Vec::new(),
+            can_attack: true,
+            untargetable: false,
+            forms: BTreeMap::new(),
+            rarity: None,
+        }
+    }
 }
 
 /// How a spell chooses its primary target at cast time (prepare).
@@ -184,6 +234,10 @@ pub enum SpellEffectTarget {
     ENEMY_BEHIND_LEAST_ITEMS,
     /// All living enemies currently carrying an active mark with `markKey`.
     ENEMIES_WITH_MARK,
+    /// All living allies on the caster's team (includeCaster controls whether self is included; default true if unset via `includeCaster`).
+    ALL_ALLIES,
+    /// All living enemies on the same horizontal row as the primary target (or caster if no target).
+    ENEMIES_IN_ROW,
 }
 
 /// Extra hits granted per threshold of a bonus stat (e.g. +1 missile per 35% bonus Attack Speed).
@@ -221,6 +275,10 @@ pub enum SpellEffectKind {
     TAUNT,
     /// Steal `amount` / `valuesByStar` of `stat` from each resolved living target and grant total to caster.
     STEAL_STAT,
+    /// Switch the caster into a configured combat form (`formKey`; empty / `"base"` reverts to base form).
+    SWITCH_FORM,
+    /// Summon temporary combat unit(s) near caster or target.
+    SUMMON_UNIT,
 }
 
 /// A spell/effect scaling coefficient that can be a single value or a per-star
@@ -433,6 +491,41 @@ pub struct SpellEffectConfig {
     pub special_effects: Vec<ItemSpecialEffect>,
     /// Extra tags merged into status effects created by this effect.
     pub tags: Vec<StatusTag>,
+    // Form / summon / Wave 4 fields
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_form: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_not_form: Option<String>,
+    pub require_summon: bool,
+    pub require_not_summon: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form_key: Option<String>,
+    /// For `PUSH_TARGET`: pull target 1 hex toward caster instead of pushing away.
+    pub pull_toward_caster: bool,
+    /// For `STAT_BUFF`: decay linearly from full to 0 over duration.
+    pub decay: bool,
+    /// Optional shared stack/refresh key for `STAT_BUFF`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stack_key: Option<String>,
+    /// For multi-hit `DAMAGE`: additive multiplier increase per hit index (e.g. 0.40 = 1.0, 1.4, 1.8, 2.2).
+    pub damage_increase_per_hit: f64,
+    /// If > 0 and this `DAMAGE` effect resolved `<= refundManaIfHitsLte` targets, grant `refundManaAmount` Mana to caster.
+    pub refund_mana_if_hits_lte: i32,
+    pub refund_mana_amount: f64,
+    // SUMMON_UNIT fields
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summon_unit_type: Option<String>,
+    pub summon_count: i32,
+    pub summon_duration_secs: f64,
+    pub summon_max_attacks: i32,
+    pub summon_inherit_owner_stats: bool,
+    #[serde(default)]
+    pub summon_ad_scale: ScalingValue,
+    #[serde(default)]
+    pub summon_sp_scale: ScalingValue,
+    #[serde(default)]
+    pub summon_hp_scale: ScalingValue,
+    pub summon_near_target: bool,
 }
 
 impl Default for SpellEffectConfig {
@@ -523,6 +616,26 @@ impl Default for SpellEffectConfig {
             excess_damage_targets: 0,
             special_effects: Vec::new(),
             tags: Vec::new(),
+            require_form: None,
+            require_not_form: None,
+            require_summon: false,
+            require_not_summon: false,
+            form_key: None,
+            pull_toward_caster: false,
+            decay: false,
+            stack_key: None,
+            damage_increase_per_hit: 0.0,
+            refund_mana_if_hits_lte: 0,
+            refund_mana_amount: 0.0,
+            summon_unit_type: None,
+            summon_count: 1,
+            summon_duration_secs: 0.0,
+            summon_max_attacks: 0,
+            summon_inherit_owner_stats: false,
+            summon_ad_scale: ScalingValue::default(),
+            summon_sp_scale: ScalingValue::default(),
+            summon_hp_scale: ScalingValue::default(),
+            summon_near_target: false,
         }
     }
 }
@@ -1324,6 +1437,16 @@ impl GameParams {
                     return Err(format!(
                         "units[{ut:?}].baseStats.{field}: must be a finite number >= 0, got {value}"
                     ));
+                }
+            }
+            for (form_key, form) in &entry.forms {
+                if let Some(sn) = &form.spell_name {
+                    if !sn.trim().is_empty() && !self.spell_params.contains_key(sn) {
+                        return Err(format!(
+                            "units[{ut:?}].forms[{form_key}].spellName: '{}' not present in spellParams",
+                            sn
+                        ));
+                    }
                 }
             }
             for t in &entry.traits {

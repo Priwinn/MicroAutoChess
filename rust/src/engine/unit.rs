@@ -88,6 +88,13 @@ pub struct Unit {
     pub damage_dealt_this_combat: f64,
     /// Rolling buffer of `(frame_number, actual_damage)` taken for rewind/delayed-heal effects.
     pub recent_damage_taken: Vec<(i32, f64)>,
+    /// Currently active alternate combat form key (`None` = base form).
+    pub active_form: Option<String>,
+    /// True for temporary combat-only summoned units / placeables.
+    pub is_summon: bool,
+    pub summon_owner_id: Option<i32>,
+    pub summon_remaining_frames: Option<i32>,
+    pub summon_remaining_attacks: Option<i32>,
     pub current_target: Option<Weak<RefCell<Unit>>>,
     pub buffs: HashMap<String, f64>,
     pub active_status_effects: Vec<StatusEffect>,
@@ -124,6 +131,11 @@ impl Unit {
             movement_overflow: 0.0,
             damage_dealt_this_combat: 0.0,
             recent_damage_taken: Vec::new(),
+            active_form: None,
+            is_summon: false,
+            summon_owner_id: None,
+            summon_remaining_frames: None,
+            summon_remaining_attacks: None,
             current_target: None,
             buffs: HashMap::new(),
             active_status_effects: Vec::new(),
@@ -475,6 +487,20 @@ impl Unit {
         .max(1.0)
     }
 
+    /// Whether this unit can perform basic attacks (respects active form override).
+    pub fn can_attack(&self) -> bool {
+        if let Some(entry) = self.params.units.get(&self.unit_type) {
+            if let Some(fk) = &self.active_form {
+                if let Some(Some(ca)) = entry.forms.get(fk).map(|f| f.can_attack) {
+                    return ca;
+                }
+            }
+            entry.can_attack
+        } else {
+            true
+        }
+    }
+
     /// Primary configured combat role definition, if the unit's roles list
     /// contains a configured role.
     pub fn role_definition(&self) -> Option<&crate::roles::RoleDefinition> {
@@ -695,6 +721,16 @@ impl Unit {
         self.movement_overflow = 0.0;
         self.damage_dealt_this_combat = 0.0;
         self.recent_damage_taken.clear();
+        if self.active_form.take().is_some() {
+            if let Some(cfg) = self.params.units.get(&self.unit_type).map(|u| &u.base_stats) {
+                self.base_stats.range = cfg.range;
+                let mut sp = crate::spells::create_spell(&cfg.spell_name, Some(&self.params));
+                if let Some(ref s) = sp {
+                    s.borrow_mut().update_level(self.level);
+                }
+                self.base_stats.spell = sp.take();
+            }
+        }
         if let Some(s) = &self.base_stats.spell {
             s.borrow_mut().round_reset();
         }
@@ -1116,6 +1152,11 @@ impl Unit {
                     um.movement_overflow = b.movement_overflow;
                     um.damage_dealt_this_combat = b.damage_dealt_this_combat;
                     um.recent_damage_taken = b.recent_damage_taken.clone();
+                    um.active_form = b.active_form.clone();
+                    um.is_summon = b.is_summon;
+                    um.summon_owner_id = b.summon_owner_id;
+                    um.summon_remaining_frames = b.summon_remaining_frames;
+                    um.summon_remaining_attacks = b.summon_remaining_attacks;
                     um.spell_crit = b.spell_crit;
                     um.overflow_pending = b.overflow_pending;
                     um.position = b.position;

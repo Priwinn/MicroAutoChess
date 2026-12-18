@@ -155,6 +155,8 @@ pub enum CauseKind {
     STRUCK_BY_ATTACK,
     DEAL_DAMAGE,
     ON_KILL,
+    /// Fires on living allies when a teammate dies (optionally gated by `unitType`).
+    ALLY_DIED,
 }
 
 /// Trigger parameters for an item special effect.
@@ -171,6 +173,9 @@ pub struct CauseSpec {
     pub below: Option<PercentThreshold>,
     /// Optional minimum absolute max Health required for this cause to trigger (0 = none).
     pub min_max_health: f64,
+    /// For ALLY_DIED: optional unit-type key filter (case-insensitive) matching the dying ally.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit_type: Option<String>,
 }
 
 /// Who an effect applies to.
@@ -187,6 +192,14 @@ pub enum EffectTarget {
     NEAREST_ENEMY_IN_AURA,
     /// All living allies (excluding holder) within `EffectSpec.aura_range` hexes of the holder.
     ALLIES_IN_AURA,
+    /// Up to `maxTargets` nearest living enemies to the holder (board-wide).
+    N_NEAREST_ENEMIES,
+    /// Up to `maxTargets` nearest living allies to the holder (board-wide).
+    N_NEAREST_ALLIES,
+    /// Living enemies in a cone of `coneAngleDeg` and `auraRange` aimed toward `ctx.target`.
+    ENEMIES_IN_CONE,
+    /// All living enemies on the board.
+    ALL_ENEMIES,
 }
 
 /// A single effect application (see `CombatEngine` item-effect dispatch).
@@ -280,6 +293,39 @@ pub struct EffectSpec {
     /// effect (merged with its automatic kind/source tags).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<StatusTag>,
+    // Wave 4 passive targeting / form / summon fields
+    #[serde(default)]
+    pub max_targets: i32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub max_targets_by_star: Vec<i32>,
+    #[serde(default)]
+    pub exclude_primary: bool,
+    #[serde(default)]
+    pub include_caster: bool,
+    #[serde(default)]
+    pub cone_angle_deg: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub duration_by_star: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summon_unit_type: Option<String>,
+    #[serde(default)]
+    pub summon_count: i32,
+    #[serde(default)]
+    pub summon_duration_secs: f64,
+    #[serde(default)]
+    pub summon_max_attacks: i32,
+    #[serde(default)]
+    pub summon_inherit_owner_stats: bool,
+    #[serde(default)]
+    pub summon_ad_scale: ScalingValue,
+    #[serde(default)]
+    pub summon_sp_scale: ScalingValue,
+    #[serde(default)]
+    pub summon_hp_scale: ScalingValue,
+    #[serde(default)]
+    pub summon_near_target: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -308,6 +354,10 @@ pub enum EffectKind {
     DASH_TO_TARGET,
     /// Convert bonus `sourceStat` into `stat` using `value` as the ratio (locks `ATTACK_SPEED` when converting from it).
     CONVERT_STAT,
+    /// Switch the holder into a configured combat form (`formKey`; empty / `"base"` reverts to base form).
+    SWITCH_FORM,
+    /// Summon temporary combat unit(s) near the holder or target.
+    SUMMON_UNIT,
 }
 
 /// One configurable item special effect: a cause plus what happens.
@@ -503,6 +553,14 @@ fn target_suffix(spec: &EffectSpec) -> String {
         EffectTarget::ALLIES_IN_AURA => {
             format!(" to allies within {} hexes", fmt_num(spec.aura_range))
         }
+        EffectTarget::N_NEAREST_ENEMIES => {
+            format!(" to {} nearest enemies", spec.max_targets.max(1))
+        }
+        EffectTarget::N_NEAREST_ALLIES => {
+            format!(" to {} nearest allies", spec.max_targets.max(1))
+        }
+        EffectTarget::ENEMIES_IN_CONE => " to enemies in a cone".to_string(),
+        EffectTarget::ALL_ENEMIES => " to all enemies".to_string(),
     }
 }
 
@@ -521,6 +579,14 @@ fn target_noun(spec: &EffectSpec) -> String {
         EffectTarget::ALLIES_IN_AURA => {
             format!("allies within {} hexes", fmt_num(spec.aura_range))
         }
+        EffectTarget::N_NEAREST_ENEMIES => {
+            format!("the {} nearest enemies", spec.max_targets.max(1))
+        }
+        EffectTarget::N_NEAREST_ALLIES => {
+            format!("the {} nearest allies", spec.max_targets.max(1))
+        }
+        EffectTarget::ENEMIES_IN_CONE => "enemies in a cone".to_string(),
+        EffectTarget::ALL_ENEMIES => "all enemies".to_string(),
     }
 }
 
@@ -798,6 +864,8 @@ fn describe_effect(spec: &EffectSpec, cause_kind: CauseKind) -> String {
         EffectKind::REPOSITION_NEARBY => "reposition to an adjacent hex".to_string(),
         EffectKind::DASH_TO_TARGET => "dash to the target".to_string(),
         EffectKind::CONVERT_STAT => "convert bonus stat into another stat".to_string(),
+        EffectKind::SWITCH_FORM => format!("transform into {}", spec.form_key.as_deref().unwrap_or("alternate form")),
+        EffectKind::SUMMON_UNIT => format!("summon {} {}", spec.summon_count.max(1), spec.summon_unit_type.as_deref().unwrap_or("unit")),
     }
 }
 
@@ -842,6 +910,10 @@ pub fn describe_special_effect(fx: &ItemSpecialEffect) -> String {
         CauseKind::STRUCK_BY_ATTACK => "When struck by an attack".to_string(),
         CauseKind::DEAL_DAMAGE => "On dealing damage".to_string(),
         CauseKind::ON_KILL => "On kill".to_string(),
+        CauseKind::ALLY_DIED => match &fx.cause.unit_type {
+            Some(ut) => format!("When an allied {ut} dies"),
+            None => "When an ally dies".to_string(),
+        },
     };
     let effs: Vec<String> = fx
         .effects

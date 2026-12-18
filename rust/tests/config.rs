@@ -377,7 +377,7 @@ fn staged_19_2_unit_roster_is_config_complete_and_isolated() {
         .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
         .collect();
 
-    assert_eq!(stems.len(), 79, "expected 79 staged 19_2 units (Wave 0 + 1 + 2 + 3), got {}", stems.len());
+    assert_eq!(stems.len(), 90, "expected 90 staged 19_2 unit files (88 shoppable Wave 0-4 + 2 summon templates), got {}", stems.len());
 
     let gp = GameParams::default();
     let mut seen_symbols: HashSet<String> = gp
@@ -386,6 +386,8 @@ fn staged_19_2_unit_roster_is_config_complete_and_isolated() {
         .filter(|u| u.rarity.is_none())
         .map(|u| u.symbol.clone())
         .collect();
+    let mut shoppable_count = 0usize;
+    let mut summon_template_count = 0usize;
     for stem in &stems {
         let text = std::fs::read_to_string(dir.join(format!("{stem}.yaml"))).unwrap();
         let value = microautochess::yaml::parse_yaml_value(&text).unwrap();
@@ -406,13 +408,27 @@ fn staged_19_2_unit_roster_is_config_complete_and_isolated() {
             "{stem}: missing spell {}",
             entry.base_stats.spell_name
         );
-        assert!(entry.rarity.is_some(), "{stem}: missing rarity");
+        for (fk, fcfg) in &entry.forms {
+            if let Some(sn) = &fcfg.spell_name {
+                assert!(
+                    gp.spell_params.contains_key(sn),
+                    "{stem}: form '{fk}' missing spell {sn}"
+                );
+            }
+        }
+        if entry.rarity.is_some() {
+            shoppable_count += 1;
+        } else {
+            summon_template_count += 1;
+        }
         assert!(entry.base_stats.health > 0.0 && entry.base_stats.base_attack_speed > 0.0);
         assert!(
             !gp.units.contains_key(&UnitType::new(stem)),
             "staged 19_2 roster must not be auto-loaded into default units"
         );
     }
+    assert_eq!(shoppable_count, 88, "expected 88 shoppable 19_2 units (Waves 0-4)");
+    assert_eq!(summon_template_count, 2, "expected 2 non-shoppable 19_2 summon templates");
 
     // Validate 3-letter symbols are accepted and 4-letter symbols are rejected.
     let mut ok = GameParams::default();
@@ -436,7 +452,7 @@ fn roster_overlay_19_2_validates_and_runs_headless_match() {
     // Preserves non-shoppable PvE monsters while replacing shoppable units with all 65 staged 19_2 units.
     assert!(gp.units.contains_key(&UnitType::new("minion")));
     assert!(!gp.units.contains_key(&UnitType::new("warrior")));
-    assert_eq!(gp.shoppable_unit_types().len(), 79);
+    assert_eq!(gp.shoppable_unit_types().len(), 88);
     assert!(gp.units.contains_key(&UnitType::new("umbra")));
     assert!(gp.units.contains_key(&UnitType::new("velvet_arcanist")));
     assert!(gp.trait_definitions.contains_key(&TraitType::new("summer_band")));
@@ -675,6 +691,131 @@ fn wave3_19_2_units_combat_smoke_test() {
     let mut engine = CombatEngine::new(board, p1, p2, Some(31), None, Some(gp));
     let winner = engine.simulate_combat_max(500);
     assert!(winner == 1 || winner == 2, "Wave 3 5v5 combat should resolve decisively within 500 frames (got {winner})");
+}
+
+#[test]
+fn wave4_19_2_units_combat_smoke_test() {
+    use microautochess::board::{Board, BoardKind};
+    use microautochess::combat::CombatEngine;
+    use microautochess::player::Player;
+    use std::cell::RefCell;
+
+    let gp = Rc::new(GameParams::with_roster_overlay("19_2").unwrap());
+    let board = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p2 = Player::new(2, Team::TEAM_2, gp.clone());
+
+    let team1_specs = [
+        ("volt_drake", (2, 2)),
+        ("ember_bear", (2, 3)),
+        ("bass_lancer", (2, 4)),
+        ("fiesta_hunter", (0, 2)),
+        ("sonic_maestra", (0, 4)),
+    ];
+    let team2_specs = [
+        ("iron_overlord", (4, 2)),
+        ("void_conductor", (4, 3)),
+        ("plume_dancer", (4, 4)),
+        ("star_seamstress", (6, 2)),
+        ("pyro_fan", (6, 4)),
+    ];
+
+    for (key, pos) in team1_specs {
+        let ut = UnitType::new(key);
+        let rarity = gp.units[&ut].rarity.unwrap();
+        let u = microautochess::unit::Unit::new(ut, rarity, Team::TEAM_1, gp.clone());
+        u.borrow_mut().position = Some(pos);
+        u.borrow_mut().initial_position = Some(pos);
+        board.borrow_mut().cells.get_mut(&pos).unwrap().place_unit(&u);
+        p1.borrow_mut().units_on_board.insert(pos, Some(u));
+    }
+    for (key, pos) in team2_specs {
+        let ut = UnitType::new(key);
+        let rarity = gp.units[&ut].rarity.unwrap();
+        let u = microautochess::unit::Unit::new(ut, rarity, Team::TEAM_2, gp.clone());
+        u.borrow_mut().position = Some(pos);
+        u.borrow_mut().initial_position = Some(pos);
+        board.borrow_mut().cells.get_mut(&pos).unwrap().place_unit(&u);
+        p2.borrow_mut().units_on_board.insert(pos, Some(u));
+    }
+
+    let mut engine = CombatEngine::new(board, p1.clone(), p2.clone(), Some(42), None, Some(gp));
+    // Run 40 frames so summons/transforms occur, then fork and verify isolation & clean resolution.
+    for _ in 0..40 {
+        engine.execute_delayed_frame();
+    }
+    let mut forked = engine.fork();
+    let w_main = engine.simulate_combat_max(600);
+    let w_fork = forked.simulate_combat_max(600);
+    assert!(w_main == 1 || w_main == 2, "Wave 4 5v5 combat should resolve decisively (got {w_main})");
+    assert_eq!(w_main, w_fork, "forked combat with summons/forms must stay deterministic");
+    // Ensure summons never leaked into player.units_on_board.
+    for p in [&p1, &p2] {
+        for u in p.borrow().units_on_board.values().flatten() {
+            assert!(!u.borrow().is_summon, "summon leaked into player.units_on_board");
+        }
+    }
+}
+
+#[test]
+fn wave4_primitives_switch_form_summon_and_can_attack_false() {
+    use microautochess::board::{Board, BoardKind};
+    use microautochess::combat::CombatEngine;
+    use microautochess::player::Player;
+    use std::cell::RefCell;
+
+    let gp = Rc::new(GameParams::with_roster_overlay("19_2").unwrap());
+    let board = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p2 = Player::new(2, Team::TEAM_2, gp.clone());
+
+    let drake = microautochess::unit::Unit::new(UnitType::new("volt_drake"), UnitRarity::EPIC, Team::TEAM_1, gp.clone());
+    drake.borrow_mut().position = Some((2, 2));
+    board.borrow_mut().cells.get_mut(&(2, 2)).unwrap().place_unit(&drake);
+    p1.borrow_mut().units_on_board.insert((2, 2), Some(drake.clone()));
+
+    let maestra = microautochess::unit::Unit::new(UnitType::new("sonic_maestra"), UnitRarity::LEGENDARY, Team::TEAM_1, gp.clone());
+    maestra.borrow_mut().position = Some((0, 0));
+    board.borrow_mut().cells.get_mut(&(0, 0)).unwrap().place_unit(&maestra);
+    p1.borrow_mut().units_on_board.insert((0, 0), Some(maestra.clone()));
+
+    let dummy = microautochess::unit::Unit::new(UnitType::new("umbra"), UnitRarity::EPIC, Team::TEAM_2, gp.clone());
+    dummy.borrow_mut().position = Some((2, 3));
+    dummy.borrow_mut().base_stats.health = 5000.0;
+    dummy.borrow_mut().current_health = 5000.0;
+    board.borrow_mut().cells.get_mut(&(2, 3)).unwrap().place_unit(&dummy);
+    p2.borrow_mut().units_on_board.insert((2, 3), Some(dummy.clone()));
+
+    assert!(!maestra.borrow().can_attack(), "sonic_maestra must have can_attack == false");
+
+    let mut engine = CombatEngine::new(board, p1, p2, Some(7), None, Some(gp));
+    let base_hp = drake.borrow().get_max_health();
+    let base_as = drake.borrow().get_attack_speed();
+    engine.switch_unit_form(&drake, Some("dragon".into()));
+    assert_eq!(drake.borrow().active_form.as_deref(), Some("dragon"));
+    assert!((drake.borrow().get_max_health() - (base_hp + 250.0)).abs() < 1e-6);
+    assert!(drake.borrow().get_attack_speed() > base_as + 0.5);
+
+    // Spawn 2 temporary untargetable speakers lasting 0.3s (3 frames at 10 fps).
+    let spawned = engine.spawn_summon(&drake, Some((2, 2)), "sound_speaker", 2, 0.3, 0, true, 0.0, 0.0, 0.0);
+    assert_eq!(spawned.len(), 2);
+    assert!(spawned[0].borrow().is_summon);
+    assert!(spawned[0].borrow().is_untargetable());
+    assert!(!spawned[0].borrow().can_attack());
+    assert_eq!(engine.summons.len(), 2);
+
+    // Fork with active summons and advance past expiry on the fork.
+    let mut fork = engine.fork();
+    assert_eq!(fork.summons.len(), 2);
+    for _ in 0..5 {
+        fork.execute_delayed_frame();
+    }
+    assert_eq!(fork.summons.len(), 0, "timed summons must expire cleanly");
+    assert_eq!(engine.summons.len(), 2, "fork must not mutate original summons");
+
+    // round_reset restores base form.
+    drake.borrow_mut().round_reset();
+    assert_eq!(drake.borrow().active_form, None);
 }
 
 #[test]

@@ -10,6 +10,29 @@ use crate::status::{Damage, StatusEffect};
 use crate::types::{DamageOrigin, DamageType, StatType, StatusEffectType, StatusTag};
 use crate::{BoardRef, Pos, SpellRef, UnitRef};
 
+/// Engine-level side effects requested during a spell cast and executed
+/// immediately afterward by `CombatEngine::execute_spells` (keeps `Spell`
+/// decoupled from `CombatEngine` summon/player ownership).
+#[derive(Clone, Debug)]
+pub enum PostSpellAction {
+    SwitchForm {
+        unit: UnitRef,
+        form_key: Option<String>,
+    },
+    SummonUnit {
+        owner: UnitRef,
+        anchor: Option<Pos>,
+        unit_type: String,
+        count: i32,
+        duration_secs: f64,
+        max_attacks: i32,
+        inherit_owner_stats: bool,
+        ad_scale: f64,
+        sp_scale: f64,
+        hp_scale: f64,
+    },
+}
+
 /// Runtime spell instance. All behavior, scaling, targeting, description
 /// template, and visuals come from a config-defined `SpellDefinition`; no
 /// spell names or spell implementations are compiled in.
@@ -32,6 +55,8 @@ pub struct Spell {
     pub original_target: Option<Weak<RefCell<crate::unit::Unit>>>,
     /// Number of top-level casts executed during the current round (reset on round_reset).
     pub cast_count: i32,
+    /// Deferred engine-level actions (form switch, summons) drained by `CombatEngine`.
+    pub pending_actions: Vec<PostSpellAction>,
 }
 
 impl Spell {
@@ -59,6 +84,7 @@ impl Spell {
             last_chain_positions: Vec::new(),
             original_target: None,
             cast_count: 0,
+            pending_actions: Vec::new(),
         }
     }
 
@@ -520,6 +546,7 @@ impl Spell {
             last_chain_positions: self.last_chain_positions.clone(),
             original_target: self.original_target.clone(),
             cast_count: self.cast_count,
+            pending_actions: Vec::new(),
         }))
     }
 
@@ -530,6 +557,7 @@ impl Spell {
         self.last_chain_positions.clear();
         self.original_target = None;
         self.cast_count = 0;
+        self.pending_actions.clear();
     }
 
     pub fn update_level(&mut self, new_level: i32) {
@@ -800,7 +828,7 @@ impl Spell {
                                 })
                             })
                             .unwrap_or(false);
-                        (b.is_alive(), b.team, b.id, b.position, hm)
+                        (b.is_alive() && !(b.is_summon && b.is_untargetable()), b.team, b.id, b.position, hm)
                     };
                     if !alive || team == st || primary_id == Some(id) {
                         continue;
@@ -828,7 +856,7 @@ impl Spell {
                     .filter_map(|u| {
                         let (alive, team, id) = {
                             let b = u.borrow();
-                            (b.is_alive(), b.team, b.id)
+                            (b.is_alive() && !(b.is_summon && b.is_untargetable()), b.team, b.id)
                         };
                         if alive && team != st {
                             Some((id, u))
@@ -1083,6 +1111,59 @@ impl Spell {
                     .collect();
                 out.sort_by_key(|(id, _)| *id);
                 out.into_iter().map(|(_, u)| u).collect()
+            }
+            SpellEffectTarget::ALL_ALLIES => {
+                let (st, sid) = {
+                    let b = source.borrow();
+                    (b.team, b.id)
+                };
+                let mut allies: Vec<(i32, UnitRef)> = board
+                    .borrow()
+                    .all_units()
+                    .into_iter()
+                    .filter_map(|u| {
+                        let b = u.borrow();
+                        if b.is_alive()
+                            && !(b.is_summon && b.is_untargetable())
+                            && b.team == st
+                            && (effect.include_caster || b.id != sid)
+                        {
+                            Some((b.id, u.clone()))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                allies.sort_by_key(|(id, _)| *id);
+                allies.into_iter().map(|(_, u)| u).collect()
+            }
+            SpellEffectTarget::ENEMIES_IN_ROW => {
+                let st = source.borrow().team;
+                let anchor_row = selected
+                    .and_then(|u| u.borrow().position)
+                    .or_else(|| source.borrow().position)
+                    .map(|p| p.0);
+                let Some(row) = anchor_row else { return Vec::new() };
+                let mut enemies: Vec<(i32, i32, UnitRef)> = board
+                    .borrow()
+                    .all_units()
+                    .into_iter()
+                    .filter_map(|u| {
+                        let b = u.borrow();
+                        let pos = b.position?;
+                        if b.is_alive()
+                            && !(b.is_summon && b.is_untargetable())
+                            && b.team != st
+                            && pos.0 == row
+                        {
+                            Some((pos.1, b.id, u.clone()))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                enemies.sort_by_key(|(col, id, _)| (*col, *id));
+                enemies.into_iter().map(|(_, _, u)| u).collect()
             }
         }
     }
@@ -1500,6 +1581,25 @@ impl Spell {
             if effect.skip_on_nth_cast > 0 && self.cast_count % effect.skip_on_nth_cast == 0 {
                 continue;
             }
+            {
+                let sb = source.borrow();
+                if let Some(req) = &effect.require_form {
+                    if sb.active_form.as_deref() != Some(req.as_str()) {
+                        continue;
+                    }
+                }
+                if let Some(forbid) = &effect.require_not_form {
+                    if sb.active_form.as_deref() == Some(forbid.as_str()) {
+                        continue;
+                    }
+                }
+                if effect.require_summon && !sb.is_summon {
+                    continue;
+                }
+                if effect.require_not_summon && sb.is_summon {
+                    continue;
+                }
+            }
             if effect.on_kill_recast_scale > 0.0 {
                 recast_scale = effect.on_kill_recast_scale;
             }
@@ -1718,6 +1818,16 @@ impl Spell {
                         .into_iter()
                         .filter(|u| u.borrow().is_alive())
                         .collect();
+                    if effect.refund_mana_if_hits_lte > 0
+                        && targets.len() as i32 <= effect.refund_mana_if_hits_lte
+                        && effect.refund_mana_amount > 0.0
+                    {
+                        let mut sb = source.borrow_mut();
+                        let mm = sb.base_stats.max_mana;
+                        if mm > 0.0 {
+                            sb.current_mana = (sb.current_mana + effect.refund_mana_amount).min(mm);
+                        }
+                    }
                     if targets.is_empty() {
                         return;
                     }
@@ -1749,11 +1859,14 @@ impl Spell {
                             }
                             let tgt = &alive[rr_idx % alive.len()];
                             rr_idx += 1;
-                            let mult = if hits > 1 && h == hits - 1 {
+                            let mut mult = if hits > 1 && h == hits - 1 {
                                 effect.final_hit_multiplier
                             } else {
                                 1.0
                             };
+                            if effect.damage_increase_per_hit != 0.0 {
+                                mult *= 1.0 + h as f64 * effect.damage_increase_per_hit;
+                            }
                             total_damage_dealt += self.deal_damage_hit(
                                 effect, tgt, per_hit_damage * mult, dmg_type, crit,
                                 source, board, selected, frame_number, crit_rate, crit_dmg,
@@ -1762,11 +1875,14 @@ impl Spell {
                         }
                     } else {
                         for h in 0..hits {
-                            let mult = if hits > 1 && h == hits - 1 {
+                            let mut mult = if hits > 1 && h == hits - 1 {
                                 effect.final_hit_multiplier
                             } else {
                                 1.0
                             };
+                            if effect.damage_increase_per_hit != 0.0 {
+                                mult *= 1.0 + h as f64 * effect.damage_increase_per_hit;
+                            }
                             for u in &targets {
                                 if !u.borrow().is_alive() {
                                     continue;
@@ -1819,12 +1935,18 @@ impl Spell {
                 );
                 let tags = self.effect_tags(&[StatusTag::Buff, StatusTag::Shield], &effect.tags);
                 let targets = self.effect_targets(effect, source, board, selected);
-                for u in targets {
-                    if !u.borrow().is_alive() {
-                        continue;
-                    }
+                let alive_targets: Vec<UnitRef> = targets
+                    .into_iter()
+                    .filter(|u| u.borrow().is_alive())
+                    .collect();
+                let per_target_amount = if effect.split_damage && alive_targets.len() > 1 {
+                    amount / alive_targets.len() as f64
+                } else {
+                    amount
+                };
+                for u in alive_targets {
                     let shield = StatusEffect::create_shield(
-                        &spell_name, src_id, src_team, amount, duration,
+                        &spell_name, src_id, src_team, per_target_amount, duration,
                     )
                     .with_tags(&tags);
                     crate::unit::Unit::apply_status_effect(&u, shield, frame_number);
@@ -1925,6 +2047,22 @@ impl Spell {
                         continue;
                     }
                     let mut u = t.borrow_mut();
+                    if let Some(sk) = &effect.stack_key {
+                        let suffix = format!(":sk:{sk}");
+                        if let Some(existing) = u.active_status_effects.iter_mut().find(|e| {
+                            e.effect_type == StatusEffectType::STAT_BUFF
+                                && e.buff_stat == stat
+                                && e.source_unit_id == src_id
+                                && (e.name == *sk || e.name.ends_with(&suffix))
+                        }) {
+                            existing.buff_value = amount;
+                            existing.initial_buff_value = amount;
+                            existing.buff_decays = effect.decay;
+                            existing.set_duration(duration);
+                            existing.add_tags(&tags);
+                            continue;
+                        }
+                    }
                     if effect.stacking {
                         if let Some(existing) = u.active_status_effects.iter_mut().find(|e| {
                             e.effect_type == StatusEffectType::STAT_BUFF
@@ -1939,8 +2077,9 @@ impl Spell {
                             continue;
                         }
                     }
+                    let buff_label = effect.stack_key.as_deref().unwrap_or(&spell_name);
                     let mut e = StatusEffect::create_stat_buff(
-                        &spell_name,
+                        buff_label,
                         src_id,
                         src_team,
                         stat,
@@ -1950,6 +2089,10 @@ impl Spell {
                         amount < 0.0,
                     )
                     .with_tags(&tags);
+                    if effect.decay {
+                        e.buff_decays = true;
+                        e.initial_buff_value = amount;
+                    }
                     e.stack_count = 1;
                     u.active_status_effects.push(e);
                 }
@@ -2226,8 +2369,9 @@ impl Spell {
                             continue;
                         }
                         let dot = (adj.0 - tp.0) as f64 * dx + (adj.1 - tp.1) as f64 * dy;
-                        if dot > 0.0 && best.map(|(bd, _)| dot > bd).unwrap_or(true) {
-                            best = Some((dot, adj));
+                        let score = if effect.pull_toward_caster { -dot } else { dot };
+                        if score > 0.0 && best.map(|(bd, _)| score > bd).unwrap_or(true) {
+                            best = Some((score, adj));
                         }
                     }
                     if let Some((_, dest)) = best {
@@ -2317,6 +2461,32 @@ impl Spell {
                         ));
                     }
                 }
+            }
+            SpellEffectKind::SWITCH_FORM => {
+                self.pending_actions.push(PostSpellAction::SwitchForm {
+                    unit: source.clone(),
+                    form_key: effect.form_key.clone(),
+                });
+            }
+            SpellEffectKind::SUMMON_UNIT => {
+                let Some(ut) = effect.summon_unit_type.clone() else { return };
+                let anchor = if effect.summon_near_target {
+                    selected.and_then(|u| u.borrow().position).or(src_pos)
+                } else {
+                    src_pos
+                };
+                self.pending_actions.push(PostSpellAction::SummonUnit {
+                    owner: source.clone(),
+                    anchor,
+                    unit_type: ut,
+                    count: effect.summon_count.max(1),
+                    duration_secs: effect.summon_duration_secs,
+                    max_attacks: effect.summon_max_attacks,
+                    inherit_owner_stats: effect.summon_inherit_owner_stats,
+                    ad_scale: effect.summon_ad_scale.at_level(self.level),
+                    sp_scale: effect.summon_sp_scale.at_level(self.level),
+                    hp_scale: effect.summon_hp_scale.at_level(self.level),
+                });
             }
         }
     }

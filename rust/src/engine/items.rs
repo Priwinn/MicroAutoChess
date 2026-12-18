@@ -176,6 +176,12 @@ pub struct CauseSpec {
     /// For ALLY_DIED: optional unit-type key filter (case-insensitive) matching the dying ally.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit_type: Option<String>,
+    /// Optional minimum bonus max Health (above star-scaled base HP) required to trigger.
+    pub min_bonus_health: f64,
+    /// Optional row filter on the team's side: `> 0` requires starting in the front N rows; `< 0` requires starting behind the front |N| rows.
+    pub front_rows: i32,
+    /// When true, only fires if the holder currently has no living adjacent allies.
+    pub require_no_adjacent_allies: bool,
 }
 
 /// Who an effect applies to.
@@ -200,6 +206,8 @@ pub enum EffectTarget {
     ENEMIES_IN_CONE,
     /// All living enemies on the board.
     ALL_ENEMIES,
+    /// Living enemies in a forward line from holder toward `ctx.target` (or opposite team edge) up to `auraRange`.
+    ENEMIES_IN_LINE,
 }
 
 /// A single effect application (see `CombatEngine` item-effect dispatch).
@@ -262,7 +270,8 @@ pub struct EffectSpec {
     pub use_current_hp: bool,
     /// HEAL_SELF amount scales with missing HP.
     pub use_missing_hp: bool,
-    /// DAMAGE_TARGET amount = `value` × triggering damage taken.
+    /// DAMAGE_TARGET amount = `value` × triggering damage taken (or dealt on `DEAL_DAMAGE`).
+    #[serde(alias = "useDamageDealt")]
     pub use_damage_taken: bool,
     /// DAMAGE_TARGET amount = `value` × mana spent by the triggering caster.
     pub use_mana_spent: bool,
@@ -353,6 +362,12 @@ pub struct EffectSpec {
     pub meta_on_threshold_gold: i32,
     #[serde(default)]
     pub meta_on_threshold_component: i32,
+    #[serde(default)]
+    pub scale_by_player_level: bool,
+    #[serde(default)]
+    pub scale_by_active_traits: bool,
+    #[serde(default)]
+    pub value_at_zero_hp: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta_on_threshold_form: Option<String>,
 }
@@ -389,6 +404,8 @@ pub enum EffectKind {
     SUMMON_UNIT,
     /// Emit a combat-to-match meta event (gold, player HP, XP, component, or persistent unit stack).
     EMIT_META,
+    /// Steal `value` (or `value * target_stat` if `pctOfStat`) of `stat` from each target and grant to holder.
+    STEAL_STAT,
 }
 
 /// One configurable item special effect: a cause plus what happens.
@@ -592,6 +609,7 @@ fn target_suffix(spec: &EffectSpec) -> String {
         }
         EffectTarget::ENEMIES_IN_CONE => " to enemies in a cone".to_string(),
         EffectTarget::ALL_ENEMIES => " to all enemies".to_string(),
+        EffectTarget::ENEMIES_IN_LINE => " to enemies in a line".to_string(),
     }
 }
 
@@ -618,6 +636,7 @@ fn target_noun(spec: &EffectSpec) -> String {
         }
         EffectTarget::ENEMIES_IN_CONE => "enemies in a cone".to_string(),
         EffectTarget::ALL_ENEMIES => "all enemies".to_string(),
+        EffectTarget::ENEMIES_IN_LINE => "enemies in a line".to_string(),
     }
 }
 
@@ -898,6 +917,7 @@ fn describe_effect(spec: &EffectSpec, cause_kind: CauseKind) -> String {
         EffectKind::SWITCH_FORM => format!("transform into {}", spec.form_key.as_deref().unwrap_or("alternate form")),
         EffectKind::SUMMON_UNIT => format!("summon {} {}", spec.summon_count.max(1), spec.summon_unit_type.as_deref().unwrap_or("unit")),
         EffectKind::EMIT_META => format!("grant {}", spec.meta_kind.as_deref().unwrap_or("meta reward")),
+        EffectKind::STEAL_STAT => "steal stat from target".to_string(),
     }
 }
 

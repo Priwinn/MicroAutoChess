@@ -1249,6 +1249,8 @@ impl PvPGameManager {
         combat_team2.borrow_mut().max_units_on_board = team2_source.borrow().max_units_on_board;
         combat_team1.borrow_mut().gold = team1_source.borrow().gold;
         combat_team2.borrow_mut().gold = team2_source.borrow().gold;
+        combat_team1.borrow_mut().level = team1_source.borrow().level;
+        combat_team2.borrow_mut().level = team2_source.borrow().level;
         combat_team1.borrow_mut().rerolls_this_turn = team1_source.borrow().rerolls_this_turn;
         combat_team2.borrow_mut().rerolls_this_turn = team2_source.borrow().rerolls_this_turn;
 

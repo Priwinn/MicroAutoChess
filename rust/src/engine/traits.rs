@@ -158,6 +158,12 @@ pub struct TraitDefinition {
     pub trait_type: TraitType,
     #[serde(default)]
     pub name: String,
+    /// When true, `count_traits` sums the star level of each unique unit instead of counting 1 each.
+    #[serde(default)]
+    pub count_by_stars: bool,
+    /// Marks a 1-unit unique trait (excluded from "per active non-unique trait" scaling).
+    #[serde(default)]
+    pub is_unique: bool,
     #[serde(default)]
     pub breakpoints: Vec<TraitBreakpoint>,
 }
@@ -264,18 +270,24 @@ pub fn count_traits(
     board_units: &[UnitRef],
     gp: Option<&crate::params::GameParams>,
 ) -> HashMap<TraitType, i32> {
+    let defs = get_definitions(gp);
     let mut counts: HashMap<TraitType, i32> = HashMap::new();
     let mut seen: HashSet<crate::types::UnitType> = HashSet::new();
     for u in board_units {
-        let (alive, ut) = {
+        let (alive, ut, level) = {
             let b = u.borrow();
-            (b.is_alive(), b.unit_type)
+            (b.is_alive(), b.unit_type, b.level.max(1))
         };
         if !alive || !seen.insert(ut) {
             continue;
         }
         for t in crate::unit::Unit::get_traits(ut, gp) {
-            *counts.entry(t).or_insert(0) += 1;
+            let add = if defs.get(&t).map(|d| d.count_by_stars).unwrap_or(false) {
+                level
+            } else {
+                1
+            };
+            *counts.entry(t).or_insert(0) += add;
         }
     }
     counts

@@ -153,6 +153,7 @@ pub struct CombatEngine {
     pub meta_events: Vec<CombatMetaEvent>,
     /// Snapshot of each team's owning player gold & shop-reroll flag at combat start.
     pub team_player_gold: HashMap<Team, i32>,
+    pub team_player_level: HashMap<Team, i32>,
     pub team_rerolled_this_round: HashMap<Team, bool>,
 }
 
@@ -224,6 +225,8 @@ impl CombatEngine {
         });
         let p1_gold = p1.borrow().gold;
         let p2_gold = p2.borrow().gold;
+        let p1_level = p1.borrow().level.max(1);
+        let p2_level = p2.borrow().level.max(1);
         let p1_rerolled = p1.borrow().rerolls_this_turn > 0;
         let p2_rerolled = p2.borrow().rerolls_this_turn > 0;
         let mut engine = CombatEngine {
@@ -247,6 +250,7 @@ impl CombatEngine {
             summons: Vec::new(),
             meta_events: Vec::new(),
             team_player_gold: HashMap::from([(Team::TEAM_1, p1_gold), (Team::TEAM_2, p2_gold)]),
+            team_player_level: HashMap::from([(Team::TEAM_1, p1_level), (Team::TEAM_2, p2_level)]),
             team_rerolled_this_round: HashMap::from([(Team::TEAM_1, p1_rerolled), (Team::TEAM_2, p2_rerolled)]),
         };
         engine.set_teams();
@@ -1933,9 +1937,25 @@ impl CombatEngine {
             return false;
         }
         let frame = self.frame_number;
-        let (cur_hp, max_hp) = {
+        let (cur_hp, max_hp, bonus_hp, hpos_opt, hteam, hid) = {
             let b = holder.borrow();
-            (b.current_health, b.get_max_health())
+            let mult = b.params.star_multiplier(&b.params.star_health_multipliers, b.level);
+            let base_hp = b.base_stats.health * mult;
+            let mh = b.get_max_health();
+            (b.current_health, mh, (mh - base_hp).max(0.0), b.position, b.team, b.id)
+        };
+        let board_height = self.board.borrow().height;
+        let has_adj_ally = if let Some(hp) = hpos_opt {
+            self.board
+                .borrow()
+                .adjacent_units(hp)
+                .iter()
+                .any(|u| {
+                    let b = u.borrow();
+                    b.is_alive() && b.team == hteam && b.id != hid && !(b.is_summon && b.is_untargetable())
+                })
+        } else {
+            false
         };
         let mut pending: Vec<(String, StatusTag, usize, ItemSpecialEffect)> = Vec::new();
         let mut replaced_attack = false;
@@ -1997,6 +2017,25 @@ impl CombatEngine {
                         if !cause_below_matches(cur_hp, max_hp, fx) {
                             continue;
                         }
+                        if fx.cause.min_bonus_health > 0.0 && bonus_hp < fx.cause.min_bonus_health {
+                            continue;
+                        }
+                        if fx.cause.require_no_adjacent_allies && has_adj_ally {
+                            continue;
+                        }
+                        if fx.cause.front_rows != 0 {
+                            let Some(hp) = hpos_opt else { continue };
+                            let mid = board_height / 2;
+                            let n = fx.cause.front_rows.abs();
+                            let in_front = match hteam {
+                                Team::TEAM_1 => hp.0 >= (mid - n).max(0) && hp.0 < mid,
+                                Team::TEAM_2 => hp.0 > mid && hp.0 <= mid + n,
+                                _ => false,
+                            };
+                            if (fx.cause.front_rows > 0 && !in_front) || (fx.cause.front_rows < 0 && in_front) {
+                                continue;
+                            }
+                        }
                         if fx.once_per_combat {
                             cause_once_used[si] = true;
                         }
@@ -2015,6 +2054,25 @@ impl CombatEngine {
                         }
                         if !cause_below_matches(cur_hp, max_hp, fx) {
                             continue;
+                        }
+                        if fx.cause.min_bonus_health > 0.0 && bonus_hp < fx.cause.min_bonus_health {
+                            continue;
+                        }
+                        if fx.cause.require_no_adjacent_allies && has_adj_ally {
+                            continue;
+                        }
+                        if fx.cause.front_rows != 0 {
+                            let Some(hp) = hpos_opt else { continue };
+                            let mid = board_height / 2;
+                            let n = fx.cause.front_rows.abs();
+                            let in_front = match hteam {
+                                Team::TEAM_1 => hp.0 >= (mid - n).max(0) && hp.0 < mid,
+                                Team::TEAM_2 => hp.0 > mid && hp.0 <= mid + n,
+                                _ => false,
+                            };
+                            if (fx.cause.front_rows > 0 && !in_front) || (fx.cause.front_rows < 0 && in_front) {
+                                continue;
+                            }
                         }
                         if fx.cooldown_secs > 0.0 {
                             if frame < cause_next_frames[si] {
@@ -2670,6 +2728,41 @@ impl CombatEngine {
                     })
                     .collect()
             }
+            EffectTarget::ENEMIES_IN_LINE => {
+                let (ht, hpos) = {
+                    let b = holder.borrow();
+                    (b.team, b.position.unwrap_or((0, 0)))
+                };
+                let tpos = ctx
+                    .target
+                    .as_ref()
+                    .and_then(|t| t.borrow().position)
+                    .unwrap_or(match ht {
+                        Team::TEAM_1 => (hpos.0 + 4, hpos.1),
+                        _ => (hpos.0 - 4, hpos.1),
+                    });
+                let radius = if spec.aura_range > 0.0 { spec.aura_range } else { 6.0 };
+                let (fx, fy) = ((tpos.0 - hpos.0) as f64, (tpos.1 - hpos.1) as f64);
+                let flen = (fx * fx + fy * fy).sqrt().max(1e-6);
+                let (ux, uy) = (fx / flen, fy / flen);
+                self.all_combat_units()
+                    .into_iter()
+                    .filter(|u| {
+                        let b = u.borrow();
+                        if !b.is_alive() || b.is_untargetable() || b.team == ht {
+                            return false;
+                        }
+                        let Some(p) = b.position else { return false };
+                        let (dx, dy) = ((p.0 - hpos.0) as f64, (p.1 - hpos.1) as f64);
+                        let proj = dx * ux + dy * uy;
+                        if proj <= 0.0 || proj > radius + 0.5 {
+                            return false;
+                        }
+                        let perp = (dx * uy - dy * ux).abs();
+                        perp <= 0.95
+                    })
+                    .collect()
+            }
         }
     }
 
@@ -2832,6 +2925,37 @@ impl CombatEngine {
                         continue;
                     }
                     let mut value = Self::effect_scaled_value(holder, spec);
+                    if spec.value_at_zero_hp != 0.0 {
+                        let (ch, mh) = {
+                            let b = target.borrow();
+                            (b.current_health, b.get_max_health().max(1.0))
+                        };
+                        let missing_frac = (1.0 - ch / mh).clamp(0.0, 1.0);
+                        value += (spec.value_at_zero_hp - value) * missing_frac;
+                    }
+                    if spec.scale_by_player_level {
+                        let lvl = self.team_player_level.get(&holder_team).copied().unwrap_or(1) as f64;
+                        value *= lvl;
+                    }
+                    if spec.scale_by_active_traits {
+                        let gp_opt = self.params.as_deref();
+                        let active_non_unique = self
+                            .trait_snapshots
+                            .get(&holder_team)
+                            .map(|list| {
+                                list.iter()
+                                    .filter(|s| {
+                                        s.is_active
+                                            && !gp_opt
+                                                .and_then(|g| g.trait_definitions.get(&s.trait_type))
+                                                .map(|d| d.is_unique)
+                                                .unwrap_or(false)
+                                    })
+                                    .count()
+                            })
+                            .unwrap_or(0) as f64;
+                        value *= active_non_unique;
+                    }
                     if spec.pct_of_stat {
                         let cur = {
                             let b = target.borrow();
@@ -2851,6 +2975,16 @@ impl CombatEngine {
                     }
                     let tags = source_tags(spec, &[], is_aura, source_tag);
                     let reached = self.gain_stat_buff(&target, holder_id, holder_team, &stack_name, stat, value, spec.is_multiplicative, spec.max_stacks, duration_secs, &tags);
+                    if spec.value_at_zero_hp != 0.0 || spec.scale_by_player_level || spec.scale_by_active_traits {
+                        let mut tb = target.borrow_mut();
+                        if let Some(ex) = tb.active_status_effects.iter_mut().find(|e| {
+                            e.effect_type == crate::types::StatusEffectType::STAT_BUFF
+                                && e.name == stack_name
+                                && e.source_unit_id == holder_id
+                        }) {
+                            ex.buff_value = value;
+                        }
+                    }
                     if spec.decay {
                         let mut tb = target.borrow_mut();
                         if let Some(ex) = tb.active_status_effects.iter_mut().find(|e| {
@@ -3351,6 +3485,32 @@ impl CombatEngine {
                         spec.meta_on_threshold_form.as_deref(),
                     );
                 }
+                EffectKind::STEAL_STAT => {
+                    let Some(stat) = spec.stat else { continue };
+                    let cur = {
+                        let tb = target.borrow();
+                        match stat {
+                            StatType::AD => tb.get_ad(),
+                            StatType::SPELL_POWER => tb.get_spell_power(),
+                            StatType::ATTACK_SPEED => tb.get_attack_speed(),
+                            StatType::DEFENSE => tb.get_defense(),
+                            StatType::RESISTANCE => tb.get_resistance(),
+                            StatType::CRIT_RATE => tb.get_crit_rate(),
+                            _ => 0.0,
+                        }
+                    };
+                    let stolen = if spec.pct_of_stat {
+                        (cur * spec.value).max(0.0)
+                    } else {
+                        spec.value.min(cur.max(0.0))
+                    };
+                    if stolen <= 1e-6 {
+                        continue;
+                    }
+                    let tags = source_tags(spec, &[], is_aura, source_tag);
+                    self.gain_stat_buff(&target, holder_id, holder_team, &format!("{stack_name}:debuff"), stat, -stolen, false, 1, duration_secs, &tags);
+                    self.gain_stat_buff(holder, holder_id, holder_team, &format!("{stack_name}:buff"), stat, stolen, false, 0, duration_secs, &tags);
+                }
                 EffectKind::EQUIP_RANDOM_ITEMS => unreachable!(),
             }
         }
@@ -3398,6 +3558,7 @@ impl CombatEngine {
             summons: crate::unit::Unit::clone_set(&self.summons, &mut unit_map, &mut item_map),
             meta_events: self.meta_events.clone(),
             team_player_gold: self.team_player_gold.clone(),
+            team_player_level: self.team_player_level.clone(),
             team_rerolled_this_round: self.team_rerolled_this_round.clone(),
         };
 

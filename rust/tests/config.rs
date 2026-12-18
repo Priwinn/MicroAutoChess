@@ -277,6 +277,8 @@ fn traits_are_config_backed_registry_entries() {
         TraitDefinition {
             trait_type: custom,
             name: "Band Mate".into(),
+            count_by_stars: false,
+            is_unique: false,
             breakpoints: vec![TraitBreakpoint {
                 required_count: 2,
                 bonuses: vec![TraitBonus {
@@ -512,10 +514,10 @@ fn wave1_19_2_units_combat_smoke_test() {
     }
 
     let mut engine = CombatEngine::new(board, p1.clone(), p2.clone(), Some(7), None, Some(gp.clone()));
-    // Pit Brawler's +30% multiplicative max HP passive must be active at combat start (700 * 1.3 = 910).
+    // Pit Brawler's +30% multiplicative max HP passive stacks with Steel Encore 1 (+75 HP): (700 + 75) * 1.3 = 1007.5.
     let pb = p1.borrow().units_on_board[&(2, 2)].clone().unwrap();
     let pb_hp = pb.borrow().get_max_health();
-    assert!((pb_hp - 910.0).abs() < 1e-6, "expected 910.0, got {pb_hp}, effects={:?}", pb.borrow().active_status_effects);
+    assert!((pb_hp - 1007.5).abs() < 1e-6, "expected 1007.5, got {pb_hp}, effects={:?}", pb.borrow().active_status_effects);
     // Static Warden's flat DR passive must be active at combat start (7 + 6 = 13).
     let sw = p1.borrow().units_on_board[&(2, 3)].clone().unwrap();
     assert!((sw.borrow().get_flat_damage_reduction() - 13.0).abs() < 1e-6);
@@ -902,6 +904,74 @@ fn wave5_19_2_units_meta_bridge_and_cost_override_test() {
         "expected multiple meta events emitted by Wave 5 units, got {:?}",
         engine.meta_events
     );
+}
+
+#[test]
+fn all_19_2_traits_have_valid_breakpoints_and_apply_in_combat() {
+    use microautochess::board::{Board, BoardKind};
+    use microautochess::combat::CombatEngine;
+    use microautochess::player::Player;
+    use microautochess::traits::{get_trait_summary, TraitType};
+    use std::cell::RefCell;
+
+    let gp = Rc::new(GameParams::with_roster_overlay("19_2").unwrap());
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../configs/conf/game/traits/19_2");
+    let mut count = 0usize;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|s| s.to_str()) != Some("yaml") {
+            continue;
+        }
+        let stem = p.file_stem().unwrap().to_str().unwrap();
+        let def = gp
+            .trait_definitions
+            .get(&TraitType::new(stem))
+            .unwrap_or_else(|| panic!("missing 19_2 trait '{stem}' in overlay"));
+        assert!(
+            !def.breakpoints.is_empty(),
+            "19_2 trait '{stem}' must have at least one breakpoint"
+        );
+        count += 1;
+    }
+    assert_eq!(count, 43, "expected 43 19_2 trait YAML files");
+
+    // Verify star-counted trait (`star_idols`) sums star levels of unique members.
+    let ahri = microautochess::unit::Unit::new(UnitType::new("fox_star"), UnitRarity::RARE, Team::TEAM_1, gp.clone());
+    ahri.borrow_mut().level = 3;
+    let lillia = microautochess::unit::Unit::new(UnitType::new("fawn_guard"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    lillia.borrow_mut().level = 2;
+    let summary = get_trait_summary(&[ahri, lillia], Some(&gp));
+    let kda = summary.iter().find(|s| s.trait_type == TraitType::new("star_idols")).unwrap();
+    assert_eq!(kda.current_count, 5, "star_idols should sum star levels (3 + 2 = 5)");
+    assert_eq!(kda.active_breakpoint, Some(5));
+
+    // Verify `star_quartet` spawns 2 clones (no recursion) and `gloom_wave` buffs isolated holder.
+    let board = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p2 = Player::new(2, Team::TEAM_2, gp.clone());
+
+    let rakan = microautochess::unit::Unit::new(UnitType::new("plume_dancer"), UnitRarity::LEGENDARY, Team::TEAM_1, gp.clone());
+    rakan.borrow_mut().position = Some((2, 1));
+    board.borrow_mut().cells.get_mut(&(2, 1)).unwrap().place_unit(&rakan);
+    p1.borrow_mut().units_on_board.insert((2, 1), Some(rakan));
+
+    let amumu = microautochess::unit::Unit::new(UnitType::new("gloom_mummy"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let base_def = amumu.borrow().get_defense();
+    amumu.borrow_mut().position = Some((0, 7)); // isolated corner
+    board.borrow_mut().cells.get_mut(&(0, 7)).unwrap().place_unit(&amumu);
+    p1.borrow_mut().units_on_board.insert((0, 7), Some(amumu.clone()));
+
+    let foe = microautochess::unit::Unit::new(UnitType::new("umbra"), UnitRarity::EPIC, Team::TEAM_2, gp.clone());
+    foe.borrow_mut().position = Some((4, 3));
+    board.borrow_mut().cells.get_mut(&(4, 3)).unwrap().place_unit(&foe);
+    p2.borrow_mut().units_on_board.insert((4, 3), Some(foe));
+
+    let mut engine = CombatEngine::new(board, p1, p2, Some(99), None, Some(gp));
+    assert_eq!(engine.summons.len(), 2, "star_quartet should spawn exactly 2 clones");
+    assert!((amumu.borrow().get_defense() - (base_def + 25.0)).abs() < 1e-6, "gloom_wave should grant +25 Armor when isolated");
+    let w = engine.simulate_combat_max(400);
+    assert!(w == 1 || w == 2);
 }
 
 #[test]

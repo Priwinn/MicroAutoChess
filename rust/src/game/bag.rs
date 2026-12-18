@@ -159,6 +159,10 @@ impl SharedUnitBag {
         self.rng = DeterministicRandom::new(seed);
     }
 
+    pub(crate) fn set_params(&mut self, params: Rc<GameParams>) {
+        self.params = params;
+    }
+
     pub fn get_seed(&self) -> Option<i32> {
         self.seed
     }

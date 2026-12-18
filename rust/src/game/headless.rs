@@ -180,6 +180,8 @@ pub struct HeadlessMatch {
     elim_before_round: usize,
     /// Carousel picks supplied by replay before resolving a CAROUSEL phase.
     replay_carousel_picks: Vec<(i32, crate::manager::CarouselEntry)>,
+    /// Sandbox-only: when true, AI seats skip all actions during `prep_tick`.
+    pub freeze_bots: bool,
 }
 
 impl HeadlessMatch {
@@ -256,7 +258,25 @@ impl HeadlessMatch {
             hp_before_round: HashMap::new(),
             elim_before_round: 0,
             replay_carousel_picks: Vec::new(),
+            freeze_bots: false,
         }
+    }
+
+    /// Replace the inner [`PvPGameManager`] (e.g. when loading a snapshot via
+    /// `PvPGameManager::fork()`), resetting stale per-tick match tracking.
+    pub fn replace_manager(&mut self, mgr: PvPGameManager) {
+        let round = mgr.current_round;
+        let elim = mgr.elimination_order().len();
+        let game_over = mgr.phase == PvPGamePhase::GAME_OVER;
+        *self.manager.borrow_mut() = mgr;
+        self.started = true;
+        self.game_over_notified = game_over;
+        self.current_tick = 0;
+        self.current_actions.clear();
+        self.round_in_progress = round;
+        self.hp_before_round.clear();
+        self.elim_before_round = elim;
+        self.replay_carousel_picks.clear();
     }
 
     /// Supply recorded carousel picks for replay verification. They are
@@ -368,21 +388,23 @@ impl HeadlessMatch {
             self.start();
         }
         let mut acted: Vec<i32> = Vec::new();
-        let bot_ids: Vec<i32> = self.bots.keys().copied().collect();
-        for pid in bot_ids {
-            if !self.manager.borrow().is_player_alive(pid) {
-                continue;
-            }
-            let action = {
-                let state = self.manager.borrow().get_game_state_for_player(pid);
-                self.bots.get_mut(&pid).unwrap().get_next_action(&state)
-            };
-            if let Some(action) = action {
-                if let Some(dto) = self.manager.borrow().dto_from_player_action(&action) {
-                    self.current_actions.push(RecordedAction { tick: self.current_tick, action: dto });
+        if !self.freeze_bots {
+            let bot_ids: Vec<i32> = self.bots.keys().copied().collect();
+            for pid in bot_ids {
+                if !self.manager.borrow().is_player_alive(pid) {
+                    continue;
                 }
-                self.manager.borrow_mut().enqueue_action(action);
-                acted.push(pid);
+                let action = {
+                    let state = self.manager.borrow().get_game_state_for_player(pid);
+                    self.bots.get_mut(&pid).unwrap().get_next_action(&state)
+                };
+                if let Some(action) = action {
+                    if let Some(dto) = self.manager.borrow().dto_from_player_action(&action) {
+                        self.current_actions.push(RecordedAction { tick: self.current_tick, action: dto });
+                    }
+                    self.manager.borrow_mut().enqueue_action(action);
+                    acted.push(pid);
+                }
             }
         }
         if let Some(ext) = external_actions {

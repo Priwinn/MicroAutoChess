@@ -25,7 +25,7 @@ use microautochess::{BoardRef, PlayerRef, Pos, UnitRef};
 
 mod sandbox;
 
-use sandbox::SandboxState;
+use sandbox::{SandboxOutput, SandboxState, SandboxViewCtx};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum SeatKindSel {
@@ -1006,7 +1006,30 @@ impl PvPUi {
         self.anim_clocks.clear();
         self.paused = true;
         self.accum = 0.0;
+        self.sandbox.clear_snapshot();
         self.last_message = "Round 1 — preparation.".into();
+    }
+
+    fn edit_any_seat_active(&self) -> bool {
+        self.sandbox.enabled
+            && self.sandbox.edit_any_seat
+            && self.phase() == PvPGamePhase::PREPARATION
+    }
+
+    fn control_seat(&self) -> i32 {
+        if self.edit_any_seat_active() {
+            self.view_seat
+        } else {
+            self.active_seat
+        }
+    }
+
+    fn control_team(&self) -> Team {
+        self.manager()
+            .borrow()
+            .get_player(self.control_seat())
+            .borrow()
+            .team
     }
 
     fn manager(&self) -> Rc<RefCell<microautochess::manager::PvPGameManager>> {
@@ -1017,16 +1040,13 @@ impl PvPUi {
         self.manager().borrow().phase
     }
 
-    fn active_team(&self) -> Team {
-        self.manager().borrow().get_player(self.active_seat).borrow().team
-    }
-
     fn submit_dto(&mut self, dto: PlayerActionDto) {
+        let seat = dto.player_id;
         let Some(m) = self.match_.as_mut() else { return };
         let mut ext: HashMap<i32, Option<PlayerActionDto>> = HashMap::new();
-        ext.insert(self.active_seat, Some(dto));
+        ext.insert(seat, Some(dto));
         let r = m.prep_tick(Some(&ext));
-        match r.results.get(&self.active_seat).and_then(|x| x.as_ref()) {
+        match r.results.get(&seat).and_then(|x| x.as_ref()) {
             Some(res) => {
                 self.last_message = if res.success {
                     res.message.clone()
@@ -1040,29 +1060,31 @@ impl PvPUi {
 
     fn selection_pos(&self) -> Option<[i32; 2]> {
         match self.selected {
-            Some(Selection::Bench(i)) => Some([-(self.active_team() as i32), i]),
+            Some(Selection::Bench(i)) => Some([-(self.control_team() as i32), i]),
             Some(Selection::Board(p)) => Some([p.0, p.1]),
             None => None,
         }
     }
 
     fn bench_pos_for(&self, idx: i32) -> [i32; 2] {
-        [-(self.active_team() as i32), idx]
+        [-(self.control_team() as i32), idx]
     }
 
     /// Resolve an inventory-item drop at screen position `drop_pos` using
-    /// last frame's layout: equips onto a bench/board unit of the active seat.
+    /// last frame's layout: equips onto a bench/board unit of the control seat.
     fn resolve_item_drop(&mut self, index: usize, drop_pos: egui::Pos2) {
         let Some(layout) = self.prev_layout.clone() else { return };
+        let cseat = self.control_seat();
+        let cteam = self.control_team();
         let dto = if let Some(bidx) = bench_at(&layout, drop_pos) {
             let has = {
                 let mgr_rc = self.manager();
                 let mgr = mgr_rc.borrow();
-                mgr.get_player(self.active_seat).borrow().bench.get(&bidx).cloned().flatten().is_some()
+                mgr.get_player(cseat).borrow().bench.get(&bidx).cloned().flatten().is_some()
             };
             if has {
                 let bp = self.bench_pos_for(bidx);
-                Some(PlayerActionDto::equip(self.active_seat, index as i32, (bp[0], bp[1])))
+                Some(PlayerActionDto::equip(cseat, index as i32, (bp[0], bp[1])))
             } else {
                 None
             }
@@ -1070,10 +1092,10 @@ impl PvPUi {
             let own = {
                 let mgr_rc = self.manager();
                 let mgr = mgr_rc.borrow();
-                mgr.get_board(self.active_seat).borrow().cell_unit(cell).map(|u| u.borrow().team == self.active_team()).unwrap_or(false)
+                mgr.get_board(cseat).borrow().cell_unit(cell).map(|u| u.borrow().team == cteam).unwrap_or(false)
             };
             if own {
-                Some(PlayerActionDto::equip(self.active_seat, index as i32, cell))
+                Some(PlayerActionDto::equip(cseat, index as i32, cell))
             } else {
                 None
             }
@@ -1094,9 +1116,11 @@ impl PvPUi {
         if self.phase() != PvPGamePhase::PREPARATION {
             return;
         }
+        let cseat = self.control_seat();
+        let cteam = self.control_team();
         if self.selected.is_some() {
             let Some(from) = self.selection_pos() else { return };
-            let dto = PlayerActionDto::move_unit(self.active_seat, (from[0], from[1]), cell);
+            let dto = PlayerActionDto::move_unit(cseat, (from[0], from[1]), cell);
             self.selected = None;
             self.submit_dto(dto);
             return;
@@ -1104,10 +1128,10 @@ impl PvPUi {
         let own = self
             .manager()
             .borrow()
-            .get_board(self.active_seat)
+            .get_board(cseat)
             .borrow()
             .cell_unit(cell)
-            .map(|u| u.borrow().team == self.active_team())
+            .map(|u| u.borrow().team == cteam)
             .unwrap_or(false);
         self.selected = if own { Some(Selection::Board(cell)) } else { None };
     }
@@ -1116,16 +1140,18 @@ impl PvPUi {
         if self.phase() != PvPGamePhase::PREPARATION {
             return;
         }
+        let cseat = self.control_seat();
+        let cteam = self.control_team();
         if let Some(Selection::Board(_)) = self.selected {
             let from = self.selection_pos().unwrap();
-            let dto = PlayerActionDto::move_unit(self.active_seat, (from[0], from[1]), (-(self.active_team() as i32), idx));
+            let dto = PlayerActionDto::move_unit(cseat, (from[0], from[1]), (-(cteam as i32), idx));
             self.selected = None;
             self.submit_dto(dto);
             return;
         }
         let has_unit = self
             .manager()
-            .borrow().get_player(self.active_seat)
+            .borrow().get_player(cseat)
             .borrow()
             .bench
             .get(&idx)
@@ -1672,13 +1698,15 @@ impl PvPUi {
             return;
         }
 
+        let cseat = self.control_seat();
+        let cteam = self.control_team();
         if pressed {
             if let Some(p) = pos {
                 let mut started: Option<DragState> = None;
                 if let Some(idx) = bench_at(layout, p) {
                     if let Some(u) = self
                         .manager()
-                        .borrow().get_player(self.active_seat)
+                        .borrow().get_player(cseat)
                         .borrow()
                         .bench
                         .get(&idx)
@@ -1692,7 +1720,7 @@ impl PvPUi {
                     let own = displayed_board
                         .borrow()
                         .cell_unit(cell)
-                        .map(|u| u.borrow().team == self.active_team())
+                        .map(|u| u.borrow().team == cteam)
                         .unwrap_or(false);
                     if own {
                         if let Some(u) = displayed_board.borrow().cell_unit(cell) {
@@ -1725,7 +1753,7 @@ impl PvPUi {
                     let drop_pt = pos.unwrap_or(d.current);
                     if self.shop_rect.map(|r| r.contains(drop_pt)).unwrap_or(false) {
                         if let Some(from) = self.selection_pos() {
-                            let dto = PlayerActionDto::sell(self.active_seat, (from[0], from[1]));
+                            let dto = PlayerActionDto::sell(cseat, (from[0], from[1]));
                             self.selected = None;
                             self.submit_dto(dto);
                         }
@@ -1733,9 +1761,9 @@ impl PvPUi {
                         if self.selected.is_some() {
                             let from = self.selection_pos().unwrap();
                             let dto = PlayerActionDto::move_unit(
-                                self.active_seat,
+                                cseat,
                                 (from[0], from[1]),
-                                (-(self.active_team() as i32), idx),
+                                (-(cteam as i32), idx),
                             );
                             self.selected = None;
                             self.submit_dto(dto);
@@ -1743,7 +1771,7 @@ impl PvPUi {
                     } else if let Some(cell) = cell_at(layout, drop_pt) {
                         if self.selected.is_some() {
                             let from = self.selection_pos().unwrap();
-                            let dto = PlayerActionDto::move_unit(self.active_seat, (from[0], from[1]), cell);
+                            let dto = PlayerActionDto::move_unit(cseat, (from[0], from[1]), cell);
                             self.selected = None;
                             self.submit_dto(dto);
                         }
@@ -1930,9 +1958,11 @@ impl PvPUi {
 
     fn render_game(&mut self, ctx: &egui::Context, locked_this_frame: bool) {
         let phase = self.phase();
-        let active_alive = self.manager().borrow().is_player_alive(self.active_seat);
+        let edit_any = self.edit_any_seat_active();
+        let control_seat = if edit_any { self.view_seat } else { self.active_seat };
+        let active_alive = self.manager().borrow().is_player_alive(control_seat);
         let displayed_seat = if phase == PvPGamePhase::COMBAT { self.view_host } else { self.view_seat };
-        let active_team_v = self.active_team();
+        let active_team_v = self.manager().borrow().get_player(control_seat).borrow().team;
         // Perspective (mirror + blue/red):
         // - Prep controlling (home board): your side, bottom/blue.
         // - Prep spectating a non-human viewed player: you stay at the
@@ -1960,13 +1990,13 @@ impl PvPUi {
             let host_prep_team = mgr.get_player(self.view_host).borrow().team;
             let viewed_combat_team = combat_team_of(viewed, self.view_host, host_prep_team);
             combat_perspective_team(viewed == self.active_seat, viewed_combat_team, active_team_v)
-        } else if displayed_seat == self.active_seat {
+        } else if displayed_seat == control_seat {
             active_team_v
         } else {
             self.manager().borrow().get_player(displayed_seat).borrow().team.opposite()
         };
         let mirror = viewer_team == Team::TEAM_1;
-        let controlling = phase == PvPGamePhase::PREPARATION && displayed_seat == self.active_seat;
+        let controlling = phase == PvPGamePhase::PREPARATION && displayed_seat == control_seat;
         let is_carousel_now = {
             let mgr_rc = self.manager();
             let mgr = mgr_rc.borrow();
@@ -1975,7 +2005,7 @@ impl PvPUi {
         let displayed_board: BoardRef = self.manager().borrow().get_board(displayed_seat);
         let board_size = displayed_board.borrow().size;
         let bench_size = displayed_board.borrow().bench_size;
-        let obs = self.manager().borrow().get_observation_for_player(self.active_seat);
+        let obs = self.manager().borrow().get_observation_for_player(control_seat);
         // Player-list rows (C# BuildPlayerList): every player, health-sorted.
         let player_rows: Vec<PlayerRow> = {
             let mgr_rc = self.manager();
@@ -2039,7 +2069,7 @@ impl PvPUi {
             displayed_board.borrow().players.get(&viewer_team).cloned()
         } else {
             let mgr_rc = self.manager();
-            let p = mgr_rc.borrow().get_player(self.active_seat);
+            let p = mgr_rc.borrow().get_player(control_seat);
             Some(p)
         };
 
@@ -2060,7 +2090,7 @@ impl PvPUi {
                                 let btn = egui::Button::new(format!("{}\n{}", opt.label, opt.description))
                                     .min_size(egui::vec2(140.0, 52.0));
                                 if ui.add(btn).clicked() {
-                                    self.submit_dto(PlayerActionDto::pick_choice(self.active_seat, ci));
+                                    self.submit_dto(PlayerActionDto::pick_choice(control_seat, ci));
                                 }
                             }
                         });
@@ -2116,7 +2146,7 @@ impl PvPUi {
                             )
                             .clicked()
                         {
-                            self.submit_dto(PlayerActionDto::buy_experience(self.active_seat));
+                            self.submit_dto(PlayerActionDto::buy_experience(control_seat));
                         }
                         if ui
                             .add_enabled(
@@ -2126,7 +2156,7 @@ impl PvPUi {
                             )
                             .clicked()
                         {
-                            self.submit_dto(PlayerActionDto::reroll(self.active_seat));
+                            self.submit_dto(PlayerActionDto::reroll(control_seat));
                         }
                         let lv_text = if obs.xp_to_next_level > 0 {
                             format!("Lv {} ({}/{} XP)", obs.level, obs.experience, obs.xp_to_next_level)
@@ -2168,7 +2198,7 @@ impl PvPUi {
                             .add_enabled(enabled, egui::Button::new(label).min_size(btn_size))
                             .clicked()
                         {
-                            self.submit_dto(PlayerActionDto::buy(self.active_seat, slot.index));
+                            self.submit_dto(PlayerActionDto::buy(control_seat, slot.index));
                         }
                     }
                     // Lock/Sell are Rust extras (C# PvP has no buttons for them;
@@ -2186,13 +2216,13 @@ impl PvPUi {
                                     if ui.add_enabled(val > 0, egui::Button::new("-").small()).clicked() {
                                         let mut next = obs.mixer_allocation;
                                         next[ch] -= 1;
-                                        self.submit_dto(PlayerActionDto::set_mixer(self.active_seat, next));
+                                        self.submit_dto(PlayerActionDto::set_mixer(control_seat, next));
                                     }
                                     ui.small(format!("{}:{}", labels[ch], val));
                                     if ui.add_enabled(rem > 0, egui::Button::new("+").small()).clicked() {
                                         let mut next = obs.mixer_allocation;
                                         next[ch] += 1;
-                                        self.submit_dto(PlayerActionDto::set_mixer(self.active_seat, next));
+                                        self.submit_dto(PlayerActionDto::set_mixer(control_seat, next));
                                     }
                                 }
                             });
@@ -2205,7 +2235,7 @@ impl PvPUi {
                         )
                         .clicked()
                     {
-                        self.submit_dto(PlayerActionDto::lock_shop(self.active_seat));
+                        self.submit_dto(PlayerActionDto::lock_shop(control_seat));
                     }
                     if ui
                         .add_enabled(
@@ -2215,7 +2245,7 @@ impl PvPUi {
                         .clicked()
                     {
                         if let Some(from) = self.selection_pos() {
-                            let dto = PlayerActionDto::sell(self.active_seat, (from[0], from[1]));
+                            let dto = PlayerActionDto::sell(control_seat, (from[0], from[1]));
                             self.selected = None;
                             self.submit_dto(dto);
                         }
@@ -2535,6 +2565,29 @@ impl PvPUi {
                 });
             });
 
+        // Optional left-docked Sandbox Dev Panel (added before `CentralPanel`).
+        if self.sandbox.enabled && self.sandbox.open && self.sandbox.docked {
+            let selected_unit = self.build_sandbox_selected_unit();
+            let mgr_rc = self.manager();
+            let base_fps = mgr_rc.borrow().params.engine_fps;
+            let freeze_bots = self.match_.as_ref().map(|m| m.freeze_bots).unwrap_or(false);
+            let combat_host = (phase == PvPGamePhase::COMBAT).then_some(self.view_host);
+            let vctx = SandboxViewCtx {
+                mgr_rc: &mgr_rc,
+                view_seat: self.view_seat,
+                combat_host,
+                selected_unit,
+                paused: self.paused,
+                current_fps: self.fps,
+                base_fps,
+                freeze_bots,
+            };
+            let out = self.sandbox.show_docked(ctx, &vctx);
+            if self.apply_sandbox_output(out, phase, &mgr_rc) {
+                return;
+            }
+        }
+
         // Left column: Items (left) and Traits (right) both visible at all
         // times. Item rows are draggable onto units to equip (no click-to-equip).
         // Traits: displayed seat in prep, TEAM_1 snapshot in combat.
@@ -2819,7 +2872,7 @@ impl PvPUi {
                 }
             };
             let drag_zone: HashSet<Pos> = if self.drag.as_ref().map(|d| d.active).unwrap_or(false) {
-                displayed_board.borrow().get_initial_positions(self.active_team()).into_iter().collect()
+                displayed_board.borrow().get_initial_positions(self.control_team()).into_iter().collect()
             } else {
                 Default::default()
             };
@@ -3329,7 +3382,7 @@ impl PvPUi {
                     displayed_board
                         .borrow()
                         .cell_unit(*cell)
-                        .map(|u| u.borrow().team == self.active_team())
+                        .map(|u| u.borrow().team == self.control_team())
                         .unwrap_or(false)
                 });
                 if let Some(cell) = own_cell {
@@ -3410,47 +3463,228 @@ impl PvPUi {
         });
 
         // Floating Sandbox Dev Panel (rendered last so it sits above the board).
-        if self.sandbox.enabled && self.sandbox.open {
-            let selected_unit = self.selected.and_then(|sel| {
-                let mgr_rc = self.manager();
-                let mgr = mgr_rc.borrow();
-                let b = mgr.get_board(self.view_seat);
-                let p = mgr.get_player(self.view_seat);
-                let u = match sel {
-                    Selection::Board(pos) => b.borrow().cell_unit(pos),
-                    Selection::Bench(idx) => p.borrow().bench.get(&idx).cloned().flatten(),
-                }?;
-                Some((self.view_seat, u))
-            });
+        if !self.sandbox.enabled || !self.sandbox.open {
+            self.sandbox.clear_window_rect();
+        } else if !self.sandbox.docked {
+            let selected_unit = self.build_sandbox_selected_unit();
             let mgr_rc = self.manager();
-            let out = self.sandbox.show(ctx, &mgr_rc, self.view_seat, selected_unit);
-            if let Some(msg) = out.status {
-                self.last_message = msg;
-            }
-            if let Some(seat) = out.scout_seat {
-                if phase == PvPGamePhase::PREPARATION {
-                    self.view_seat = seat;
-                    if self.human_seats.contains(&seat) {
-                        self.active_seat = seat;
+            let base_fps = mgr_rc.borrow().params.engine_fps;
+            let freeze_bots = self.match_.as_ref().map(|m| m.freeze_bots).unwrap_or(false);
+            let combat_host = (phase == PvPGamePhase::COMBAT).then_some(self.view_host);
+            let vctx = SandboxViewCtx {
+                mgr_rc: &mgr_rc,
+                view_seat: self.view_seat,
+                combat_host,
+                selected_unit,
+                paused: self.paused,
+                current_fps: self.fps,
+                base_fps,
+                freeze_bots,
+            };
+            let out = self.sandbox.show_floating(ctx, &vctx);
+            self.apply_sandbox_output(out, phase, &mgr_rc);
+        }
+    }
+
+    fn build_sandbox_selected_unit(&self) -> Option<(i32, UnitRef, String)> {
+        let phase = self.phase();
+        let mgr_rc = self.manager();
+        let mgr = mgr_rc.borrow();
+        if phase == PvPGamePhase::COMBAT {
+            let u = self.pinned.clone()?;
+            let pos = u.borrow().position;
+            let slot = match pos {
+                Some((x, y)) => format!("Hex ({x}, {y})"),
+                None => "Off-board".to_string(),
+            };
+            return Some((self.view_host, u, slot));
+        }
+        if let Some(sel) = self.selected {
+            let owner = self.control_seat();
+            let b = mgr.get_board(owner);
+            let p = mgr.get_player(owner);
+            let (u, slot) = match sel {
+                Selection::Board(pos) => (b.borrow().cell_unit(pos)?, format!("Hex ({}, {})", pos.0, pos.1)),
+                Selection::Bench(idx) => (p.borrow().bench.get(&idx).cloned().flatten()?, format!("Bench {idx}")),
+            };
+            return Some((owner, u, slot));
+        }
+        let u = self.pinned.clone()?;
+        let owner = self.view_seat;
+        let slot = match u.borrow().position {
+            Some((x, y)) => format!("Hex ({x}, {y})"),
+            None => "Bench".to_string(),
+        };
+        Some((owner, u, slot))
+    }
+
+    fn complete_round_after_combat(&mut self) {
+        if let Some(m) = self.match_.as_mut() {
+            match m.complete_combat_and_end_round() {
+                Ok(res) => {
+                    self.last_message = format!("Round {} finished.", res.round);
+                    if self.manager().borrow().phase == PvPGamePhase::PREPARATION
+                        && !self.manager().borrow().is_player_alive(self.active_seat)
+                    {
+                        if let Some(next) = self
+                            .human_seats
+                            .iter()
+                            .copied()
+                            .find(|s| self.manager().borrow().is_player_alive(*s))
+                        {
+                            if self.view_seat == self.active_seat {
+                                self.view_seat = next;
+                            }
+                            self.active_seat = next;
+                        }
                     }
-                    self.selected = None;
-                    self.drag = None;
+                    let was_spectating = self.view_seat != self.active_seat;
+                    self.view_seat = self.active_seat;
+                    if was_spectating {
+                        let mgr_rc = self.manager();
+                        let mgr = mgr_rc.borrow();
+                        if let Some(engine) = mgr.get_combat_engine(self.view_host) {
+                            let f = engine.frame_number;
+                            self.anim_clocks.insert(self.view_host, (f, f64::INFINITY));
+                        }
+                    }
                     self.pinned = None;
-                } else if phase == PvPGamePhase::COMBAT {
-                    let host = mgr_rc
-                        .borrow()
-                        .current_pairings()
-                        .iter()
-                        .find(|p| p.player1_id == seat || (!p.is_ghost_match && p.player2_id == seat))
-                        .map(|p| p.player1_id);
-                    if let Some(h) = host {
-                        self.view_host = h;
-                        self.view_seat = seat;
-                        self.consumed.insert(h, usize::MAX);
-                    }
+                }
+                Err(e) => self.last_message = e,
+            }
+        }
+    }
+
+    fn apply_sandbox_output(
+        &mut self,
+        out: SandboxOutput,
+        phase: PvPGamePhase,
+        mgr_rc: &Rc<RefCell<microautochess::manager::PvPGameManager>>,
+    ) -> bool {
+        if let Some(msg) = out.status {
+            self.last_message = msg;
+        }
+        if out.clear_selection {
+            self.selected = None;
+            self.pinned = None;
+            self.drag = None;
+        }
+        if let Some(freeze) = out.set_freeze_bots {
+            if let Some(m) = self.match_.as_mut() {
+                m.freeze_bots = freeze;
+            }
+        }
+        if let Some(mult) = out.set_speed_mult {
+            let base = mgr_rc.borrow().params.engine_fps.max(1.0);
+            self.fps = (base * mult).clamp(1.0, 160.0);
+            self.last_message = format!("Speed set to {mult}× ({:.2} FPS)", self.fps);
+        }
+        if out.step_frames > 0 && self.phase() == PvPGamePhase::COMBAT {
+            self.paused = true;
+            self.accum = 0.0;
+            let mut ongoing = true;
+            for _ in 0..out.step_frames {
+                ongoing = mgr_rc.borrow_mut().step_all_combats();
+                if !ongoing {
+                    break;
+                }
+            }
+            if !ongoing {
+                self.complete_round_after_combat();
+            } else {
+                self.last_message = format!("Stepped {} frame(s).", out.step_frames);
+            }
+        }
+        if out.instant_resolve && self.phase() == PvPGamePhase::COMBAT {
+            mgr_rc.borrow_mut().run_all_combats();
+            self.complete_round_after_combat();
+        }
+        if out.abort_combat {
+            if mgr_rc.borrow_mut().dev_abort_combat() {
+                self.paused = true;
+                self.accum = 0.0;
+                self.selected = None;
+                self.pinned = None;
+                self.drag = None;
+                self.consumed.clear();
+                self.anim_clocks.clear();
+                self.floaters.clear();
+                self.aoe_fx.clear();
+                self.view_seat = self.active_seat;
+                self.last_message = "Aborted combat — returned to PREPARATION.".into();
+            }
+        }
+        if out.start_combat && self.phase() == PvPGamePhase::PREPARATION {
+            self.start_combat_now();
+        }
+        if out.save_snapshot {
+            let cur_phase = mgr_rc.borrow().phase;
+            if matches!(cur_phase, PvPGamePhase::PREPARATION | PvPGamePhase::GAME_OVER) {
+                let snap = mgr_rc.borrow().fork();
+                let r = snap.current_round;
+                self.sandbox.store_snapshot(snap);
+                self.last_message = format!("Saved snapshot (Round {r}).");
+            }
+        }
+        if out.load_snapshot {
+            if let Some(snap) = self.sandbox.clone_snapshot() {
+                let r = snap.current_round;
+                if let Some(m) = self.match_.as_mut() {
+                    m.replace_manager(snap);
+                }
+                self.paused = true;
+                self.accum = 0.0;
+                self.selected = None;
+                self.pinned = None;
+                self.drag = None;
+                self.item_drag = None;
+                self.consumed.clear();
+                self.anim_clocks.clear();
+                self.floaters.clear();
+                self.aoe_fx.clear();
+                self.view_seat = self.active_seat;
+                self.last_message = format!("Loaded snapshot (Round {r}).");
+            }
+        }
+        if out.restart_match {
+            self.start_game();
+            return true;
+        }
+        if out.back_to_setup {
+            self.match_ = None;
+            self.sandbox.clear_snapshot();
+            self.sandbox.clear_window_rect();
+            self.selected = None;
+            self.pinned = None;
+            self.drag = None;
+            self.item_drag = None;
+            self.screen = Screen::Setup;
+            return true;
+        }
+        if let Some(seat) = out.scout_seat {
+            if phase == PvPGamePhase::PREPARATION {
+                self.view_seat = seat;
+                if self.human_seats.contains(&seat) {
+                    self.active_seat = seat;
+                }
+                self.selected = None;
+                self.drag = None;
+                self.pinned = None;
+            } else if phase == PvPGamePhase::COMBAT {
+                let host = mgr_rc
+                    .borrow()
+                    .current_pairings()
+                    .iter()
+                    .find(|p| p.player1_id == seat || (!p.is_ghost_match && p.player2_id == seat))
+                    .map(|p| p.player1_id);
+                if let Some(h) = host {
+                    self.view_host = h;
+                    self.view_seat = seat;
+                    self.consumed.insert(h, usize::MAX);
                 }
             }
         }
+        false
     }
 }
 

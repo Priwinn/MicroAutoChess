@@ -1,8 +1,9 @@
-//! Floating Sandbox Developer Panel for `microautochess-pvp-ui` (Phase S1).
+//! Sandbox Developer Panel for `microautochess-pvp-ui` (Phases S1–S3).
 //!
-//! Renders a collapsible, resizable `egui::Window` toggled with `F1` or the
-//! `Dev Panel` button when Sandbox Mode is enabled. All mutations go through
-//! `PvPGameManager::dev_*` helpers in `microautochess::sandbox`.
+//! Renders a collapsible, resizable floating `egui::Window` (or left-docked
+//! `egui::SidePanel`) toggled with `F1` or the `Dev Panel` button when Sandbox
+//! Mode is enabled. All mutations go through `PvPGameManager::dev_*` helpers
+//! in `microautochess::sandbox`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -11,6 +12,7 @@ use eframe::egui;
 use microautochess::items::ItemType;
 use microautochess::manager::PvPGameManager;
 use microautochess::sandbox::{SpawnDest, SpawnUnitOpts};
+use microautochess::traits::TraitType;
 use microautochess::types::{PvPGamePhase, UnitRarity, UnitType};
 use microautochess::UnitRef;
 
@@ -19,6 +21,8 @@ enum SandboxTab {
     Units,
     Items,
     Player,
+    Combat,
+    State,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,16 +57,41 @@ enum ItemCategory {
     Special,
 }
 
+/// Read-only view context passed by `PvPUi` when rendering the sandbox panel.
+pub(crate) struct SandboxViewCtx<'a> {
+    pub mgr_rc: &'a Rc<RefCell<PvPGameManager>>,
+    pub view_seat: i32,
+    pub combat_host: Option<i32>,
+    pub selected_unit: Option<(i32, UnitRef, String)>,
+    pub paused: bool,
+    pub current_fps: f64,
+    pub base_fps: f64,
+    pub freeze_bots: bool,
+}
+
 /// Actions requested by the sandbox panel that `PvPUi` applies to its own state.
 #[derive(Default)]
 pub(crate) struct SandboxOutput {
     pub scout_seat: Option<i32>,
     pub status: Option<String>,
+    pub start_combat: bool,
+    pub step_frames: usize,
+    pub instant_resolve: bool,
+    pub abort_combat: bool,
+    pub set_speed_mult: Option<f64>,
+    pub set_freeze_bots: Option<bool>,
+    pub save_snapshot: bool,
+    pub load_snapshot: bool,
+    pub restart_match: bool,
+    pub back_to_setup: bool,
+    pub clear_selection: bool,
 }
 
 pub(crate) struct SandboxState {
     pub enabled: bool,
     pub open: bool,
+    pub docked: bool,
+    pub edit_any_seat: bool,
     window_rect: Option<egui::Rect>,
     tab: SandboxTab,
     target_mode: TargetMode,
@@ -83,6 +112,21 @@ pub(crate) struct SandboxState {
     equip_on_selected: bool,
     // Player tab
     count_free_reroll: bool,
+    bonus_trait_pick: Option<String>,
+    // Combat / Flow tab
+    jump_round: i32,
+    pair_p1: i32,
+    pair_p2: i32,
+    pair_ghost: bool,
+    snapshot: Option<PvPGameManager>,
+    snapshot_meta: Option<(i32, usize)>,
+    // State tab
+    new_counter_key: String,
+    new_counter_val: f64,
+    new_flag: String,
+    new_overlay_x: i32,
+    new_overlay_y: i32,
+    new_overlay_tag: String,
     // Last status feedback
     status: String,
 }
@@ -92,6 +136,8 @@ impl SandboxState {
         Self {
             enabled,
             open: enabled,
+            docked: false,
+            edit_any_seat: false,
             window_rect: None,
             tab: SandboxTab::Units,
             target_mode: TargetMode::FollowViewed,
@@ -109,8 +155,39 @@ impl SandboxState {
             item_category: ItemCategory::All,
             equip_on_selected: false,
             count_free_reroll: true,
+            bonus_trait_pick: None,
+            jump_round: 1,
+            pair_p1: 1,
+            pair_p2: 2,
+            pair_ghost: false,
+            snapshot: None,
+            snapshot_meta: None,
+            new_counter_key: String::new(),
+            new_counter_val: 0.0,
+            new_flag: String::new(),
+            new_overlay_x: 0,
+            new_overlay_y: 0,
+            new_overlay_tag: "spotlight_hex".to_string(),
             status: String::new(),
         }
+    }
+
+    pub fn store_snapshot(&mut self, mgr: PvPGameManager) {
+        self.snapshot_meta = Some((mgr.current_round, mgr.all_player_ids().len()));
+        self.snapshot = Some(mgr);
+    }
+
+    pub fn clone_snapshot(&self) -> Option<PvPGameManager> {
+        self.snapshot.as_ref().map(|m| m.fork())
+    }
+
+    pub fn clear_snapshot(&mut self) {
+        self.snapshot = None;
+        self.snapshot_meta = None;
+    }
+
+    pub fn clear_window_rect(&mut self) {
+        self.window_rect = None;
     }
 
     /// True when the dev panel is open and the pointer is over it or an open popup
@@ -156,16 +233,50 @@ impl SandboxState {
         }
     }
 
-    pub fn show(
+    /// Render as a left-docked `egui::SidePanel` (must be called before `CentralPanel`).
+    pub fn show_docked(&mut self, ctx: &egui::Context, vctx: &SandboxViewCtx<'_>) -> SandboxOutput {
+        let mut out = SandboxOutput::default();
+        if !self.enabled || !self.open || !self.docked {
+            return out;
+        }
+        let screen = ctx.screen_rect();
+        let max_w = (screen.width() * 0.48).max(260.0);
+        let def_w = 340.0f32.min(max_w);
+        let inner = egui::SidePanel::left("sandbox_dev_panel_docked")
+            .default_width(def_w)
+            .width_range(240.0..=max_w)
+            .resizable(true)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("Sandbox Dev Panel (F1)").strong());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("×").clicked() {
+                            self.open = false;
+                        }
+                    });
+                });
+                ui.separator();
+                self.render_contents(ui, vctx, &mut out);
+            });
+        self.window_rect = if self.open && self.docked {
+            Some(inner.response.rect)
+        } else {
+            None
+        };
+        out
+    }
+
+    /// Render as a floating, draggable, resizable `egui::Window`.
+    pub fn show_floating(
         &mut self,
         ctx: &egui::Context,
-        mgr_rc: &Rc<RefCell<PvPGameManager>>,
-        view_seat: i32,
-        selected_unit: Option<(i32, UnitRef)>,
+        vctx: &SandboxViewCtx<'_>,
     ) -> SandboxOutput {
         let mut out = SandboxOutput::default();
-        if !self.enabled || !self.open {
-            self.window_rect = None;
+        if !self.enabled || !self.open || self.docked {
+            if !self.open || !self.enabled {
+                self.window_rect = None;
+            }
             return out;
         }
 
@@ -195,10 +306,10 @@ impl SandboxState {
             .collapsible(true)
             .resizable(true)
             .show(ctx, |ui| {
-                self.render_contents(ui, mgr_rc, view_seat, selected_unit, &mut out);
+                self.render_contents(ui, vctx, &mut out);
             });
         self.open = open;
-        self.window_rect = if self.open {
+        self.window_rect = if self.open && !self.docked {
             inner.map(|r| r.response.rect)
         } else {
             None
@@ -209,11 +320,12 @@ impl SandboxState {
     fn render_contents(
         &mut self,
         ui: &mut egui::Ui,
-        mgr_rc: &Rc<RefCell<PvPGameManager>>,
-        view_seat: i32,
-        selected_unit: Option<(i32, UnitRef)>,
+        vctx: &SandboxViewCtx<'_>,
         out: &mut SandboxOutput,
     ) {
+        let mgr_rc = vctx.mgr_rc;
+        let view_seat = vctx.view_seat;
+        let selected_unit = vctx.selected_unit.as_ref().map(|(o, u, _)| (*o, u.clone()));
         let (all_ids, initial_hp, mut god_mode, phase) = {
             let mgr = mgr_rc.borrow();
             (
@@ -225,7 +337,7 @@ impl SandboxState {
         };
         let targets = self.resolve_targets(&all_ids, view_seat);
 
-        // --- Persistent Header: Target Player + Quick Actions ---
+        // --- Persistent Header: Target Player + Quick Actions + Dock Toggle ---
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new("Target:").strong());
             if ui
@@ -247,6 +359,18 @@ impl SandboxState {
                 .clicked()
             {
                 self.target_mode = TargetMode::All;
+            }
+            let dock_lbl = if self.docked { "Float" } else { "Dock Left" };
+            if ui.small_button(dock_lbl).clicked() {
+                self.docked = !self.docked;
+                self.set_status(
+                    if self.docked {
+                        "Docked dev panel left".into()
+                    } else {
+                        "Floating dev panel".into()
+                    },
+                    out,
+                );
             }
         });
 
@@ -294,10 +418,12 @@ impl SandboxState {
         ui.separator();
 
         // --- Tabs ---
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.tab, SandboxTab::Units, "Units");
             ui.selectable_value(&mut self.tab, SandboxTab::Items, "Items");
             ui.selectable_value(&mut self.tab, SandboxTab::Player, "Player");
+            ui.selectable_value(&mut self.tab, SandboxTab::Combat, "Combat");
+            ui.selectable_value(&mut self.tab, SandboxTab::State, "State");
         });
         ui.separator();
 
@@ -306,7 +432,18 @@ impl SandboxState {
             SandboxTab::Items => {
                 self.render_items_tab(ui, mgr_rc, &targets, selected_unit, out)
             }
-            SandboxTab::Player => self.render_player_tab(ui, mgr_rc, &targets, initial_hp, out),
+            SandboxTab::Player => self.render_player_tab(
+                ui,
+                mgr_rc,
+                &targets,
+                initial_hp,
+                phase,
+                vctx.combat_host,
+                vctx.selected_unit.as_ref(),
+                out,
+            ),
+            SandboxTab::Combat => self.render_combat_tab(ui, vctx, &all_ids, phase, out),
+            SandboxTab::State => self.render_state_tab(ui, mgr_rc, &targets, out),
         }
 
         if !self.status.is_empty() {
@@ -789,6 +926,9 @@ impl SandboxState {
         mgr_rc: &Rc<RefCell<PvPGameManager>>,
         targets: &[i32],
         initial_hp: i32,
+        phase: PvPGamePhase,
+        combat_host: Option<i32>,
+        selected_unit: Option<&(i32, UnitRef, String)>,
         out: &mut SandboxOutput,
     ) {
         let Some(&first_pid) = targets.first() else {
@@ -995,7 +1135,715 @@ impl SandboxState {
                 }
             });
         });
+
+        // Selected Unit Editor (prep + combat actions)
+        if let Some((owner, unit, slot_label)) = selected_unit {
+            ui.add_space(4.0);
+            self.render_selected_unit_editor(ui, mgr_rc, *owner, unit, slot_label, phase, combat_host, out);
+        }
         });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_selected_unit_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        mgr_rc: &Rc<RefCell<PvPGameManager>>,
+        owner: i32,
+        unit: &UnitRef,
+        slot_label: &str,
+        phase: PvPGamePhase,
+        combat_host: Option<i32>,
+        out: &mut SandboxOutput,
+    ) {
+        let (max_star, trait_options) = {
+            let mgr = mgr_rc.borrow();
+            let mut tv: Vec<(String, String)> = mgr
+                .params
+                .trait_definitions
+                .values()
+                .map(|d| (d.trait_type.as_str().to_string(), d.name.clone()))
+                .collect();
+            tv.sort_by(|a, b| a.1.cmp(&b.1));
+            (mgr.params.max_star_level.max(1), tv)
+        };
+        let (ut, star, hp, max_hp, mana, max_mana, hex_tag, bonus_traits, eq_count) = {
+            let b = unit.borrow();
+            (
+                b.unit_type,
+                b.level,
+                b.current_health,
+                b.get_max_health().max(1.0),
+                b.current_mana,
+                b.get_max_mana().max(1.0),
+                b.active_hex_tag.clone(),
+                b.bonus_traits.clone(),
+                b.equipped_items.len(),
+            )
+        };
+        let disp_name = {
+            let mgr = mgr_rc.borrow();
+            mgr.params
+                .units
+                .get(&ut)
+                .map(|e| {
+                    if e.name.is_empty() {
+                        ut.as_str().to_string()
+                    } else {
+                        e.name.clone()
+                    }
+                })
+                .unwrap_or_else(|| ut.as_str().to_string())
+        };
+
+        ui.group(|ui| {
+            ui.label(egui::RichText::new("Selected Unit Editor").strong());
+            ui.label(
+                egui::RichText::new(format!(
+                    "{disp_name} — P{owner} • {star}★ • {slot_label}"
+                ))
+                .color(egui::Color32::from_rgb(150, 210, 255)),
+            );
+            if let Some(tag) = hex_tag {
+                ui.label(egui::RichText::new(format!("Hex tag: {tag}")).small().weak());
+            }
+            if phase == PvPGamePhase::COMBAT {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "HP: {:.0}/{:.0}  Mana: {:.0}/{:.0}",
+                        hp, max_hp, mana, max_mana
+                    ))
+                    .small(),
+                );
+                if let Some(host_id) = combat_host {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("HP %:");
+                        for (lbl, pct) in [("1%", 0.01), ("25%", 0.25), ("50%", 0.5), ("100%", 1.0)] {
+                            if ui.small_button(lbl).clicked() {
+                                match mgr_rc.borrow_mut().dev_set_combat_unit_hp_pct(host_id, unit, pct) {
+                                    Ok(nhp) => self.set_status(format!("Set {disp_name} HP to {nhp:.0}"), out),
+                                    Err(e) => self.set_status(format!("HP edit failed: {e}"), out),
+                                }
+                            }
+                        }
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.small_button("Fill Mana").clicked() {
+                            match mgr_rc.borrow_mut().dev_set_combat_unit_mana(host_id, unit, true) {
+                                Ok(m) => self.set_status(format!("Filled {disp_name} mana ({m:.0})"), out),
+                                Err(e) => self.set_status(format!("Mana edit failed: {e}"), out),
+                            }
+                        }
+                        if ui.small_button("Zero Mana").clicked() {
+                            match mgr_rc.borrow_mut().dev_set_combat_unit_mana(host_id, unit, false) {
+                                Ok(_) => self.set_status(format!("Zeroed {disp_name} mana"), out),
+                                Err(e) => self.set_status(format!("Mana edit failed: {e}"), out),
+                            }
+                        }
+                        if ui.small_button("Kill Unit").clicked() {
+                            match mgr_rc.borrow_mut().dev_kill_combat_unit(host_id, unit) {
+                                Ok(()) => self.set_status(format!("Killed {disp_name}"), out),
+                                Err(e) => self.set_status(format!("Kill failed: {e}"), out),
+                            }
+                        }
+                        if ui.small_button("Full Heal & Cleanse").clicked() {
+                            match mgr_rc.borrow_mut().dev_heal_and_cleanse_combat_unit(host_id, unit) {
+                                Ok(n) => self.set_status(
+                                    format!("Healed {disp_name} (cleared {n} debuff(s))"),
+                                    out,
+                                ),
+                                Err(e) => self.set_status(format!("Cleanse failed: {e}"), out),
+                            }
+                        }
+                    });
+                } else {
+                    ui.label(egui::RichText::new("No active combat engine for selection.").small().weak());
+                }
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Star:");
+                    for s in 1..=max_star {
+                        if ui.selectable_label(star == s, format!("{s}★")).clicked() {
+                            match mgr_rc.borrow_mut().dev_set_unit_star(owner, unit, s) {
+                                Ok(ns) => self.set_status(format!("Set {disp_name} to {ns}★"), out),
+                                Err(e) => self.set_status(format!("Star edit failed: {e}"), out),
+                            }
+                        }
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    if ui.small_button("Clone Unit").clicked() {
+                        match mgr_rc
+                            .borrow_mut()
+                            .dev_clone_unit(owner, unit, SpawnDest::Bench)
+                        {
+                            Ok(_) => self.set_status(format!("Cloned {disp_name} to P{owner} bench"), out),
+                            Err(e) => self.set_status(format!("Clone failed: {e}"), out),
+                        }
+                    }
+                    if ui.small_button("Delete Unit").clicked() {
+                        match mgr_rc
+                            .borrow_mut()
+                            .dev_delete_unit(owner, unit, !self.ignore_pool)
+                        {
+                            Ok(true) => {
+                                out.clear_selection = true;
+                                self.set_status(format!("Deleted {disp_name} from P{owner}"), out);
+                            }
+                            Ok(false) => self.set_status("Unit not found on player board/bench".into(), out),
+                            Err(e) => self.set_status(format!("Delete failed: {e}"), out),
+                        }
+                    }
+                    if eq_count > 0 && ui.small_button(format!("Unequip All ({eq_count})")).clicked() {
+                        let n = mgr_rc.borrow_mut().dev_unequip_all(owner, unit);
+                        self.set_status(format!("Unequipped {n} item(s) on P{owner}"), out);
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    let sel_lbl = self
+                        .bonus_trait_pick
+                        .as_deref()
+                        .and_then(|k| trait_options.iter().find(|(tk, _)| tk == k).map(|(_, n)| n.clone()))
+                        .unwrap_or_else(|| "Select Trait".into());
+                    egui::ComboBox::from_id_salt("sandbox_bonus_trait_pick")
+                        .selected_text(sel_lbl)
+                        .width(140.0)
+                        .show_ui(ui, |ui| {
+                            for (tk, name) in &trait_options {
+                                ui.selectable_value(&mut self.bonus_trait_pick, Some(tk.clone()), name);
+                            }
+                        });
+                    if ui.small_button("Toggle Bonus Trait").clicked() {
+                        if let Some(ref tk) = self.bonus_trait_pick {
+                            let tt = TraitType::new(tk);
+                            match mgr_rc.borrow_mut().dev_toggle_bonus_trait(owner, unit, tt) {
+                                Ok(added) => self.set_status(
+                                    format!(
+                                        "{} bonus trait {tk} on {disp_name}",
+                                        if added { "Added" } else { "Removed" }
+                                    ),
+                                    out,
+                                ),
+                                Err(e) => self.set_status(format!("Trait toggle failed: {e}"), out),
+                            }
+                        }
+                    }
+                });
+                if !bonus_traits.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(egui::RichText::new("Bonus:").small().weak());
+                        for bt in bonus_traits {
+                            if ui
+                                .small_button(format!("{} ×", bt.as_str()))
+                                .clicked()
+                            {
+                                let _ = mgr_rc.borrow_mut().dev_toggle_bonus_trait(owner, unit, bt);
+                                self.set_status(format!("Removed bonus trait {}", bt.as_str()), out);
+                            }
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    fn render_combat_tab(
+        &mut self,
+        ui: &mut egui::Ui,
+        vctx: &SandboxViewCtx<'_>,
+        all_ids: &[i32],
+        phase: PvPGamePhase,
+        out: &mut SandboxOutput,
+    ) {
+        let mgr_rc = vctx.mgr_rc;
+        let (round, max_rounds, forced_pairing) = {
+            let mgr = mgr_rc.borrow();
+            (
+                mgr.current_round,
+                mgr.params.max_rounds.max(1),
+                mgr.dev_forced_pairing,
+            )
+        };
+        if !all_ids.contains(&self.pair_p1) {
+            if let Some(&first) = all_ids.first() {
+                self.pair_p1 = first;
+            }
+        }
+        if !all_ids.contains(&self.pair_p2) || self.pair_p2 == self.pair_p1 {
+            if let Some(&other) = all_ids.iter().find(|&&id| id != self.pair_p1) {
+                self.pair_p2 = other;
+            }
+        }
+        self.jump_round = self.jump_round.clamp(1, max_rounds);
+
+        let scroll_h = (ui.available_height() - 24.0).max(80.0);
+        egui::ScrollArea::vertical()
+            .id_salt("sandbox_combat_scroll")
+            .max_height(scroll_h)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                // Combat Playback
+                ui.group(|ui| {
+                    ui.label(egui::RichText::new("Combat Playback").strong());
+                    let in_combat = phase == PvPGamePhase::COMBAT;
+                    let half_sec_frames = (vctx.base_fps * 0.5).round().max(1.0) as usize;
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .add_enabled(in_combat && vctx.paused, egui::Button::new("Step +1 Frame"))
+                            .clicked()
+                        {
+                            out.step_frames = 1;
+                        }
+                        if ui
+                            .add_enabled(in_combat && vctx.paused, egui::Button::new("Step +0.5s"))
+                            .clicked()
+                        {
+                            out.step_frames = half_sec_frames;
+                        }
+                        if ui
+                            .add_enabled(in_combat, egui::Button::new("Instant-Resolve"))
+                            .clicked()
+                        {
+                            out.instant_resolve = true;
+                        }
+                        if ui
+                            .add_enabled(
+                                in_combat || phase == PvPGamePhase::CAROUSEL,
+                                egui::Button::new("Abort Combat"),
+                            )
+                            .clicked()
+                        {
+                            out.abort_combat = true;
+                        }
+                    });
+                    if in_combat && !vctx.paused {
+                        ui.label(
+                            egui::RichText::new("Pause combat to use frame stepping.")
+                                .small()
+                                .weak(),
+                        );
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Speed:");
+                        let cur_mult = if vctx.base_fps > 0.0 {
+                            vctx.current_fps / vctx.base_fps
+                        } else {
+                            1.0
+                        };
+                        for (lbl, mult) in [
+                            ("0.25×", 0.25),
+                            ("0.5×", 0.5),
+                            ("1×", 1.0),
+                            ("2×", 2.0),
+                            ("4×", 4.0),
+                            ("8×", 8.0),
+                        ] {
+                            let active = (cur_mult - mult).abs() < 0.05;
+                            if ui.selectable_label(active, lbl).clicked() {
+                                out.set_speed_mult = Some(mult);
+                            }
+                        }
+                    });
+                });
+
+                // Match Flow
+                ui.group(|ui| {
+                    ui.label(egui::RichText::new(format!("Match Flow (Round {round}/{max_rounds})")).strong());
+                    let mut freeze = vctx.freeze_bots;
+                    if ui.checkbox(&mut freeze, "Freeze AI (skip bot actions in prep)").changed() {
+                        out.set_freeze_bots = Some(freeze);
+                        self.set_status(
+                            if freeze { "AI frozen".into() } else { "AI resumed".into() },
+                            out,
+                        );
+                    }
+                    if ui
+                        .checkbox(&mut self.edit_any_seat, "Edit Any Seat (prep)")
+                        .changed()
+                    {
+                        self.set_status(
+                            if self.edit_any_seat {
+                                "Edit Any Seat ON (prep actions route to viewed seat)".into()
+                            } else {
+                                "Edit Any Seat OFF".into()
+                            },
+                            out,
+                        );
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .add_enabled(
+                                phase == PvPGamePhase::PREPARATION,
+                                egui::Button::new("Start Combat Now"),
+                            )
+                            .clicked()
+                        {
+                            out.start_combat = true;
+                        }
+                        if ui.small_button("Restart Match").clicked() {
+                            out.restart_match = true;
+                        }
+                        if ui.small_button("Back to Setup").clicked() {
+                            out.back_to_setup = true;
+                        }
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Jump to Round:");
+                        ui.add(egui::DragValue::new(&mut self.jump_round).range(1..=max_rounds));
+                        if ui.small_button("Jump").clicked() {
+                            let nr = mgr_rc.borrow_mut().dev_set_round(self.jump_round);
+                            self.set_status(format!("Jumped to round {nr}"), out);
+                        }
+                    });
+                });
+
+                // Force Next Pairing
+                ui.group(|ui| {
+                    ui.label(egui::RichText::new("Force Next Pairing").strong());
+                    ui.horizontal_wrapped(|ui| {
+                        egui::ComboBox::from_id_salt("sandbox_pair_p1")
+                            .selected_text(format!("P{}", self.pair_p1))
+                            .width(64.0)
+                            .show_ui(ui, |ui| {
+                                for &pid in all_ids {
+                                    ui.selectable_value(&mut self.pair_p1, pid, format!("P{pid}"));
+                                }
+                            });
+                        ui.label("vs");
+                        egui::ComboBox::from_id_salt("sandbox_pair_p2")
+                            .selected_text(format!("P{}", self.pair_p2))
+                            .width(64.0)
+                            .show_ui(ui, |ui| {
+                                for &pid in all_ids {
+                                    ui.selectable_value(&mut self.pair_p2, pid, format!("P{pid}"));
+                                }
+                            });
+                        ui.selectable_value(&mut self.pair_ghost, false, "PvP");
+                        ui.selectable_value(&mut self.pair_ghost, true, "Ghost");
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.small_button("Set Forced Pairing").clicked() {
+                            match mgr_rc.borrow_mut().dev_set_forced_pairing(Some((
+                                self.pair_p1,
+                                self.pair_p2,
+                                self.pair_ghost,
+                            ))) {
+                                Ok(()) => self.set_status(
+                                    format!(
+                                        "Forced next pairing: P{} vs P{} ({})",
+                                        self.pair_p1,
+                                        self.pair_p2,
+                                        if self.pair_ghost { "Ghost" } else { "PvP" }
+                                    ),
+                                    out,
+                                ),
+                                Err(e) => self.set_status(format!("Pairing failed: {e}"), out),
+                            }
+                        }
+                        if forced_pairing.is_some() && ui.small_button("Clear").clicked() {
+                            let _ = mgr_rc.borrow_mut().dev_set_forced_pairing(None);
+                            self.set_status("Cleared forced pairing".into(), out);
+                        }
+                    });
+                    if let Some((a, b, ghost)) = forced_pairing {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Active: P{a} vs P{b} ({})",
+                                if ghost { "Ghost" } else { "PvP" }
+                            ))
+                            .small()
+                            .color(egui::Color32::from_rgb(230, 190, 90)),
+                        );
+                    }
+                });
+
+                // Snapshots
+                ui.group(|ui| {
+                    ui.label(egui::RichText::new("Snapshots (fork)").strong());
+                    let can_save = matches!(phase, PvPGamePhase::PREPARATION | PvPGamePhase::GAME_OVER);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .add_enabled(can_save, egui::Button::new("Save Snapshot"))
+                            .clicked()
+                        {
+                            out.save_snapshot = true;
+                        }
+                        if ui
+                            .add_enabled(self.snapshot.is_some(), egui::Button::new("Load Snapshot"))
+                            .clicked()
+                        {
+                            out.load_snapshot = true;
+                        }
+                    });
+                    if let Some((sr, np)) = self.snapshot_meta {
+                        ui.label(
+                            egui::RichText::new(format!("Saved: Round {sr} ({np} players)"))
+                                .small()
+                                .weak(),
+                        );
+                    } else if !can_save {
+                        ui.label(
+                            egui::RichText::new("Save Snapshot is available in PREPARATION or GAME_OVER.")
+                                .small()
+                                .weak(),
+                        );
+                    }
+                });
+            });
+    }
+
+    fn render_state_tab(
+        &mut self,
+        ui: &mut egui::Ui,
+        mgr_rc: &Rc<RefCell<PvPGameManager>>,
+        targets: &[i32],
+        out: &mut SandboxOutput,
+    ) {
+        let Some(&first_pid) = targets.first() else {
+            ui.label("No players available.");
+            return;
+        };
+        let (mut enforce_unlocks, counters, flags, unlocked_count, unlockable_total, overlays, board_size) = {
+            let mgr = mgr_rc.borrow();
+            let p = mgr.get_player(first_pid);
+            let pb = p.borrow();
+            let cs: Vec<(String, f64)> = pb
+                .trait_counters
+                .iter()
+                .map(|(k, &v)| (k.clone(), v))
+                .collect();
+            let fs: Vec<String> = pb.flags.iter().cloned().collect();
+            let ov: Vec<((i32, i32), String)> = pb
+                .hex_overlays
+                .iter()
+                .map(|(&pos, t)| (pos, t.clone()))
+                .collect();
+            let total_u = mgr.params.units.values().filter(|e| e.unlockable).count();
+            let bsize = mgr.get_board(first_pid).borrow().size;
+            (
+                mgr.params.enforce_unit_unlocks,
+                cs,
+                fs,
+                pb.unlocked_units.len(),
+                total_u,
+                ov,
+                bsize,
+            )
+        };
+
+        let scroll_h = (ui.available_height() - 24.0).max(80.0);
+        egui::ScrollArea::vertical()
+            .id_salt("sandbox_state_scroll")
+            .max_height(scroll_h)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new(format!("Inspecting P{first_pid}")).strong());
+                    if ui.small_button("Reconcile Target(s)").clicked() {
+                        let mut mgr = mgr_rc.borrow_mut();
+                        for &pid in targets {
+                            mgr.dev_reconcile_player(pid);
+                        }
+                        self.set_status(format!("Reconciled {}", target_label(targets)), out);
+                    }
+                    if ui.small_button("Reconcile All").clicked() {
+                        mgr_rc.borrow_mut().dev_reconcile_all();
+                        self.set_status("Reconciled all players".into(), out);
+                    }
+                });
+
+                // trait_counters
+                ui.group(|ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(egui::RichText::new("trait_counters").strong());
+                        if ui.small_button("Evaluate Reward Tracks").clicked() {
+                            let mut mgr = mgr_rc.borrow_mut();
+                            for &pid in targets {
+                                mgr.evaluate_reward_tracks(pid);
+                            }
+                            self.set_status(
+                                format!("Evaluated reward tracks for {}", target_label(targets)),
+                                out,
+                            );
+                        }
+                    });
+                    for (k, mut v) in counters {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Label::new(egui::RichText::new(&k).small()).truncate());
+                            if ui.add(egui::DragValue::new(&mut v).speed(0.5)).changed() {
+                                let _ = mgr_rc.borrow_mut().dev_set_trait_counter(first_pid, &k, v);
+                            }
+                            if ui.small_button("×").clicked() {
+                                let _ = mgr_rc.borrow_mut().dev_remove_trait_counter(first_pid, &k);
+                                self.set_status(format!("Removed counter '{k}'"), out);
+                            }
+                        });
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.new_counter_key)
+                                .hint_text("counter key")
+                                .desired_width(120.0),
+                        );
+                        ui.add(egui::DragValue::new(&mut self.new_counter_val).speed(0.5));
+                        if ui.small_button("+ Add Counter").clicked() {
+                            match mgr_rc.borrow_mut().dev_set_trait_counter(
+                                first_pid,
+                                &self.new_counter_key,
+                                self.new_counter_val,
+                            ) {
+                                Ok(()) => {
+                                    let k = self.new_counter_key.trim().to_string();
+                                    self.new_counter_key.clear();
+                                    self.set_status(format!("Set counter '{k}'"), out);
+                                }
+                                Err(e) => self.set_status(e, out),
+                            }
+                        }
+                    });
+                });
+
+                // flags
+                ui.group(|ui| {
+                    ui.label(egui::RichText::new("flags").strong());
+                    for f in flags {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Label::new(egui::RichText::new(&f).small()).truncate());
+                            if ui.small_button("×").clicked() {
+                                let _ = mgr_rc.borrow_mut().dev_set_flag(first_pid, &f, false);
+                                self.set_status(format!("Removed flag '{f}'"), out);
+                            }
+                        });
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.new_flag)
+                                .hint_text("flag key")
+                                .desired_width(150.0),
+                        );
+                        if ui.small_button("+ Add Flag").clicked() {
+                            match mgr_rc.borrow_mut().dev_set_flag(first_pid, &self.new_flag, true) {
+                                Ok(()) => {
+                                    let f = self.new_flag.trim().to_string();
+                                    self.new_flag.clear();
+                                    self.set_status(format!("Added flag '{f}'"), out);
+                                }
+                                Err(e) => self.set_status(e, out),
+                            }
+                        }
+                    });
+                });
+
+                // unlocked_units
+                ui.group(|ui| {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "unlocked_units ({unlocked_count}/{unlockable_total})"
+                        ))
+                        .strong(),
+                    );
+                    if ui
+                        .checkbox(&mut enforce_unlocks, "Enforce Unit Unlocks (live)")
+                        .changed()
+                    {
+                        mgr_rc.borrow_mut().dev_set_enforce_unit_unlocks(enforce_unlocks);
+                        self.set_status(
+                            format!("enforce_unit_unlocks = {enforce_unlocks}"),
+                            out,
+                        );
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.small_button("Unlock All").clicked() {
+                            let mut mgr = mgr_rc.borrow_mut();
+                            for &pid in targets {
+                                let _ = mgr.dev_unlock_all_units(pid);
+                            }
+                            self.set_status(
+                                format!("Unlocked all units for {}", target_label(targets)),
+                                out,
+                            );
+                        }
+                        if ui.small_button("Lock All").clicked() {
+                            let mut mgr = mgr_rc.borrow_mut();
+                            for &pid in targets {
+                                let _ = mgr.dev_lock_all_units(pid);
+                            }
+                            self.set_status(
+                                format!("Locked all units for {}", target_label(targets)),
+                                out,
+                            );
+                        }
+                        if ui.small_button("Eval Unlocks (Prep)").clicked() {
+                            let mut mgr = mgr_rc.borrow_mut();
+                            for &pid in targets {
+                                mgr.evaluate_unlocks(pid, false);
+                            }
+                            self.set_status("Evaluated unlocks (prep)".into(), out);
+                        }
+                        if ui.small_button("Eval Unlocks (EoC)").clicked() {
+                            let mut mgr = mgr_rc.borrow_mut();
+                            for &pid in targets {
+                                mgr.evaluate_unlocks(pid, true);
+                            }
+                            self.set_status("Evaluated unlocks (end of combat)".into(), out);
+                        }
+                    });
+                });
+
+                // hex_overlays
+                ui.group(|ui| {
+                    ui.label(egui::RichText::new("hex_overlays").strong());
+                    for ((x, y), tag) in overlays {
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(format!("({x}, {y}) {tag}")).small(),
+                                )
+                                .truncate(),
+                            );
+                            if ui.small_button("×").clicked() {
+                                let _ = mgr_rc
+                                    .borrow_mut()
+                                    .dev_remove_hex_overlay(first_pid, (x, y));
+                                self.set_status(format!("Removed overlay at ({x}, {y})"), out);
+                            }
+                        });
+                    }
+                    self.new_overlay_x = self.new_overlay_x.clamp(0, (board_size.0 - 1).max(0));
+                    self.new_overlay_y = self.new_overlay_y.clamp(0, (board_size.1 - 1).max(0));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("x:");
+                        ui.add(
+                            egui::DragValue::new(&mut self.new_overlay_x)
+                                .range(0..=(board_size.0 - 1).max(0)),
+                        );
+                        ui.label("y:");
+                        ui.add(
+                            egui::DragValue::new(&mut self.new_overlay_y)
+                                .range(0..=(board_size.1 - 1).max(0)),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.new_overlay_tag)
+                                .hint_text("tag")
+                                .desired_width(110.0),
+                        );
+                        if ui.small_button("+ Add").clicked() {
+                            let pos = (self.new_overlay_x, self.new_overlay_y);
+                            match mgr_rc.borrow_mut().dev_set_hex_overlay(
+                                first_pid,
+                                pos,
+                                &self.new_overlay_tag,
+                            ) {
+                                Ok(()) => self.set_status(
+                                    format!("Added overlay '{}' at ({}, {})", self.new_overlay_tag.trim(), pos.0, pos.1),
+                                    out,
+                                ),
+                                Err(e) => self.set_status(e, out),
+                            }
+                        }
+                    });
+                });
+            });
     }
 }
 

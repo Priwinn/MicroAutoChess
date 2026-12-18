@@ -96,17 +96,20 @@ pub struct PvPGameManager {
     pub unit_bag: SharedUnitBag,
     matchmaker: PvPMatchmaker,
     pub(crate) rng: DeterministicRandom,
-    last_round_results: Vec<CombatResult>,
-    current_pairings: Vec<MatchPairing>,
-    combat_engines: HashMap<i32, CombatEngine>,
-    carousel_entries: Vec<CarouselEntry>,
-    carousel_order: Vec<i32>,
-    carousel_next: usize,
-    carousel_picks: Vec<(i32, CarouselEntry)>,
-    carousel_turn_elapsed: f64,
-    carousel_picked: bool,
+    pub(crate) last_round_results: Vec<CombatResult>,
+    pub(crate) current_pairings: Vec<MatchPairing>,
+    pub(crate) combat_engines: HashMap<i32, CombatEngine>,
+    pub(crate) carousel_entries: Vec<CarouselEntry>,
+    pub(crate) carousel_order: Vec<i32>,
+    pub(crate) carousel_next: usize,
+    pub(crate) carousel_picks: Vec<(i32, CarouselEntry)>,
+    pub(crate) carousel_turn_elapsed: f64,
+    pub(crate) carousel_picked: bool,
     /// Sandbox-only: when true, combat losses deal 0 damage so players are not eliminated.
     pub dev_god_mode: bool,
+    /// Sandbox-only: optional forced next pairing `(player1_id, player2_id, is_ghost)`.
+    /// Consumed once applied in `begin_combat_phase`.
+    pub dev_forced_pairing: Option<(i32, i32, bool)>,
     pub(crate) action_log: Vec<String>,
 }
 
@@ -262,6 +265,7 @@ impl PvPGameManager {
             carousel_turn_elapsed: 0.0,
             carousel_picked: false,
             dev_god_mode: false,
+            dev_forced_pairing: None,
             action_log: Vec::new(),
         }
     }
@@ -434,7 +438,35 @@ impl PvPGameManager {
             }
             return;
         }
-        self.current_pairings = self.matchmaker.generate_pairings(&alive);
+        self.current_pairings = if let Some((p1, p2, is_ghost)) = self.dev_forced_pairing.take() {
+            if p1 != p2 && alive.contains(&p1) && alive.contains(&p2) {
+                let mut pairings = vec![MatchPairing {
+                    player1_id: p1,
+                    player2_id: p2,
+                    is_ghost_match: is_ghost,
+                }];
+                let remaining: Vec<i32> = alive
+                    .iter()
+                    .copied()
+                    .filter(|&id| id != p1 && (is_ghost || id != p2))
+                    .collect();
+                if remaining.len() >= 2 {
+                    pairings.extend(self.matchmaker.generate_pairings(&remaining));
+                } else if let Some(&leftover) = remaining.first() {
+                    let ghost_src = if is_ghost { p2 } else { p1 };
+                    pairings.push(MatchPairing {
+                        player1_id: leftover,
+                        player2_id: ghost_src,
+                        is_ghost_match: true,
+                    });
+                }
+                pairings
+            } else {
+                self.matchmaker.generate_pairings(&alive)
+            }
+        } else {
+            self.matchmaker.generate_pairings(&alive)
+        };
         self.action_log.push(format!(
             "[Round {}] COMBAT phase — {} matches",
             self.current_round,
@@ -3278,6 +3310,7 @@ impl PvPGameManager {
             carousel_turn_elapsed: 0.0,
             carousel_picked: false,
             dev_god_mode: self.dev_god_mode,
+            dev_forced_pairing: self.dev_forced_pairing,
             action_log: self.action_log.clone(),
         }
     }

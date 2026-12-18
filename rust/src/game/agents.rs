@@ -76,7 +76,9 @@ fn equip_action_from_inventory(state: &PlayerGameState) -> Option<PlayerAction> 
         }
         let mut units: Vec<UnitRef> = Vec::new();
         for unit in p.units_on_board.values().flatten() {
-            units.push(unit.clone());
+            if !unit.borrow().is_placeable_token() {
+                units.push(unit.clone());
+            }
         }
         for unit in p.bench.values().flatten() {
             units.push(unit.clone());

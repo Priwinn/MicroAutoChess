@@ -291,6 +291,10 @@ fn traits_are_config_backed_registry_entries() {
                 per_member_owner_extra_mult: 0.0,
                 granted_selectors: Vec::new(),
                 granted_tokens: Vec::new(),
+                granted_hex_overlays: Vec::new(),
+                mixer_budget: 0,
+                mixer_mult: 0.0,
+                grant_choice_id: None,
                 bonuses: vec![TraitBonus {
                     stat: TraitBonusStat::AD,
                     value: 25.0,
@@ -1534,17 +1538,19 @@ fn wave_p4_tokens_four_star_tracks_and_followups_test() {
     assert!((gp.star_health_multiplier(5) - 5.83 * 1.8).abs() < 1e-6);
     assert!((gp.star_attack_multiplier(4) - 3.38).abs() < 1e-6);
 
-    // 2. 0-slot draggable placeable tokens (Stage Lead Spotlight Hex).
+    // 2. 0-slot draggable placeable tokens (Summer Band 3 Beach Instrument).
     let mut mgr = PvPGameManager::new(2, Some(gp.clone()), Some(101));
     mgr.start_game();
     mgr.phase = PvPGamePhase::PREPARATION;
     let p1 = mgr.get_player(1);
     let b1 = mgr.get_board(1);
-    p1.borrow_mut().max_units_on_board = 4;
-    let sl1 = Unit::new(UnitType::new("solar_marshal"), UnitRarity::UNCOMMON, Team::TEAM_1, gp.clone());
-    let sl2 = Unit::new(UnitType::new("stage_luminary"), UnitRarity::EPIC, Team::TEAM_1, gp.clone());
-    assert!(b1.borrow_mut().place_board_unit(&sl1, (1, 0)));
-    assert!(b1.borrow_mut().place_board_unit(&sl2, (2, 0)));
+    p1.borrow_mut().max_units_on_board = 6;
+    let sb1 = Unit::new(UnitType::new("beach_croc"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let sb2 = Unit::new(UnitType::new("gem_guardian"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let sb3 = Unit::new(UnitType::new("paddle_spark"), UnitRarity::UNCOMMON, Team::TEAM_1, gp.clone());
+    assert!(b1.borrow_mut().place_board_unit(&sb1, (1, 0)));
+    assert!(b1.borrow_mut().place_board_unit(&sb2, (2, 0)));
+    assert!(b1.borrow_mut().place_board_unit(&sb3, (4, 0)));
     traits::recalculate_trait_bonuses(&p1);
     let mut tok_rng = microautochess::rng::DeterministicRandom::new(7);
     traits::reconcile_trait_tokens(&p1, &b1, Some(&mut tok_rng));
@@ -1553,31 +1559,21 @@ fn wave_p4_tokens_four_star_tracks_and_followups_test() {
         .units_on_board
         .values()
         .flatten()
-        .filter(|u| u.borrow().unit_type == UnitType::new("spotlight_hex"))
+        .filter(|u| u.borrow().unit_type == UnitType::new("beach_instrument"))
         .cloned()
         .collect();
-    assert_eq!(tokens.len(), 1, "Stage Lead 2 must spawn 1 spotlight_hex token");
-    assert_eq!(p1.borrow().used_board_slots(), 2, "spotlight_hex must consume 0 board slots");
+    assert_eq!(tokens.len(), 1, "Summer Band 3 must spawn 1 beach_instrument token");
+    assert_eq!(p1.borrow().used_board_slots(), 3, "beach_instrument must consume 0 board slots");
     let tok = tokens[0].clone();
     let tok_pos = tok.borrow().position.unwrap();
-    let max_x = b1.borrow().width - 1;
-    assert!(
-        tok_pos == (0, 0) || tok_pos == (max_x, 0),
-        "spotlight_hex must spawn in a back-row corner, got {tok_pos:?}"
-    );
-    // Token is immovable: cannot be dragged to an empty hex or swapped with a unit.
+    // Draggable token can be moved to an empty hex, but cannot be sold or equipped.
+    let dest = if tok_pos == (0, 0) { (0, 1) } else { (0, 0) };
     let mut mv_act = PlayerAction::new(1, PlayerActionType::MOVE_UNIT);
     mv_act.from_position = Some(tok_pos);
-    mv_act.to_position = Some((3, 0));
+    mv_act.to_position = Some(dest);
     mgr.enqueue_action(mv_act);
     mgr.process_pending_actions();
-    assert!(!mgr.get_last_action_result(1).unwrap().success, "spotlight_hex must not be movable");
-    let mut swap_act = PlayerAction::new(1, PlayerActionType::MOVE_UNIT);
-    swap_act.from_position = Some((1, 0));
-    swap_act.to_position = Some(tok_pos);
-    mgr.enqueue_action(swap_act);
-    mgr.process_pending_actions();
-    assert!(!mgr.get_last_action_result(1).unwrap().success, "spotlight_hex must not be swappable");
+    assert!(mgr.get_last_action_result(1).unwrap().success, "beach_instrument must be movable");
 
     // Token cannot be sold or equipped with items.
     let mut sell_act = PlayerAction::new(1, PlayerActionType::SELL_UNIT);
@@ -1595,9 +1591,9 @@ fn wave_p4_tokens_four_star_tracks_and_followups_test() {
     mgr.process_pending_actions();
     assert!(!mgr.get_last_action_result(1).unwrap().success);
 
-    // Removing 1 Stage Lead unit despawns the spotlight_hex token.
-    let sl2_pos = sl2.borrow().position.unwrap();
-    b1.borrow_mut().remove_unit(sl2_pos);
+    // Removing 1 Summer Band unit despawns the beach_instrument token.
+    let sb3_pos = sb3.borrow().position.unwrap();
+    b1.borrow_mut().remove_unit(sb3_pos);
     traits::recalculate_trait_bonuses(&p1);
     traits::reconcile_trait_tokens(&p1, &b1, Some(&mut tok_rng));
     assert!(
@@ -1605,8 +1601,8 @@ fn wave_p4_tokens_four_star_tracks_and_followups_test() {
             .units_on_board
             .values()
             .flatten()
-            .any(|u| u.borrow().unit_type == UnitType::new("spotlight_hex")),
-        "dropping Stage Lead below 2 must despawn spotlight_hex"
+            .any(|u| u.borrow().unit_type == UnitType::new("beach_instrument")),
+        "dropping Summer Band below 3 must despawn beach_instrument"
     );
 
     // 3. Shared reward tracks: repeatable volt_spark_combats + Hype threshold.
@@ -1784,4 +1780,234 @@ fn wave_p5_unlockables_engine_and_symphony_test() {
         "expected >= 0.09 Damage Amp (0.08 base + 0.01 per 6s), got {}",
         s1.borrow().get_damage_amp()
     );
+}
+
+#[test]
+fn wave_p6_bespoke_ui_shop_items_hex_overlay_and_level11_test() {
+    use microautochess::board::{Board, BoardKind};
+    use microautochess::combat::CombatEngine;
+    use microautochess::dto::{PlayerAction, PlayerActionType};
+    use microautochess::items::ItemType;
+    use microautochess::manager::PvPGameManager;
+    use microautochess::player::Player;
+    use microautochess::traits::{self, TraitType};
+    use microautochess::types::{PvPGamePhase, UnitRarity};
+    use microautochess::unit::Unit;
+    use std::cell::RefCell;
+
+    let gp_base = GameParams::with_roster_overlay("19_2").unwrap();
+    gp_base.validate().unwrap();
+    let gf = TraitType::new("guest_feature");
+    let base_gf_count = gp_base.units.values().filter(|u| u.traits.contains(&gf)).count();
+
+    // 1. RandomTraitAssignment deterministically adds guest_feature to 5 extra shoppable units.
+    let mgr_a = PvPGameManager::new(2, Some(Rc::new(gp_base.clone())), Some(1234));
+    let mgr_b = PvPGameManager::new(2, Some(Rc::new(gp_base.clone())), Some(1234));
+    let mut gf_a: Vec<_> = mgr_a.params.units.iter().filter(|(_, u)| u.traits.contains(&gf)).map(|(k, _)| *k).collect();
+    let mut gf_b: Vec<_> = mgr_b.params.units.iter().filter(|(_, u)| u.traits.contains(&gf)).map(|(k, _)| *k).collect();
+    gf_a.sort();
+    gf_b.sort();
+    assert_eq!(gf_a.len(), base_gf_count + 5, "randomTraitAssignment must add 5 guest_feature units");
+    assert_eq!(gf_a, gf_b, "randomTraitAssignment must be deterministic for the same seed");
+
+    // 2. Spotlight Hex overlay: spawns in back corner, does NOT block placement, grants +6 AD/SP on hex.
+    let mut gp_raw = gp_base.clone();
+    // Boost mystic_flute weight so shop-item offer triggers reliably.
+    gp_raw.item_definitions.get_mut(&ItemType::new("mystic_flute")).unwrap().shop_weight = 1_000_000.0;
+    let gp = Rc::new(gp_raw);
+    let mut mgr = PvPGameManager::new(2, Some(gp.clone()), Some(55));
+    mgr.start_game();
+    mgr.phase = PvPGamePhase::PREPARATION;
+    let p1 = mgr.get_player(1);
+    let b1 = mgr.get_board(1);
+    p1.borrow_mut().max_units_on_board = 10;
+    let sl1 = Unit::new(UnitType::new("solar_marshal"), UnitRarity::UNCOMMON, Team::TEAM_1, gp.clone());
+    let sl2 = Unit::new(UnitType::new("stage_luminary"), UnitRarity::EPIC, Team::TEAM_1, gp.clone());
+    assert!(b1.borrow_mut().place_board_unit(&sl1, (1, 0)));
+    assert!(b1.borrow_mut().place_board_unit(&sl2, (2, 0)));
+    traits::recalculate_trait_bonuses(&p1);
+    let mut rng = microautochess::rng::DeterministicRandom::new(9);
+    traits::reconcile_trait_hex_overlays(&p1, &b1, Some(&mut rng));
+    assert_eq!(p1.borrow().hex_overlays.len(), 1, "Stage Lead 2 must spawn 1 spotlight_hex overlay");
+    let (spot_pos, spot_tag) = {
+        let pb = p1.borrow();
+        let (&pos, tag) = pb.hex_overlays.iter().next().unwrap();
+        (pos, tag.clone())
+    };
+    let max_x = b1.borrow().width - 1;
+    assert_eq!(spot_tag, "spotlight_hex");
+    assert!(spot_pos == (0, 0) || spot_pos == (max_x, 0), "spotlight_hex must be in back corner, got {spot_pos:?}");
+    // Place unit directly ON the spotlight hex (must succeed!).
+    let mut mv = PlayerAction::new(1, PlayerActionType::MOVE_UNIT);
+    mv.from_position = Some((1, 0));
+    mv.to_position = Some(spot_pos);
+    mgr.enqueue_action(mv);
+    mgr.process_pending_actions();
+    assert!(mgr.get_last_action_result(1).unwrap().success, "unit must be placeable directly on spotlight_hex");
+    assert_eq!(p1.borrow().used_board_slots(), 2, "spotlight_hex overlay must consume 0 board slots");
+
+    // Verify combat stamps active_hex_tag and grants +6 AD / +6 SP on spotlight hex.
+    let bc = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let pc1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let pc2 = Player::new(2, Team::TEAM_2, gp.clone());
+    pc1.borrow_mut().max_units_on_board = 4;
+    pc2.borrow_mut().max_units_on_board = 4;
+    pc1.borrow_mut().hex_overlays.insert((0, 0), "spotlight_hex".into());
+    bc.borrow_mut().players.insert(Team::TEAM_1, pc1.clone());
+    bc.borrow_mut().players.insert(Team::TEAM_2, pc2.clone());
+    let on_hex = Unit::new(UnitType::new("solar_marshal"), UnitRarity::UNCOMMON, Team::TEAM_1, gp.clone());
+    let off_hex = Unit::new(UnitType::new("stage_luminary"), UnitRarity::EPIC, Team::TEAM_1, gp.clone());
+    let foe = Unit::new(UnitType::new("umbra"), UnitRarity::EPIC, Team::TEAM_2, gp.clone());
+    let base_ad_on = on_hex.borrow().get_ad();
+    let base_sp_on = on_hex.borrow().get_spell_power();
+    let base_ad_off = off_hex.borrow().get_ad();
+    assert!(bc.borrow_mut().place_board_unit(&on_hex, (0, 0)));
+    assert!(bc.borrow_mut().place_board_unit(&off_hex, (2, 0)));
+    assert!(bc.borrow_mut().place_board_unit(&foe, (5, 7)));
+    let _eng = CombatEngine::new(bc, pc1, pc2, Some(12), None, Some(gp.clone()));
+    assert_eq!(on_hex.borrow().active_hex_tag.as_deref(), Some("spotlight_hex"));
+    assert_eq!(off_hex.borrow().active_hex_tag, None);
+    assert!((on_hex.borrow().get_ad() - (base_ad_on + 6.0)).abs() < 1e-3, "unit on spotlight_hex gets +6 AD");
+    // stage_luminary also activates steel_encore 1 (+7 SP team-wide), so total is +13 SP.
+    assert!(
+        (on_hex.borrow().get_spell_power() - (base_sp_on + 13.0)).abs() < 1e-3,
+        "unit on spotlight_hex gets +6 SP (+7 from steel_encore 1), got {}",
+        on_hex.borrow().get_spell_power()
+    );
+    assert!((off_hex.borrow().get_ad() - base_ad_off).abs() < 1e-3, "unit off spotlight_hex gets no bonus");
+
+    // 3. Weighted Composer shop item: buying increments composer_instruments, stays out of inventory.
+    let malz = Unit::new(UnitType::new("discord_mage"), UnitRarity::LEGENDARY, Team::TEAM_1, gp.clone());
+    assert!(b1.borrow_mut().place_board_unit(&malz, (3, 0)));
+    p1.borrow_mut().level = 1; // 100% COMMON slots so mystic_flute is rolled immediately
+    p1.borrow_mut().gold = 200;
+    let inv0 = p1.borrow().item_inventory.len();
+    let rr = PlayerAction::new(1, PlayerActionType::REROLL_SHOP);
+    mgr.enqueue_action(rr);
+    mgr.process_pending_actions();
+    let flute_slot = p1
+        .borrow()
+        .shop_item_offers
+        .iter()
+        .position(|s| matches!(s, Some((it, _)) if *it == ItemType::new("mystic_flute")));
+    let slot_idx = flute_slot.expect("mystic_flute should appear in shop with high shopWeight");
+    let g_before = p1.borrow().gold;
+    let mut buy = PlayerAction::new(1, PlayerActionType::BUY_UNIT);
+    buy.shop_index = Some(slot_idx as i32);
+    mgr.enqueue_action(buy);
+    mgr.process_pending_actions();
+    assert!(mgr.get_last_action_result(1).unwrap().success, "buying mystic_flute must succeed");
+    assert_eq!(p1.borrow().gold, g_before - 1);
+    assert!(p1.borrow().shop_item_offers[slot_idx].is_none());
+    assert_eq!(p1.borrow().item_inventory.len(), inv0, "shopKeepInInventory: false keeps flute out of inventory");
+    assert!((p1.borrow().trait_counters.get("composer_instruments").copied().unwrap_or(0.0) - 1.0).abs() < 1e-6);
+
+    // 4. Sound Mix 2 SET_MIXER validation & owner/team scaling (idempotent across CombatEngine::new).
+    let bm = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let pm1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let pm2 = Player::new(2, Team::TEAM_2, gp.clone());
+    pm1.borrow_mut().max_units_on_board = 6;
+    pm2.borrow_mut().max_units_on_board = 6;
+    pm1.borrow_mut().mixer_allocation = [4, 4, 2, 0];
+    bm.borrow_mut().players.insert(Team::TEAM_1, pm1.clone());
+    bm.borrow_mut().players.insert(Team::TEAM_2, pm2.clone());
+    let sm1 = Unit::new(UnitType::new("record_cat"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let sm2 = Unit::new(UnitType::new("umbra"), UnitRarity::EPIC, Team::TEAM_1, gp.clone());
+    let ally = Unit::new(UnitType::new("beach_croc"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let sm1_ad0 = sm1.borrow().get_ad();
+    let ally_ad0 = ally.borrow().get_ad();
+    let ally_sp0 = ally.borrow().get_spell_power();
+    assert!(bm.borrow_mut().place_board_unit(&sm1, (0, 0)));
+    assert!(bm.borrow_mut().place_board_unit(&sm2, (1, 0)));
+    assert!(bm.borrow_mut().place_board_unit(&ally, (2, 0)));
+    traits::recalculate_trait_bonuses(&pm1);
+    assert!((sm1.borrow().get_ad() - (sm1_ad0 + 4.0)).abs() < 1e-3, "mixer owner gets 100% AD");
+    assert!((ally.borrow().get_ad() - (ally_ad0 + 2.0)).abs() < 1e-3, "mixer non-owner gets 50% AD");
+    assert!((ally.borrow().get_spell_power() - (ally_sp0 + 2.0)).abs() < 1e-3, "mixer non-owner gets 50% SP");
+    // Over-budget SET_MIXER fails on manager.
+    let bad_mix = PlayerAction::set_mixer(1, [5, 5, 5, 5]);
+    mgr.enqueue_action(bad_mix);
+    mgr.process_pending_actions();
+    assert!(!mgr.get_last_action_result(1).unwrap().success, "over-budget mixer must fail");
+
+    // 5. Wind Scroll 4 choice -> Scroll of Ascension -> Level 11 unlock.
+    for (i, k) in ["gale_plume", "gale_singer", "radiant_sage", "sky_monk"].iter().enumerate() {
+        let u = Unit::new(UnitType::new(k), UnitRarity::RARE, Team::TEAM_1, gp.clone());
+        assert!(b1.borrow_mut().place_board_unit(&u, (i as i32, 1)));
+    }
+    traits::recalculate_trait_bonuses(&p1);
+    mgr.reconcile_trait_choices(1);
+    assert_eq!(p1.borrow().pending_choices.len(), 1);
+    assert_eq!(p1.borrow().pending_choices[0].id, "wind_scroll_4");
+    mgr.enqueue_action(PlayerAction::pick_choice(1, 1)); // Scroll of Ascension
+    mgr.process_pending_actions();
+    assert!(mgr.get_last_action_result(1).unwrap().success);
+    let scroll = p1
+        .borrow()
+        .item_inventory
+        .iter()
+        .find(|it| it.borrow().item_type == ItemType::new("scroll_of_ascension"))
+        .cloned()
+        .expect("picking option 1 must grant scroll_of_ascension");
+    let mut eq = PlayerAction::new(1, PlayerActionType::EQUIP_ITEM);
+    eq.equip_item = Some(scroll);
+    eq.equip_target_unit = Some(malz.clone());
+    mgr.enqueue_action(eq);
+    mgr.process_pending_actions();
+    assert!(mgr.get_last_action_result(1).unwrap().success);
+    assert_eq!(p1.borrow().effective_max_level(), 11, "Scroll of Ascension raises max level to 11");
+    p1.borrow_mut().level = 10;
+    p1.borrow_mut().experience = 0;
+    p1.borrow_mut().gold = 500;
+    for _ in 0..30 {
+        if p1.borrow().level >= 11 {
+            break;
+        }
+        mgr.enqueue_action(PlayerAction::new(1, PlayerActionType::BUY_EXPERIENCE));
+        mgr.process_pending_actions();
+    }
+    assert_eq!(p1.borrow().level, 11, "player must be able to level from 10 to 11");
+
+    // 6. Sound Director choice adds chosen band trait to bonus_traits.
+    let dir = Unit::new(UnitType::new("sonic_maestra"), UnitRarity::LEGENDARY, Team::TEAM_1, gp.clone());
+    assert!(b1.borrow_mut().place_board_unit(&dir, (4, 1)));
+    traits::recalculate_trait_bonuses(&p1);
+    mgr.reconcile_trait_choices(1);
+    assert_eq!(p1.borrow().pending_choices.len(), 1);
+    assert_eq!(p1.borrow().pending_choices[0].id, "sound_director_band");
+    mgr.enqueue_action(PlayerAction::pick_choice(1, 0));
+    mgr.process_pending_actions();
+    assert!(mgr.get_last_action_result(1).unwrap().success);
+    assert!(p1.borrow().featured_band.is_some());
+    assert_eq!(dir.borrow().bonus_traits.len(), 1);
+
+    // 7. Prism Edge periodic Cashout vs Keep Rising.
+    let p2 = mgr.get_player(2);
+    let b2 = mgr.get_board(2);
+    p2.borrow_mut().max_units_on_board = 6;
+    for (i, k) in ["chrono_warden", "domino_blade", "prism_sentinel"].iter().enumerate() {
+        let u = Unit::new(UnitType::new(k), UnitRarity::UNCOMMON, Team::TEAM_2, gp.clone());
+        assert!(b2.borrow_mut().place_board_unit(&u, (i as i32, 0)));
+    }
+    p2.borrow_mut().trait_counters.insert("bling".into(), 120.0);
+    mgr.current_round = 3;
+    mgr.maybe_enqueue_periodic_choices(2);
+    assert!(p2.borrow().pending_choices.is_empty(), "cashout only triggers every 4th round");
+    mgr.current_round = 4;
+    mgr.maybe_enqueue_periodic_choices(2);
+    assert_eq!(p2.borrow().pending_choices.len(), 1);
+    // Keep Rising (option 1) preserves Bling.
+    mgr.enqueue_action(PlayerAction::pick_choice(2, 1));
+    mgr.process_pending_actions();
+    assert!((p2.borrow().trait_counters["bling"] - 120.0).abs() < 1e-6);
+    // Cash Out (option 0) converts Bling to gold + component and resets Bling.
+    mgr.current_round = 8;
+    mgr.maybe_enqueue_periodic_choices(2);
+    let g2 = p2.borrow().gold;
+    let i2 = p2.borrow().item_inventory.len();
+    mgr.enqueue_action(PlayerAction::pick_choice(2, 0));
+    mgr.process_pending_actions();
+    assert!(p2.borrow().gold > g2, "cashout must grant gold");
+    assert_eq!(p2.borrow().item_inventory.len(), i2 + 1, "120 Bling cashout must grant 1 component");
+    assert!(!p2.borrow().trait_counters.contains_key("bling"), "cashout must clear Bling");
 }

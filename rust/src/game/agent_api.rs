@@ -1,7 +1,8 @@
 use std::rc::Rc;
 
 use crate::dto::{
-    CarouselEntrySnapshot, CarouselPickSnapshot, CarouselSnapshot, DtoActionType, Observation,
+    CarouselEntrySnapshot, CarouselPickSnapshot, CarouselSnapshot, DtoActionType,
+    HexOverlaySnapshot, Observation,
     OpponentSnapshot, PlayerAction, PlayerActionDto, PlayerActionResult, PlayerActionType,
     ShopSlotSnapshot, UnitSnapshot,
 };
@@ -62,26 +63,41 @@ impl PvPGameManager {
             let board_units = bu.iter().map(|u| unit_snapshot(u, false, None)).collect();
             let mut shop: Vec<ShopSlotSnapshot> = Vec::new();
             for i in 0..self.params.shop_size {
-                match p.shop_units.get(i as usize).cloned().flatten() {
-                    Some(u) => {
-                        let b = u.borrow();
-                        shop.push(ShopSlotSnapshot {
-                            index: i,
-                            is_empty: false,
-                            unit_type: Some(format!("{:?}", b.unit_type)),
-                            level: b.level,
-                            rarity: Some(format!("{:?}", b.rarity)),
-                            cost: b.get_cost(),
-                        });
-                    }
-                    None => shop.push(ShopSlotSnapshot {
+                if let Some(Some((it, cost))) = p.shop_item_offers.get(i as usize) {
+                    let idef = self.params.item_definitions.get(it);
+                    shop.push(ShopSlotSnapshot {
+                        index: i,
+                        is_empty: false,
+                        unit_type: None,
+                        item_type: Some(it.as_str().to_string()),
+                        item_name: Some(idef.map(|d| d.name.clone()).unwrap_or_else(|| it.as_str().to_string())),
+                        level: 0,
+                        rarity: idef.and_then(|d| d.shop_rarity).map(|r| format!("{r:?}")),
+                        cost: *cost,
+                    });
+                } else if let Some(u) = p.shop_units.get(i as usize).cloned().flatten() {
+                    let b = u.borrow();
+                    shop.push(ShopSlotSnapshot {
+                        index: i,
+                        is_empty: false,
+                        unit_type: Some(format!("{:?}", b.unit_type)),
+                        item_type: None,
+                        item_name: None,
+                        level: b.level,
+                        rarity: Some(format!("{:?}", b.rarity)),
+                        cost: b.get_cost(),
+                    });
+                } else {
+                    shop.push(ShopSlotSnapshot {
                         index: i,
                         is_empty: true,
                         unit_type: None,
+                        item_type: None,
+                        item_name: None,
                         level: 0,
                         rarity: None,
                         cost: 0,
-                    }),
+                    });
                 }
             }
             (
@@ -169,6 +185,20 @@ impl PvPGameManager {
         } else {
             None
         };
+        let (eff_max_level, pending_choices, mixer_allocation, hex_overlays, featured_band) = {
+            let pb = player.borrow();
+            (
+                pb.effective_max_level(),
+                pb.pending_choices.clone(),
+                pb.mixer_allocation,
+                pb.hex_overlays
+                    .iter()
+                    .map(|(&pos, tag)| HexOverlaySnapshot { position: [pos.0, pos.1], tag: tag.clone() })
+                    .collect(),
+                pb.featured_band.map(|t| t.as_str().to_string()),
+            )
+        };
+        let (mixer_budget, _, _) = crate::traits::active_mixer_budget(&player);
         Observation {
             player_id,
             round: self.current_round,
@@ -178,7 +208,7 @@ impl PvPGameManager {
             level,
             experience: xp,
             xp_to_next_level: xp_next,
-            max_level: self.params.max_level(),
+            max_level: eff_max_level,
             max_units_on_board: max_units,
             shop_locked: locked,
             is_alive,
@@ -196,6 +226,11 @@ impl PvPGameManager {
                 .collect(),
             opponents,
             carousel,
+            pending_choices,
+            mixer_allocation,
+            mixer_budget,
+            hex_overlays,
+            featured_band,
         }
     }
 
@@ -231,6 +266,8 @@ impl PvPGameManager {
             DtoActionType::BUY_EXPERIENCE => PlayerActionType::BUY_EXPERIENCE,
             DtoActionType::LOCK_SHOP => PlayerActionType::LOCK_SHOP,
             DtoActionType::EQUIP_ITEM => PlayerActionType::EQUIP_ITEM,
+            DtoActionType::PICK_CHOICE => PlayerActionType::PICK_CHOICE,
+            DtoActionType::SET_MIXER => PlayerActionType::SET_MIXER,
             DtoActionType::DONE => unreachable!(),
         });
         match dto.action_type {
@@ -266,6 +303,14 @@ impl PvPGameManager {
                 a.equip_item = Some(item);
                 a.equip_target_unit = Some(u);
             }
+            DtoActionType::PICK_CHOICE => {
+                let Some(ci) = dto.choice_index else { return Err("choiceIndex required".into()) };
+                a.choice_index = Some(ci);
+            }
+            DtoActionType::SET_MIXER => {
+                let Some(ma) = dto.mixer_allocation else { return Err("mixerAllocation required".into()) };
+                a.mixer_allocation = Some(ma);
+            }
             _ => {}
         }
         Ok(Some(a))
@@ -282,11 +327,15 @@ impl PvPGameManager {
                 PlayerActionType::BUY_EXPERIENCE => DtoActionType::BUY_EXPERIENCE,
                 PlayerActionType::LOCK_SHOP => DtoActionType::LOCK_SHOP,
                 PlayerActionType::EQUIP_ITEM => DtoActionType::EQUIP_ITEM,
+                PlayerActionType::PICK_CHOICE => DtoActionType::PICK_CHOICE,
+                PlayerActionType::SET_MIXER => DtoActionType::SET_MIXER,
             },
             shop_index: action.shop_index,
             from: None,
             to: None,
             item_index: None,
+            choice_index: action.choice_index,
+            mixer_allocation: action.mixer_allocation,
         };
         match action.action_type {
             PlayerActionType::SELL_UNIT => {
@@ -384,6 +433,18 @@ impl PvPGameManager {
 
         {
             let p = player.borrow();
+            for (i, io) in p.shop_item_offers.iter().enumerate() {
+                if let Some((_, cost)) = io {
+                    if gold >= *cost {
+                        result.push(PlayerActionDto::buy(player_id, i as i32));
+                    }
+                }
+            }
+            if let Some(choice) = p.pending_choices.first() {
+                for ci in 0..choice.options.len() {
+                    result.push(PlayerActionDto::pick_choice(player_id, ci));
+                }
+            }
             // Owned level-1 copies per type (for bench-full star-up buys).
             let owned_l1 = |t: UnitType| -> i32 {
                 owned
@@ -463,7 +524,7 @@ impl PvPGameManager {
         if gold >= self.params.reroll_cost {
             result.push(PlayerActionDto::reroll(player_id));
         }
-        if gold >= self.params.buy_xp_cost && level < self.params.max_level() {
+        if gold >= self.params.buy_xp_cost && level < player.borrow().effective_max_level() {
             result.push(PlayerActionDto::buy_experience(player_id));
         }
         result.push(PlayerActionDto::lock_shop(player_id));

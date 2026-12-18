@@ -238,6 +238,9 @@ pub struct CauseSpec {
     pub require_adjacent_unit_type: Option<String>,
     #[serde(default)]
     pub adjacent_range: i32,
+    /// Optional hex-overlay tag required at the holder's combat-start position (e.g. `spotlight_hex`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_on_hex_tag: Option<String>,
 }
 
 /// Who an effect applies to.
@@ -648,6 +651,34 @@ pub struct ItemDefinition {
     /// Cause/effect listeners installed in combat on any unit carrying `consume_grant_tag`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub consume_grant_effects: Vec<ItemSpecialEffect>,
+    /// Bonus player max level granted while this item is equipped (e.g. `1` for Level 11).
+    #[serde(default)]
+    pub grants_max_level: i32,
+    /// Optional shop-item offer rarity tier (mixed into `shop_units` via weighted roll).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shop_rarity: Option<crate::types::UnitRarity>,
+    /// Gold cost when purchased from a shop slot.
+    #[serde(default)]
+    pub shop_cost: i32,
+    /// Configurable weight dial within `shop_rarity` (competes against remaining unit copies in that rarity).
+    #[serde(default)]
+    pub shop_weight: f64,
+    /// Optional trait key that must be fielded for this item to appear in the player's shop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shop_require_trait: Option<String>,
+    /// When true, each player can purchase this shop item at most once per match.
+    #[serde(default)]
+    pub shop_unique: bool,
+    /// Optional `Player.trait_counters` key incremented by `+1` when bought from the shop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shop_counter_key: Option<String>,
+    /// When true (default), buying this item from the shop places it in `item_inventory`.
+    #[serde(default = "default_true_item")]
+    pub shop_keep_in_inventory: bool,
+}
+
+fn default_true_item() -> bool {
+    true
 }
 
 fn default_symbol() -> String {
@@ -720,6 +751,14 @@ impl Item {
             consume_toggle_flag: None,
             selector_group: None,
             consume_grant_effects: vec![],
+            grants_max_level: 0,
+            shop_rarity: None,
+            shop_cost: 0,
+            shop_weight: 0.0,
+            shop_require_trait: None,
+            shop_unique: false,
+            shop_counter_key: None,
+            shop_keep_in_inventory: true,
         }
     }
 }

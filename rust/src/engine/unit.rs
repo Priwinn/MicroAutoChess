@@ -117,6 +117,10 @@ pub struct Unit {
     pub active_player_counters: BTreeMap<String, f64>,
     /// For 0-slot placeable board tokens: the trait that spawned and owns this token.
     pub bound_token_trait: Option<crate::traits::TraitType>,
+    /// Hex-overlay tag at this unit's combat-start position (e.g. `"spotlight_hex"`). Cleared in `round_reset`.
+    pub active_hex_tag: Option<String>,
+    /// Extra traits granted to this unit instance (e.g. chosen featured band). NOT cleared in `round_reset`.
+    pub bonus_traits: Vec<crate::traits::TraitType>,
     pub current_target: Option<Weak<RefCell<Unit>>>,
     pub buffs: HashMap<String, f64>,
     pub active_status_effects: Vec<StatusEffect>,
@@ -168,6 +172,8 @@ impl Unit {
             pre_ascend_level: None,
             active_player_counters: BTreeMap::new(),
             bound_token_trait: None,
+            active_hex_tag: None,
+            bonus_traits: Vec::new(),
             current_target: None,
             buffs: HashMap::new(),
             active_status_effects: Vec::new(),
@@ -836,6 +842,7 @@ impl Unit {
         self.active_trait_tiers.clear();
         self.active_player_flags.clear();
         self.active_player_counters.clear();
+        self.active_hex_tag = None;
         self.healing_and_shielding_received = 0.0;
         if let Some(prev_lvl) = self.pre_ascend_level.take() {
             self.level = prev_lvl;
@@ -1354,6 +1361,8 @@ impl Unit {
                     um.pre_ascend_level = b.pre_ascend_level;
                     um.active_player_counters = b.active_player_counters.clone();
                     um.bound_token_trait = b.bound_token_trait;
+                    um.active_hex_tag = b.active_hex_tag.clone();
+                    um.bonus_traits = b.bonus_traits.clone();
                     um.spell_crit = b.spell_crit;
                     um.overflow_pending = b.overflow_pending;
                     um.position = b.position;

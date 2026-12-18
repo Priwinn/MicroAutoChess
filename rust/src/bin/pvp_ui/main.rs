@@ -865,6 +865,10 @@ fn shop_slot_label(slot: &microautochess::dto::ShopSlotSnapshot, params: &GamePa
     if slot.is_empty {
         return "—".to_string();
     }
+    if let Some(it) = slot.item_type.as_deref() {
+        let name = slot.item_name.as_deref().unwrap_or(it);
+        return format!("{name}\n{}g\n[Item]", slot.cost);
+    }
     let raw = slot.unit_type.as_deref().unwrap_or("?");
     let (name, traits) = match parse_unit_type(raw, params) {
         Some(ut) => (
@@ -1980,6 +1984,27 @@ impl PvPUi {
         // selection lives in the right-side player list (below), combat
         // start/pause and speed controls at its bottom, shop at bottom.
 
+        if controlling {
+            if let Some(choice) = obs.pending_choices.first() {
+                egui::Window::new(&choice.title)
+                    .id(egui::Id::new("armory_choice_modal"))
+                    .anchor(egui::Align2::CENTER_TOP, [0.0, 24.0])
+                    .collapsible(false)
+                    .resizable(false)
+                    .show(ctx, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            for (ci, opt) in choice.options.iter().enumerate() {
+                                let btn = egui::Button::new(format!("{}\n{}", opt.label, opt.description))
+                                    .min_size(egui::vec2(140.0, 52.0));
+                                if ui.add(btn).clicked() {
+                                    self.submit_dto(PlayerActionDto::pick_choice(self.active_seat, ci));
+                                }
+                            }
+                        });
+                    });
+            }
+        }
+
         egui::TopBottomPanel::bottom("shop_bar")
             .exact_height(160.0)
             .resizable(false)
@@ -2074,7 +2099,7 @@ impl PvPUi {
                         let enabled = !locked_this_frame
                             && !slot.is_empty
                             && obs.gold >= slot.cost
-                            && (bench_count < bench_size as usize || starup_ok);
+                            && (slot.item_type.is_some() || bench_count < bench_size as usize || starup_ok);
                         let label = shop_slot_label(slot, &params);
                         if ui
                             .add_enabled(enabled, egui::Button::new(label).min_size(btn_size))
@@ -2085,6 +2110,31 @@ impl PvPUi {
                     }
                     // Lock/Sell are Rust extras (C# PvP has no buttons for them;
                     // selling there is drag-to-shop only) kept beside the shop.
+                    if controlling && obs.mixer_budget > 0 {
+                        let used: i32 = obs.mixer_allocation.iter().sum();
+                        let rem = obs.mixer_budget - used;
+                        ui.separator();
+                        ui.vertical(|ui| {
+                            ui.small(format!("Mixer ({rem} left)"));
+                            let labels = ["AD", "SP", "AS", "DR"];
+                            ui.horizontal(|ui| {
+                                for ch in 0..4 {
+                                    let val = obs.mixer_allocation[ch];
+                                    if ui.add_enabled(val > 0, egui::Button::new("-").small()).clicked() {
+                                        let mut next = obs.mixer_allocation;
+                                        next[ch] -= 1;
+                                        self.submit_dto(PlayerActionDto::set_mixer(self.active_seat, next));
+                                    }
+                                    ui.small(format!("{}:{}", labels[ch], val));
+                                    if ui.add_enabled(rem > 0, egui::Button::new("+").small()).clicked() {
+                                        let mut next = obs.mixer_allocation;
+                                        next[ch] += 1;
+                                        self.submit_dto(PlayerActionDto::set_mixer(self.active_seat, next));
+                                    }
+                                }
+                            });
+                        });
+                    }
                     if ui
                         .add_enabled(
                             !locked_this_frame,
@@ -2737,6 +2787,13 @@ impl PvPUi {
                     egui::Stroke::new(1.0f32, egui::Color32::from_gray(90))
                 };
                 painter.add(egui::Shape::convex_polygon(pts.clone(), fill, stroke));
+                if obs.hex_overlays.iter().any(|h| h.position == [pos.0, pos.1]) {
+                    painter.add(egui::Shape::convex_polygon(
+                        pts.clone(),
+                        egui::Color32::from_rgba_unmultiplied(255, 215, 80, 75),
+                        egui::Stroke::new(2.5f32, egui::Color32::from_rgb(255, 220, 90)),
+                    ));
+                }
                 if drag_zone.contains(pos) {
                     painter.add(egui::Shape::convex_polygon(
                         pts,

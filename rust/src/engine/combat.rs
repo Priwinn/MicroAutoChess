@@ -311,6 +311,8 @@ impl CombatEngine {
         };
         engine.set_teams();
         engine.apply_trait_bonuses();
+        traits::apply_mixer_bonuses(&engine.player1);
+        traits::apply_mixer_bonuses(&engine.player2);
         engine.apply_unit_passives();
         engine.apply_persistent_stat_stacks();
         // Item bonuses are NOT applied as status effects here anymore: unit
@@ -474,19 +476,24 @@ impl CombatEngine {
     /// Install configured inherent unit passive cause/effect listeners
     /// (`units.<TYPE>.specialEffects`) before combat-start dispatch runs.
     fn apply_unit_passives(&self) {
-        let (p1_flags, p1_counters) = {
+        let (p1_flags, p1_counters, p1_overlays) = {
             let p = self.player1.borrow();
-            (p.flags.clone(), p.trait_counters.clone())
+            (p.flags.clone(), p.trait_counters.clone(), p.hex_overlays.clone())
         };
-        let (p2_flags, p2_counters) = {
+        let (p2_flags, p2_counters, p2_overlays) = {
             let p = self.player2.borrow();
-            (p.flags.clone(), p.trait_counters.clone())
+            (p.flags.clone(), p.trait_counters.clone(), p.hex_overlays.clone())
         };
-        let init_unit = |u: &UnitRef, flags: &std::collections::BTreeSet<String>, counters: &std::collections::BTreeMap<String, f64>| {
+        let init_unit = |u: &UnitRef,
+                         flags: &std::collections::BTreeSet<String>,
+                         counters: &std::collections::BTreeMap<String, f64>,
+                         overlays: &std::collections::BTreeMap<Pos, String>| {
             let is_tok = {
                 let mut ub = u.borrow_mut();
                 ub.active_player_flags = flags.clone();
                 ub.active_player_counters = counters.clone();
+                let start_pos = ub.initial_position.or(ub.position);
+                ub.active_hex_tag = start_pos.and_then(|pos| overlays.get(&pos).cloned());
                 ub.is_placeable_token()
             };
             if is_tok {
@@ -510,10 +517,10 @@ impl CombatEngine {
             self.install_unit_passives(u);
         };
         for u in units_of(&self.player1) {
-            init_unit(&u, &p1_flags, &p1_counters);
+            init_unit(&u, &p1_flags, &p1_counters, &p1_overlays);
         }
         for u in units_of(&self.player2) {
-            init_unit(&u, &p2_flags, &p2_counters);
+            init_unit(&u, &p2_flags, &p2_counters, &p2_overlays);
         }
     }
 
@@ -2431,6 +2438,11 @@ impl CombatEngine {
         for (source_label, source_tag, fx_idx, fx) in pending {
             if let Some(req_ut) = &fx.cause.require_unit_type {
                 if !holder.borrow().unit_type.as_str().eq_ignore_ascii_case(req_ut) {
+                    continue;
+                }
+            }
+            if let Some(req_hex) = &fx.cause.require_on_hex_tag {
+                if holder.borrow().active_hex_tag.as_deref() != Some(req_hex.as_str()) {
                     continue;
                 }
             }

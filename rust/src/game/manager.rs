@@ -39,6 +39,8 @@ pub fn action_display(action: &PlayerAction) -> String {
             action.equip_item.as_ref().map(|i| i.borrow().item_type),
             action.equip_target_unit.as_ref().map(|u| u.borrow().unit_type)
         ),
+        PlayerActionType::PICK_CHOICE => format!("Player {}: PICK_CHOICE {:?}", action.player_id, action.choice_index),
+        PlayerActionType::SET_MIXER => format!("Player {}: SET_MIXER {:?}", action.player_id, action.mixer_allocation),
     }
 }
 
@@ -179,8 +181,32 @@ impl PvPGameManager {
 
     pub fn new(player_count: i32, game_params: Option<Rc<GameParams>>, master_seed: Option<i32>) -> Self {
         assert!(player_count >= 2, "Need at least 2 players");
-        let params = game_params.unwrap_or_else(crate::params::default_params);
+        let mut params = game_params.unwrap_or_else(crate::params::default_params);
         let mut rng = DeterministicRandom::new(master_seed.unwrap_or(0));
+        if let Some(rta) = params.random_trait_assignment.clone() {
+            if !rta.trait_key.is_empty() && rta.count > 0 {
+                let tt = traits::TraitType::new(&rta.trait_key);
+                let mut cloned = params.clone_params();
+                let mut pool: Vec<crate::types::UnitType> = cloned
+                    .units
+                    .iter()
+                    .filter(|(_, e)| {
+                        e.rarity.is_some() && !e.is_placeable_token && !e.traits.contains(&tt)
+                    })
+                    .map(|(ut, _)| *ut)
+                    .collect();
+                pool.sort();
+                let picks = rta.count.min(pool.len());
+                for _ in 0..picks {
+                    let idx = rng.next_int(pool.len() as i32) as usize;
+                    let chosen = pool.remove(idx);
+                    if let Some(entry) = cloned.units.get_mut(&chosen) {
+                        entry.traits.push(tt);
+                    }
+                }
+                params = Rc::new(cloned);
+            }
+        }
         let bag_seed = rng.next_seed();
         let matchmaker_seed = rng.next_seed();
         let unit_bag = SharedUnitBag::new(params.clone(), Some(bag_seed));
@@ -370,6 +396,13 @@ impl PvPGameManager {
         // Overflow units from carousel claims: promote into freed space or
         // auto-sell anything still past the level cap before combat setup.
         self.resolve_overflow_before_combat();
+        for &pid in &alive {
+            while !self.get_player(pid).borrow().pending_choices.is_empty() {
+                let mut act = PlayerAction::new(pid, PlayerActionType::PICK_CHOICE);
+                act.choice_index = Some(0);
+                self.handle_pick_choice(&act);
+            }
+        }
         let round_seed = self.rng.next_seed();
         let mut seed_rng = DeterministicRandom::new(round_seed);
         if self.params.is_carousel_round(self.current_round) {
@@ -761,6 +794,7 @@ impl PvPGameManager {
                 self.return_shop_units_to_bag(*pid);
                 self.generate_shop_for_player(*pid);
             }
+            self.maybe_enqueue_periodic_choices(*pid);
         }
         self.action_log
             .push(format!("[Round {}] PREPARATION phase", self.current_round));
@@ -848,6 +882,8 @@ impl PvPGameManager {
             PlayerActionType::BUY_EXPERIENCE => self.handle_buy_experience(&action),
             PlayerActionType::LOCK_SHOP => self.handle_lock_shop(&action),
             PlayerActionType::EQUIP_ITEM => self.handle_equip_item(&action),
+            PlayerActionType::PICK_CHOICE => self.handle_pick_choice(&action),
+            PlayerActionType::SET_MIXER => self.handle_set_mixer(&action),
         }
     }
 
@@ -863,6 +899,39 @@ impl PvPGameManager {
             return PlayerActionResult::fail("ShopIndex required");
         };
         let player = self.get_player(action.player_id);
+        let item_offer = if idx >= 0 {
+            player.borrow().shop_item_offers.get(idx as usize).copied().flatten()
+        } else {
+            None
+        };
+        if let Some((item_type, cost)) = item_offer {
+            if player.borrow().gold < cost {
+                return PlayerActionResult::fail(&format!("Not enough gold (need {cost})"));
+            }
+            let idef = self.params.item_definitions.get(&item_type).cloned();
+            {
+                let mut p = player.borrow_mut();
+                p.gold -= cost;
+                if let Some(slot) = p.shop_item_offers.get_mut(idx as usize) {
+                    *slot = None;
+                }
+                if let Some(ref d) = idef {
+                    if d.shop_unique {
+                        p.trait_counters.insert(format!("__bought_item:{}", item_type.as_str()), 1.0);
+                    }
+                    if let Some(ck) = &d.shop_counter_key {
+                        *p.trait_counters.entry(ck.clone()).or_insert(0.0) += 1.0;
+                    }
+                    if d.shop_keep_in_inventory {
+                        p.item_inventory.push(Rc::new(RefCell::new(Item::new(item_type))));
+                    }
+                }
+            }
+            self.evaluate_unlocks(action.player_id, false);
+            let name = idef.map(|d| d.name).unwrap_or_else(|| item_type.as_str().to_string());
+            self.action_log.push(format!("[Round {}] Player {}: BUY ITEM {name} ({cost}g)", self.current_round, action.player_id));
+            return PlayerActionResult::ok(&format!("Bought {name} for {cost} gold"));
+        }
         let (unit_opt, gold, bench_used, owned_l1, shop_slots_same) = {
             let p = player.borrow();
             let clicked = p.shop_units.get(idx as usize).cloned().flatten();
@@ -1024,6 +1093,9 @@ impl PvPGameManager {
             traits::recalculate_trait_bonuses(&player);
             let board = self.get_board(action.player_id);
             traits::reconcile_trait_tokens(&player, &board, Some(&mut self.rng));
+        traits::reconcile_trait_hex_overlays(&player, &board, Some(&mut self.rng));
+        self.reconcile_trait_choices(action.player_id);
+        self.sync_bonus_max_level(action.player_id);
         self.evaluate_unlocks(action.player_id, false);
         }
         self.action_log
@@ -1072,6 +1144,9 @@ impl PvPGameManager {
         }
         traits::recalculate_trait_bonuses(&player);
         traits::reconcile_trait_tokens(&player, &board, Some(&mut self.rng));
+        traits::reconcile_trait_hex_overlays(&player, &board, Some(&mut self.rng));
+        self.reconcile_trait_choices(action.player_id);
+        self.sync_bonus_max_level(action.player_id);
         self.evaluate_unlocks(action.player_id, false);
         self.action_log.push(format!("[Round {}] {}", self.current_round, action_display(action)));
         PlayerActionResult::ok("Unit moved")
@@ -1084,7 +1159,7 @@ impl PvPGameManager {
         let player = self.get_player(action.player_id);
         {
             let p = player.borrow();
-            if p.level >= self.params.max_level() {
+            if p.level >= p.effective_max_level() {
                 return PlayerActionResult::fail("Already at max level");
             }
             if p.gold < self.params.buy_xp_cost {
@@ -1249,6 +1324,9 @@ impl PvPGameManager {
         traits::recalculate_trait_bonuses(&player);
         let board = self.get_board(action.player_id);
         traits::reconcile_trait_tokens(&player, &board, Some(&mut self.rng));
+        traits::reconcile_trait_hex_overlays(&player, &board, Some(&mut self.rng));
+        self.reconcile_trait_choices(action.player_id);
+        self.sync_bonus_max_level(action.player_id);
         self.evaluate_unlocks(action.player_id, false);
         self.action_log.push(format!("[Round {}] {}", self.current_round, action_display(action)));
         PlayerActionResult::ok(&format!(
@@ -1288,7 +1366,95 @@ impl PvPGameManager {
                 }
             }
         }
-        player.borrow_mut().shop_units = shop.into_iter().map(Some).collect();
+        let shop_len = shop.len();
+        let mut unit_slots: Vec<Option<UnitRef>> = shop.into_iter().map(Some).collect();
+        let mut item_slots: Vec<Option<(crate::items::ItemType, i32)>> = vec![None; shop_len];
+        // Weighted shop-item injection (e.g. Maestro's 5 unique Mystic Instruments).
+        let (board_units, counters) = {
+            let p = player.borrow();
+            (
+                p.units_on_board.values().flatten().cloned().collect::<Vec<_>>(),
+                p.trait_counters.clone(),
+            )
+        };
+        let active_counts = traits::count_traits(&board_units, Some(&self.params));
+        let mut shop_items: Vec<&crate::items::ItemDefinition> = self
+            .params
+            .item_definitions
+            .values()
+            .filter(|d| d.shop_rarity.is_some() && d.shop_weight > 0.0)
+            .collect();
+        if !shop_items.is_empty() {
+            shop_items.sort_by_key(|d| d.item_type);
+            let rem_by_type = self.unit_bag.get_remaining_by_type();
+            let mut offered_unique: std::collections::HashSet<crate::items::ItemType> =
+                std::collections::HashSet::new();
+            for i in 0..shop_len {
+                let Some(u) = unit_slots[i].as_ref() else { continue };
+                let slot_rarity = self.params.effective_shop_rarity(&u.borrow().unit_type);
+                let eligible: Vec<&crate::items::ItemDefinition> = shop_items
+                    .iter()
+                    .copied()
+                    .filter(|d| {
+                        if d.shop_rarity != Some(slot_rarity) {
+                            return false;
+                        }
+                        if d.shop_unique {
+                            if offered_unique.contains(&d.item_type)
+                                || counters.get(&format!("__bought_item:{}", d.item_type.as_str())).copied().unwrap_or(0.0) >= 1.0
+                            {
+                                return false;
+                            }
+                        }
+                        if let Some(rt) = d.shop_require_trait.as_deref() {
+                            if active_counts.get(&traits::TraitType::new(rt)).copied().unwrap_or(0) <= 0 {
+                                return false;
+                            }
+                        }
+                        true
+                    })
+                    .collect();
+                if eligible.is_empty() {
+                    continue;
+                }
+                let unit_pool: i32 = rem_by_type
+                    .iter()
+                    .filter(|(ut, _)| self.params.effective_shop_rarity(ut) == slot_rarity)
+                    .map(|(_, c)| *c)
+                    .sum();
+                let item_weight_sum: f64 = eligible.iter().map(|d| d.shop_weight).sum();
+                let total = (unit_pool.max(0) as f64) + item_weight_sum;
+                if total <= 0.0 {
+                    continue;
+                }
+                let mut roll = self.rng.next_double() * total;
+                if roll < item_weight_sum {
+                    for d in eligible {
+                        roll -= d.shop_weight;
+                        if roll <= 0.0 {
+                            if let Some(old_u) = unit_slots[i].take() {
+                                self.unit_bag.return_unit(&old_u);
+                            }
+                            let cost = if d.shop_cost > 0 {
+                                d.shop_cost
+                            } else {
+                                slot_rarity as i32
+                            };
+                            item_slots[i] = Some((d.item_type, cost));
+                            if d.shop_unique {
+                                offered_unique.insert(d.item_type);
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        {
+            let mut pb = player.borrow_mut();
+            pb.shop_units = unit_slots;
+            pb.shop_item_offers = item_slots;
+        }
     }
 
     fn return_shop_units_to_bag(&mut self, player_id: i32) {
@@ -1302,7 +1468,9 @@ impl PvPGameManager {
             self.unit_bag.return_unit(u);
         }
         let mut p = player.borrow_mut();
-        p.shop_units = vec![None; self.params.shop_size.max(0) as usize];
+        let n = self.params.shop_size.max(0) as usize;
+        p.shop_units = vec![None; n];
+        p.shop_item_offers = vec![None; n];
     }
 
     fn return_player_units_to_bag(&mut self, player_id: i32) {
@@ -1360,6 +1528,19 @@ impl PvPGameManager {
         combat_team2.borrow_mut().flags = team2_source.borrow().flags.clone();
         combat_team1.borrow_mut().trait_counters = team1_source.borrow().trait_counters.clone();
         combat_team2.borrow_mut().trait_counters = team2_source.borrow().trait_counters.clone();
+        combat_team1.borrow_mut().mixer_allocation = team1_source.borrow().mixer_allocation;
+        combat_team2.borrow_mut().mixer_allocation = team2_source.borrow().mixer_allocation;
+        combat_team1.borrow_mut().featured_band = team1_source.borrow().featured_band;
+        combat_team2.borrow_mut().featured_band = team2_source.borrow().featured_band;
+        for (src, dst, team) in [(&team1_source, &combat_team1, Team::TEAM_1), (&team2_source, &combat_team2, Team::TEAM_2)] {
+            let mirror = src.borrow().team != team;
+            let mut mapped: BTreeMap<Pos, String> = BTreeMap::new();
+            for (&pos, tag) in &src.borrow().hex_overlays {
+                let p = if mirror { board.borrow().mirror_position(pos) } else { pos };
+                mapped.insert(p, tag.clone());
+            }
+            dst.borrow_mut().hex_overlays = mapped;
+        }
         self.resolve_shop_card_draws(pairing.player1_id);
         self.record_token_adjacent_costs(pairing.player1_id);
         if !pairing.is_ghost_match {
@@ -2283,6 +2464,18 @@ impl PvPGameManager {
                 if lost && rt.on_loss_delta != 0.0 {
                     deltas.push((rt.counter_key.clone(), rt.on_loss_delta));
                 }
+            } else if rt.win_loss_forbid_flag.is_some() {
+                if lost && (rt.alt_side_on_loss_delta != 0.0 || rt.alt_side_loss_streak_bonus != 0.0) {
+                    let ls = p.borrow().loss_streak.max(1) as f64;
+                    deltas.push((
+                        rt.counter_key.clone(),
+                        rt.alt_side_on_loss_delta + rt.alt_side_loss_streak_bonus * (ls - 1.0),
+                    ));
+                }
+                if won && rt.alt_side_win_pct_decay > 0.0 {
+                    let cur = p.borrow().trait_counters.get(&rt.counter_key).copied().unwrap_or(0.0);
+                    deltas.push((rt.counter_key.clone(), -cur * rt.alt_side_win_pct_decay.clamp(0.0, 1.0)));
+                }
             }
             if rt.add_team_damage_dealt {
                 let mut add = total_dmg.get(&team).copied().unwrap_or(0.0);
@@ -2645,6 +2838,231 @@ impl PvPGameManager {
         }
     }
 
+    fn handle_pick_choice(&mut self, action: &PlayerAction) -> PlayerActionResult {
+        use crate::dto::ChoiceOptionKind;
+        let Some(opt_idx) = action.choice_index else {
+            return PlayerActionResult::fail("choiceIndex required");
+        };
+        let player = self.get_player(action.player_id);
+        let choice = {
+            let mut pb = player.borrow_mut();
+            if pb.pending_choices.is_empty() {
+                return PlayerActionResult::fail("No pending choice");
+            }
+            if opt_idx >= pb.pending_choices[0].options.len() {
+                return PlayerActionResult::fail("Invalid choiceIndex");
+            }
+            pb.pending_choices.remove(0)
+        };
+        let option = choice.options[opt_idx].clone();
+        match option.kind {
+            ChoiceOptionKind::CashoutCounter { counter_key, gold_per_unit, bonus_components } => {
+                let mut pb = player.borrow_mut();
+                let val = pb.trait_counters.remove(&counter_key).unwrap_or(0.0).max(0.0);
+                pb.trait_counters.remove(&format!("__track_step:{counter_key}"));
+                pb.gold += (val * gold_per_unit).round() as i32;
+                for _ in 0..bonus_components.max(0) {
+                    let total = pb.component_bag.total();
+                    if total > 0 {
+                        let idx = self.rng.next_int(total);
+                        if let Some(it) = pb.component_bag.take_at_index(idx) {
+                            pb.item_inventory.push(Rc::new(RefCell::new(Item::new(it))));
+                        }
+                    }
+                }
+            }
+            ChoiceOptionKind::KeepRising => {}
+            ChoiceOptionKind::GrantItem { item_type } => {
+                let it = crate::items::ItemType::new(&item_type);
+                player.borrow_mut().item_inventory.push(Rc::new(RefCell::new(Item::new(it))));
+            }
+            ChoiceOptionKind::SelectFeaturedTrait { trait_key } => {
+                let tt = traits::TraitType::new(&trait_key);
+                let prev = player.borrow().featured_band;
+                player.borrow_mut().featured_band = Some(tt);
+                let units: Vec<UnitRef> = {
+                    let pb = player.borrow();
+                    pb.units_on_board
+                        .values()
+                        .chain(pb.bench.values())
+                        .flatten()
+                        .cloned()
+                        .collect()
+                };
+                let director_tt = traits::TraitType::new("sound_director");
+                for u in units {
+                    let is_dir = crate::unit::Unit::get_traits(u.borrow().unit_type, Some(&self.params))
+                        .contains(&director_tt);
+                    if is_dir {
+                        let mut ub = u.borrow_mut();
+                        if let Some(old) = prev {
+                            ub.bonus_traits.retain(|t| *t != old);
+                        }
+                        if !ub.bonus_traits.contains(&tt) {
+                            ub.bonus_traits.push(tt);
+                        }
+                    }
+                }
+                traits::recalculate_trait_bonuses(&player);
+                let board = self.get_board(action.player_id);
+                traits::reconcile_trait_tokens(&player, &board, Some(&mut self.rng));
+                traits::reconcile_trait_hex_overlays(&player, &board, Some(&mut self.rng));
+            }
+        }
+        self.action_log.push(format!(
+            "[Round {}] Player {} picked '{}'",
+            self.current_round, action.player_id, option.label
+        ));
+        PlayerActionResult::ok(&format!("Picked {}", option.label))
+    }
+
+    fn handle_set_mixer(&mut self, action: &PlayerAction) -> PlayerActionResult {
+        let Some(alloc) = action.mixer_allocation else {
+            return PlayerActionResult::fail("mixerAllocation required");
+        };
+        if alloc.iter().any(|&v| v < 0) {
+            return PlayerActionResult::fail("Mixer channel values must be >= 0");
+        }
+        let player = self.get_player(action.player_id);
+        let (budget, _, _) = traits::active_mixer_budget(&player);
+        let sum: i32 = alloc.iter().sum();
+        if sum > budget {
+            return PlayerActionResult::fail(&format!("Mixer allocation {sum} exceeds budget {budget}"));
+        }
+        player.borrow_mut().mixer_allocation = alloc;
+        traits::recalculate_trait_bonuses(&player);
+        PlayerActionResult::ok("Updated mixer allocation")
+    }
+
+    pub fn sync_bonus_max_level(&self, pid: i32) {
+        let player = self.get_player(pid);
+        let bonus: i32 = {
+            let pb = player.borrow();
+            pb.units_on_board
+                .values()
+                .chain(pb.bench.values())
+                .flatten()
+                .flat_map(|u| u.borrow().equipped_items.clone())
+                .filter_map(|it| it.borrow().definition_ref(Some(&self.params)).map(|d| d.grants_max_level))
+                .max()
+                .unwrap_or(0)
+        };
+        player.borrow_mut().bonus_max_level = bonus;
+    }
+
+    pub fn reconcile_trait_choices(&mut self, pid: i32) {
+        use crate::dto::{ChoiceOption, ChoiceOptionKind, PendingChoice};
+        let player = self.get_player(pid);
+        let (board_units, flags, pending_ids) = {
+            let pb = player.borrow();
+            (
+                pb.units_on_board.values().flatten().cloned().collect::<Vec<_>>(),
+                pb.flags.clone(),
+                pb.pending_choices.iter().map(|c| c.id.clone()).collect::<Vec<_>>(),
+            )
+        };
+        let counts = traits::count_traits(&board_units, Some(&self.params));
+        let active = traits::get_active_breakpoints(&counts, Some(&self.params));
+        for (_, (_, bp)) in active {
+            let Some(cid) = &bp.grant_choice_id else { continue };
+            let shown_flag = format!("__choice_shown:{cid}");
+            if flags.contains(&shown_flag) || pending_ids.contains(cid) {
+                continue;
+            }
+            let choice = match cid.as_str() {
+                "wind_scroll_4" => Some(PendingChoice {
+                    id: cid.clone(),
+                    title: "Choose a Wind Scroll".into(),
+                    options: vec![
+                        ChoiceOption {
+                            label: "Scroll of Tempest".into(),
+                            description: "+35 AD, +35 SP, +25% AS, +250 HP".into(),
+                            kind: ChoiceOptionKind::GrantItem { item_type: "scroll_of_tempest".into() },
+                        },
+                        ChoiceOption {
+                            label: "Scroll of Ascension".into(),
+                            description: "+25 AD, +25 SP. Raises your max level to 11!".into(),
+                            kind: ChoiceOptionKind::GrantItem { item_type: "scroll_of_ascension".into() },
+                        },
+                    ],
+                }),
+                "sound_director_band" => {
+                    let mut opts: Vec<ChoiceOption> = self
+                        .params
+                        .trait_definitions
+                        .values()
+                        .filter(|d| !d.is_unique)
+                        .map(|d| ChoiceOption {
+                            label: d.name.clone(),
+                            description: format!("Feature {} on your Sound Director", d.name),
+                            kind: ChoiceOptionKind::SelectFeaturedTrait {
+                                trait_key: d.trait_type.as_str().to_string(),
+                            },
+                        })
+                        .collect();
+                    opts.sort_by(|a, b| a.label.cmp(&b.label));
+                    Some(PendingChoice {
+                        id: cid.clone(),
+                        title: "Feature a Band".into(),
+                        options: opts,
+                    })
+                }
+                _ => None,
+            };
+            if let Some(c) = choice {
+                let mut pb = player.borrow_mut();
+                pb.flags.insert(shown_flag);
+                pb.pending_choices.push(c);
+            }
+        }
+    }
+
+    pub fn maybe_enqueue_periodic_choices(&mut self, pid: i32) {
+        use crate::dto::{ChoiceOption, ChoiceOptionKind, PendingChoice};
+        if self.current_round <= 0 || self.current_round % 4 != 0 {
+            return;
+        }
+        let player = self.get_player(pid);
+        let (board_units, bling, has_cashout) = {
+            let pb = player.borrow();
+            (
+                pb.units_on_board.values().flatten().cloned().collect::<Vec<_>>(),
+                pb.trait_counters.get("bling").copied().unwrap_or(0.0),
+                pb.pending_choices.iter().any(|c| c.id == "prism_edge_cashout"),
+            )
+        };
+        if bling < 20.0 || has_cashout {
+            return;
+        }
+        let counts = traits::count_traits(&board_units, Some(&self.params));
+        let pe = traits::TraitType::new("prism_edge");
+        let active = counts.get(&pe).copied().unwrap_or(0) >= 3;
+        if active {
+            let est_gold = (bling * 0.15).round() as i32;
+            let comps = (bling / 120.0).floor() as i32;
+            player.borrow_mut().pending_choices.push(PendingChoice {
+                id: "prism_edge_cashout".into(),
+                title: format!("Prism Edge ({:.0} Bling)", bling),
+                options: vec![
+                    ChoiceOption {
+                        label: format!("Cash Out (+{est_gold}g, +{comps} comp)"),
+                        description: "Convert your accumulated Bling into loot now.".into(),
+                        kind: ChoiceOptionKind::CashoutCounter {
+                            counter_key: "bling".into(),
+                            gold_per_unit: 0.15,
+                            bonus_components: comps,
+                        },
+                    },
+                    ChoiceOption {
+                        label: "Keep Rising".into(),
+                        description: "Keep building Bling for a bigger payout later.".into(),
+                        kind: ChoiceOptionKind::KeepRising,
+                    },
+                ],
+            });
+        }
+    }
+
     fn reset_player_board_for_next_round(&mut self, player_id: i32) {
         let player = self.get_player(player_id);
         let board = self.get_board(player_id);
@@ -2759,6 +3177,8 @@ impl PvPGameManager {
                         to_position: a.to_position,
                         equip_item: remap_item(&a.equip_item),
                         equip_target_unit: remap_unit(&a.equip_target_unit),
+                        choice_index: a.choice_index,
+                        mixer_allocation: a.mixer_allocation,
                     });
                 }
             }

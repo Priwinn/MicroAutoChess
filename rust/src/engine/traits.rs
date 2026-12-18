@@ -186,6 +186,18 @@ pub struct TraitGrantedToken {
     pub placement: TokenPlacement,
 }
 
+/// Cell-level hex overlay marker maintained in `Player.hex_overlays` while this breakpoint is active.
+/// Unlike tokens, units can be placed directly *on* the hex overlay.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraitGrantedHexOverlay {
+    pub tag: String,
+    #[serde(default = "default_one_i32")]
+    pub count: i32,
+    #[serde(default)]
+    pub placement: TokenPlacement,
+}
+
 /// One reward threshold step on a trait's persistent `Player.trait_counters` track.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -227,6 +239,11 @@ pub struct RewardTrackDefinition {
     /// Optional: require a specific player counter threshold to raise this trait's effective tier (e.g. `[1.0, 4.0]`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tier_override_thresholds: Vec<f64>,
+    /// Optional alternate-side (when `win_loss_forbid_flag` is SET) flat delta on loss, plus per-loss streak bonus.
+    pub alt_side_on_loss_delta: f64,
+    pub alt_side_loss_streak_bonus: f64,
+    /// Optional alternate-side fractional decay applied to the counter on win (e.g. `0.20` loses 20%).
+    pub alt_side_win_pct_decay: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -250,6 +267,17 @@ pub struct TraitBreakpoint {
     /// Draggable 0-slot board tokens maintained on the board while this breakpoint is active.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub granted_tokens: Vec<TraitGrantedToken>,
+    /// Cell-level hex overlay markers maintained in `Player.hex_overlays` while this breakpoint is active.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub granted_hex_overlays: Vec<TraitGrantedHexOverlay>,
+    /// Optional Decibel mixer point budget (e.g. `10/16/18`) and multiplier (e.g. `1.0/1.0/1.5`).
+    #[serde(default)]
+    pub mixer_budget: i32,
+    #[serde(default)]
+    pub mixer_mult: f64,
+    /// Optional one-time Armory choice prompt ID triggered when this breakpoint activates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant_choice_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -401,6 +429,11 @@ pub fn unit_traits_with_items(u: &UnitRef, gp: Option<&crate::params::GameParams
             if !out.contains(&gt) {
                 out.push(gt);
             }
+        }
+    }
+    for bt in &b.bonus_traits {
+        if !out.contains(bt) {
+            out.push(*bt);
         }
     }
     out
@@ -635,6 +668,7 @@ pub fn recalculate_trait_bonuses(player: &PlayerRef) {
     remove_trait_effects(&all_units);
     if !board_units.is_empty() {
         apply_trait_bonuses(&board_units, team, Some(&gp));
+        apply_mixer_bonuses(player);
     }
     for u in &all_units {
         let mh = u.borrow().get_max_health();
@@ -863,6 +897,174 @@ pub fn reconcile_trait_tokens(
             }
             if !placed {
                 break;
+            }
+        }
+    }
+}
+
+/// Active Decibel mixer budget & multiplier for `player` (0 if no mixer trait is active).
+pub fn active_mixer_budget(player: &PlayerRef) -> (i32, f64, Option<TraitType>) {
+    let (gp, board_units) = {
+        let p = player.borrow();
+        (p.params.clone(), p.units_on_board.values().flatten().cloned().collect::<Vec<_>>())
+    };
+    let counts = count_traits(&board_units, Some(&gp));
+    let active = get_active_breakpoints(&counts, Some(&gp));
+    for (tt, (_, bp)) in active {
+        if bp.mixer_budget > 0 {
+            let mult = if bp.mixer_mult > 0.0 { bp.mixer_mult } else { 1.0 };
+            return (bp.mixer_budget, mult, Some(tt));
+        }
+    }
+    (0, 1.0, None)
+}
+
+/// Apply `Player.mixer_allocation` (`[AD, SP, AS%, Armor/MR]`) for any active mixer trait breakpoint.
+/// Trait owners receive 100% × `mixer_mult`; all other allies receive 50% × `mixer_mult`.
+pub fn apply_mixer_bonuses(player: &PlayerRef) {
+    let board_units: Vec<UnitRef> = player
+        .borrow()
+        .units_on_board
+        .values()
+        .flatten()
+        .cloned()
+        .collect();
+    // Always clear previous mixer buffs first so calling from CombatEngine::new is idempotent.
+    for u in &board_units {
+        u.borrow_mut().active_status_effects.retain(|e| e.name != "Trait:Mixer");
+    }
+    let (budget, mult, Some(mixer_tt)) = active_mixer_budget(player) else { return };
+    let (gp, team, mut alloc) = {
+        let p = player.borrow();
+        (p.params.clone(), p.team, p.mixer_allocation)
+    };
+    for v in &mut alloc {
+        *v = (*v).max(0);
+    }
+    let sum: i32 = alloc.iter().sum();
+    if sum == 0 || sum > budget {
+        // Default balanced split when unset or over-budget after dropping a tier.
+        let base = budget / 4;
+        let rem = budget % 4;
+        alloc = [base, base, base, base];
+        for i in 0..(rem as usize) {
+            alloc[i] += 1;
+        }
+    }
+    let channels: [(StatType, f64); 5] = [
+        (StatType::AD, alloc[0] as f64),
+        (StatType::SPELL_POWER, alloc[1] as f64),
+        (StatType::ATTACK_SPEED, alloc[2] as f64 * 0.01),
+        (StatType::DEFENSE, alloc[3] as f64),
+        (StatType::RESISTANCE, alloc[3] as f64),
+    ];
+    for u in &board_units {
+        if !u.borrow().is_alive() || u.borrow().is_placeable_token() {
+            continue;
+        }
+        let is_owner = unit_traits_with_items(u, Some(&gp)).contains(&mixer_tt);
+        let scale = mult * if is_owner { 1.0 } else { 0.5 };
+        for (stat, val) in channels {
+            if val <= 0.0 {
+                continue;
+            }
+            let eff = crate::status::StatusEffect::create_stat_buff(
+                "Trait:Mixer",
+                -1,
+                team,
+                stat,
+                val * scale,
+                crate::status::StatusEffect::PERMANENT_DURATION,
+                false,
+                false,
+            )
+            .with_tags(&[StatusTag::Trait]);
+            u.borrow_mut().active_status_effects.push(eff);
+        }
+    }
+}
+
+/// Synchronize cell-level hex overlay markers (`TraitBreakpoint.granted_hex_overlays`)
+/// in `Player.hex_overlays`. Units can stand directly on these hexes.
+pub fn reconcile_trait_hex_overlays(
+    player: &PlayerRef,
+    board: &crate::BoardRef,
+    mut rng: Option<&mut crate::rng::DeterministicRandom>,
+) {
+    let (gp, team, board_units) = {
+        let p = player.borrow();
+        (p.params.clone(), p.team, p.units_on_board.values().flatten().cloned().collect::<Vec<_>>())
+    };
+    let counts = count_traits(&board_units, Some(&gp));
+    let active = get_active_breakpoints(&counts, Some(&gp));
+    let mut desired: std::collections::BTreeMap<String, (i32, TokenPlacement)> =
+        std::collections::BTreeMap::new();
+    for (_, (_, bp)) in &active {
+        for go in &bp.granted_hex_overlays {
+            if go.count > 0 {
+                let e = desired.entry(go.tag.clone()).or_insert((0, go.placement));
+                e.0 += go.count;
+                e.1 = go.placement;
+            }
+        }
+    }
+    let mut existing: std::collections::BTreeMap<String, Vec<crate::Pos>> =
+        std::collections::BTreeMap::new();
+    for (&pos, tag) in &player.borrow().hex_overlays {
+        existing.entry(tag.clone()).or_default().push(pos);
+    }
+    {
+        let mut pb = player.borrow_mut();
+        for (tag, list) in existing.iter_mut() {
+            list.sort();
+            let want = desired.get(tag).map(|(c, _)| *c).unwrap_or(0).max(0) as usize;
+            while list.len() > want {
+                if let Some(pos) = list.pop() {
+                    pb.hex_overlays.remove(&pos);
+                }
+            }
+        }
+    }
+    let (width, height, owned_positions) = {
+        let b = board.borrow();
+        (b.width, b.height, b.get_initial_positions(team))
+    };
+    let back_row = if team == Team::TEAM_1 { 0 } else { (height - 1).max(0) };
+    let mut fallback = owned_positions;
+    fallback.sort_by_key(|&(col, row)| ((row - back_row).abs(), col));
+    for (tag, (want, placement)) in desired {
+        let have = existing.get(&tag).map(|v| v.len() as i32).unwrap_or(0);
+        if have >= want {
+            continue;
+        }
+        for _ in have..want {
+            let mut order: Vec<crate::Pos> = Vec::new();
+            if placement == TokenPlacement::RandomBackCorner && width > 0 {
+                let left = (0, back_row);
+                let right = ((width - 1).max(0), back_row);
+                let pick_right = match rng.as_deref_mut() {
+                    Some(r) => r.next_int(2) == 1,
+                    None => (player.borrow().player_id.unsigned_abs() % 2) == 1,
+                };
+                if pick_right {
+                    order.push(right);
+                    order.push(left);
+                } else {
+                    order.push(left);
+                    order.push(right);
+                }
+            }
+            for &p in &fallback {
+                if !order.contains(&p) {
+                    order.push(p);
+                }
+            }
+            let mut pb = player.borrow_mut();
+            for pos in order {
+                if !pb.hex_overlays.contains_key(&pos) {
+                    pb.hex_overlays.insert(pos, tag.clone());
+                    break;
+                }
             }
         }
     }

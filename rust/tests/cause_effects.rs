@@ -133,6 +133,10 @@ fn set_quickblade_special_effects(gp: &mut GameParams, specials: Vec<TraitSpecia
         per_member_owner_extra_mult: 0.0,
         granted_selectors: Vec::new(),
         granted_tokens: Vec::new(),
+        granted_hex_overlays: Vec::new(),
+        mixer_budget: 0,
+        mixer_mult: 0.0,
+        grant_choice_id: None,
     }];
 }
 

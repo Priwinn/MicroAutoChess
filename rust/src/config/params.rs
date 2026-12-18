@@ -978,6 +978,18 @@ pub struct PveRoundConfig {
     pub components: i32,
 }
 
+/// Per-match random trait assignment (e.g. assigning `guest_feature` to 5 random champions per match).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RandomTraitAssignment {
+    pub trait_key: String,
+    pub count: usize,
+}
+
+fn default_xp_for_level_11() -> i32 {
+    84
+}
+
 /// Mirrors the C# `GameParams` config schema (camelCase JSON keys, enum
 /// names as strings, `boardSize: [width, height]`). Defaults are composed at
 /// build time from the canonical Hydra YAML under `configs/conf/game/**`.
@@ -1030,6 +1042,12 @@ pub struct GameParams {
     pub star_spell_fallback_multiplier: f64,
     /// Cost multiplier per star above 1 (3 copies combine; auto-battler: 3).
     pub star_cost_multiplier: i32,
+    /// XP required to advance from level 10 to level 11 when a player has `bonus_max_level >= 1`.
+    #[serde(default = "default_xp_for_level_11")]
+    pub xp_for_level_11: i32,
+    /// Optional per-match random trait assignment applied in `PvPGameManager::new`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub random_trait_assignment: Option<RandomTraitAssignment>,
     /// Maximum star level a unit can merge up to (default `3`; set `4` for 4-star ascension).
     #[serde(default = "default_max_star_level")]
     pub max_star_level: i32,
@@ -1218,6 +1236,10 @@ impl GameParams {
         root.insert("maxStarLevel".to_string(), serde_json::json!(4));
         root.insert("starHealthMultipliers".to_string(), serde_json::json!([1.0, 1.8, 3.24, 5.83]));
         root.insert("starAttackMultipliers".to_string(), serde_json::json!([1.0, 1.5, 2.25, 3.38]));
+        root.insert(
+            "randomTraitAssignment".to_string(),
+            serde_json::json!({ "traitKey": "guest_feature", "count": 5 }),
+        );
         let gp: GameParams =
             serde_json::from_value(merged).map_err(|e| format!("invalid 19_2 roster config: {e}"))?;
         gp.validate()?;

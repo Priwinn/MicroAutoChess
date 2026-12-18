@@ -34,6 +34,8 @@ pub enum PlayerActionType {
     BUY_EXPERIENCE,
     LOCK_SHOP,
     EQUIP_ITEM,
+    PICK_CHOICE,
+    SET_MIXER,
 }
 
 #[derive(Debug)]
@@ -46,6 +48,8 @@ pub struct PlayerAction {
     pub to_position: Option<Pos>,
     pub equip_item: Option<ItemRef>,
     pub equip_target_unit: Option<UnitRef>,
+    pub choice_index: Option<usize>,
+    pub mixer_allocation: Option<[i32; 4]>,
 }
 
 impl PlayerAction {
@@ -59,7 +63,21 @@ impl PlayerAction {
             to_position: None,
             equip_item: None,
             equip_target_unit: None,
+            choice_index: None,
+            mixer_allocation: None,
         }
+    }
+
+    pub fn pick_choice(player_id: i32, choice_index: usize) -> Self {
+        let mut a = Self::new(player_id, PlayerActionType::PICK_CHOICE);
+        a.choice_index = Some(choice_index);
+        a
+    }
+
+    pub fn set_mixer(player_id: i32, mixer_allocation: [i32; 4]) -> Self {
+        let mut a = Self::new(player_id, PlayerActionType::SET_MIXER);
+        a.mixer_allocation = Some(mixer_allocation);
+        a
     }
 }
 
@@ -89,6 +107,8 @@ pub enum DtoActionType {
     BUY_EXPERIENCE,
     LOCK_SHOP,
     EQUIP_ITEM,
+    PICK_CHOICE,
+    SET_MIXER,
 }
 
 /// Serializable player action: units by position [x,y] (bench [-team, idx]),
@@ -107,33 +127,80 @@ pub struct PlayerActionDto {
     pub to: Option<[i32; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_index: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice_index: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mixer_allocation: Option<[i32; 4]>,
 }
 
 impl PlayerActionDto {
     pub fn done(player_id: i32) -> Self {
-        Self { player_id, action_type: DtoActionType::DONE, shop_index: None, from: None, to: None, item_index: None }
+        Self { player_id, action_type: DtoActionType::DONE, shop_index: None, from: None, to: None, item_index: None, choice_index: None, mixer_allocation: None }
     }
     pub fn buy(player_id: i32, shop_index: i32) -> Self {
-        Self { player_id, action_type: DtoActionType::BUY_UNIT, shop_index: Some(shop_index), from: None, to: None, item_index: None }
+        Self { player_id, action_type: DtoActionType::BUY_UNIT, shop_index: Some(shop_index), from: None, to: None, item_index: None, choice_index: None, mixer_allocation: None }
     }
     pub fn reroll(player_id: i32) -> Self {
-        Self { player_id, action_type: DtoActionType::REROLL_SHOP, shop_index: None, from: None, to: None, item_index: None }
+        Self { player_id, action_type: DtoActionType::REROLL_SHOP, shop_index: None, from: None, to: None, item_index: None, choice_index: None, mixer_allocation: None }
     }
     pub fn buy_experience(player_id: i32) -> Self {
-        Self { player_id, action_type: DtoActionType::BUY_EXPERIENCE, shop_index: None, from: None, to: None, item_index: None }
+        Self { player_id, action_type: DtoActionType::BUY_EXPERIENCE, shop_index: None, from: None, to: None, item_index: None, choice_index: None, mixer_allocation: None }
     }
     pub fn lock_shop(player_id: i32) -> Self {
-        Self { player_id, action_type: DtoActionType::LOCK_SHOP, shop_index: None, from: None, to: None, item_index: None }
+        Self { player_id, action_type: DtoActionType::LOCK_SHOP, shop_index: None, from: None, to: None, item_index: None, choice_index: None, mixer_allocation: None }
     }
     pub fn sell(player_id: i32, unit_pos: Pos) -> Self {
-        Self { player_id, action_type: DtoActionType::SELL_UNIT, shop_index: None, from: Some([unit_pos.0, unit_pos.1]), to: None, item_index: None }
+        Self { player_id, action_type: DtoActionType::SELL_UNIT, shop_index: None, from: Some([unit_pos.0, unit_pos.1]), to: None, item_index: None, choice_index: None, mixer_allocation: None }
     }
     pub fn move_unit(player_id: i32, from: Pos, to: Pos) -> Self {
-        Self { player_id, action_type: DtoActionType::MOVE_UNIT, shop_index: None, from: Some([from.0, from.1]), to: Some([to.0, to.1]), item_index: None }
+        Self { player_id, action_type: DtoActionType::MOVE_UNIT, shop_index: None, from: Some([from.0, from.1]), to: Some([to.0, to.1]), item_index: None, choice_index: None, mixer_allocation: None }
     }
     pub fn equip(player_id: i32, inventory_index: i32, unit_pos: Pos) -> Self {
-        Self { player_id, action_type: DtoActionType::EQUIP_ITEM, shop_index: None, from: Some([unit_pos.0, unit_pos.1]), to: None, item_index: Some(inventory_index) }
+        Self { player_id, action_type: DtoActionType::EQUIP_ITEM, shop_index: None, from: Some([unit_pos.0, unit_pos.1]), to: None, item_index: Some(inventory_index), choice_index: None, mixer_allocation: None }
     }
+    pub fn pick_choice(player_id: i32, choice_index: usize) -> Self {
+        Self { player_id, action_type: DtoActionType::PICK_CHOICE, shop_index: None, from: None, to: None, item_index: None, choice_index: Some(choice_index), mixer_allocation: None }
+    }
+    pub fn set_mixer(player_id: i32, allocation: [i32; 4]) -> Self {
+        Self { player_id, action_type: DtoActionType::SET_MIXER, shop_index: None, from: None, to: None, item_index: None, choice_index: None, mixer_allocation: Some(allocation) }
+    }
+}
+
+/// Outcome of picking one option inside an Armory/choice modal (`PendingChoice`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE", rename_all_fields = "camelCase")]
+pub enum ChoiceOptionKind {
+    CashoutCounter {
+        counter_key: String,
+        gold_per_unit: f64,
+        bonus_components: i32,
+    },
+    KeepRising,
+    GrantItem { item_type: String },
+    SelectFeaturedTrait { trait_key: String },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChoiceOption {
+    pub label: String,
+    pub description: String,
+    pub kind: ChoiceOptionKind,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingChoice {
+    pub id: String,
+    pub title: String,
+    pub options: Vec<ChoiceOption>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HexOverlaySnapshot {
+    pub position: [i32; 2],
+    pub tag: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -163,6 +230,10 @@ pub struct ShopSlotSnapshot {
     pub is_empty: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_name: Option<String>,
     pub level: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rarity: Option<String>,
@@ -247,6 +318,16 @@ pub struct Observation {
     /// Carousel draft state; only present during the CAROUSEL phase.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub carousel: Option<CarouselSnapshot>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_choices: Vec<PendingChoice>,
+    #[serde(default)]
+    pub mixer_allocation: [i32; 4],
+    #[serde(default)]
+    pub mixer_budget: i32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hex_overlays: Vec<HexOverlaySnapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub featured_band: Option<String>,
 }
 
 /// Live view handed to in-engine AI players (C# PlayerGameState equivalent).

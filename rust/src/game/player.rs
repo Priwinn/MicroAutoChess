@@ -70,6 +70,13 @@ impl ComponentBag {
     }
 }
 
+/// Unified view of a single shop slot (either a unit or a special shop item).
+#[derive(Clone, Debug)]
+pub enum ShopOffer {
+    Unit(UnitRef),
+    Item { item_type: ItemType, cost: i32 },
+}
+
 /// Player state. The C# legacy helpers that bypass SharedUnitBag
 /// (GenerateShop/RerollShop with a static unseeded Random) are intentionally
 /// omitted; Manager/shop flows use SharedUnitBag like the C# PvP path.
@@ -85,6 +92,8 @@ pub struct Player {
     pub win_streak: i32,
     pub loss_streak: i32,
     pub shop_units: Vec<Option<UnitRef>>,
+    /// Parallel item offers mixed into shop slots (when `Some`, the matching `shop_units[i]` is `None`).
+    pub shop_item_offers: Vec<Option<(ItemType, i32)>>,
     pub rerolls_this_turn: i32,
     /// Monotonic counter incremented whenever a unit is placed from bench onto the board
     /// (used for TFT's "last placed from bench" strongest-unit tiebreaker).
@@ -100,6 +109,16 @@ pub struct Player {
     pub flags: std::collections::BTreeSet<String>,
     /// Persistent per-player numeric counters (e.g. `"collab_inspirations"`, shared reward tracks).
     pub trait_counters: BTreeMap<String, f64>,
+    /// Cell-level hex overlay tags (e.g. `"spotlight_hex"` at a random back corner); units may stand directly on them.
+    pub hex_overlays: BTreeMap<Pos, String>,
+    /// Bonus max player level granted by equipped special items (e.g. `+1` for Level 11).
+    pub bonus_max_level: i32,
+    /// Queued Armory/choice modal prompts awaiting `PICK_CHOICE`.
+    pub pending_choices: Vec<crate::dto::PendingChoice>,
+    /// Decibel mixer allocation across 4 stat channels `[AD, SP, AS, Armor/MR]`.
+    pub mixer_allocation: [i32; 4],
+    /// Currently featured band trait chosen by a Producer-style Armory prompt.
+    pub featured_band: Option<crate::traits::TraitType>,
 }
 
 pub fn ptr_key_unit(u: &UnitRef) -> usize {
@@ -128,6 +147,7 @@ impl Player {
             win_streak: 0,
             loss_streak: 0,
             shop_units: vec![None; 5],
+            shop_item_offers: vec![None; 5],
             rerolls_this_turn: 0,
             next_placed_order: 1,
             bench,
@@ -137,6 +157,11 @@ impl Player {
             unlocked_units: std::collections::BTreeSet::new(),
             flags: std::collections::BTreeSet::new(),
             trait_counters: BTreeMap::new(),
+            hex_overlays: BTreeMap::new(),
+            bonus_max_level: 0,
+            pending_choices: Vec::new(),
+            mixer_allocation: [0; 4],
+            featured_band: None,
             params: params.clone(),
         };
         let max_units = p.max_units_on_board;
@@ -234,9 +259,24 @@ impl Player {
         false
     }
 
+    pub fn effective_max_level(&self) -> i32 {
+        self.params.max_level() + self.bonus_max_level.max(0)
+    }
+
+    pub fn shop_offer(&self, idx: usize) -> Option<ShopOffer> {
+        if let Some(Some((it, cost))) = self.shop_item_offers.get(idx) {
+            return Some(ShopOffer::Item { item_type: *it, cost: *cost });
+        }
+        if let Some(Some(u)) = self.shop_units.get(idx) {
+            return Some(ShopOffer::Unit(u.clone()));
+        }
+        None
+    }
+
     pub fn gain_experience(&mut self, amount: i32) {
         self.experience += amount;
-        while self.level < self.params.max_level() {
+        let cap = self.effective_max_level();
+        while self.level < cap {
             let needed = self.xp_to_next_level();
             if needed <= 0 || self.experience < needed {
                 break;
@@ -245,16 +285,23 @@ impl Player {
             self.level += 1;
             self.max_units_on_board = self.level;
         }
-        if self.level >= self.params.max_level() {
+        if self.level >= cap {
             self.experience = 0;
         }
     }
 
     pub fn xp_to_next_level(&self) -> i32 {
-        if self.level >= self.params.max_level() {
+        if self.level >= self.effective_max_level() {
             return 0;
         }
-        self.params.xp_per_level[self.level as usize]
+        let idx = self.level as usize;
+        if idx < self.params.xp_per_level.len() {
+            let v = self.params.xp_per_level[idx];
+            if v > 0 {
+                return v;
+            }
+        }
+        self.params.xp_for_level_11.max(1)
     }
 
     pub fn take_damage(&mut self, damage: i32) {
@@ -369,6 +416,7 @@ impl Player {
             win_streak,
             loss_streak,
             shop_units: Vec::new(),
+            shop_item_offers: Vec::new(),
             rerolls_this_turn: rerolls,
             next_placed_order,
             params,
@@ -379,10 +427,21 @@ impl Player {
             unlocked_units,
             flags,
             trait_counters,
+            hex_overlays: BTreeMap::new(),
+            bonus_max_level: 0,
+            pending_choices: Vec::new(),
+            mixer_allocation: [0; 4],
+            featured_band: None,
         }));
         {
             let p = player.borrow();
             let mut nb = np.borrow_mut();
+            nb.hex_overlays = p.hex_overlays.clone();
+            nb.bonus_max_level = p.bonus_max_level;
+            nb.pending_choices = p.pending_choices.clone();
+            nb.mixer_allocation = p.mixer_allocation;
+            nb.featured_band = p.featured_band;
+            nb.shop_item_offers = p.shop_item_offers.clone();
             for (i, u) in p.bench.iter() {
                 if let Some(u) = u {
                     let c = unit_map.get(&ptr_key_unit(u)).cloned();

@@ -84,7 +84,7 @@ fn compute_mask(match_: &HeadlessMatch, learner_seat: i32) -> String {
                     }
                 }
             }
-            DtoActionType::DONE => {}
+            DtoActionType::DONE | DtoActionType::PICK_CHOICE | DtoActionType::SET_MIXER => {}
         }
     }
     String::from_utf8(m).unwrap_or_default()

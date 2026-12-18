@@ -11,8 +11,9 @@ breakpoints:
           - kind: SUMMON_UNIT
             target: HOLDER
             summonUnitType: plume_dancer
-            summonCount: 2
+            summonCount: [2, 2, 9]
             summonInheritOwnerStats: true
+            summonCopyCombinedItems: true
             summonHpScale: 0.5
             summonAdScale: 0.3
             summonSpScale: 0.3

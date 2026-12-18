@@ -9,7 +9,7 @@ breakpoints:
         effects:
           - kind: GAIN_STAT
             target: HOLDER
-            stat: DAMAGE_REDUCTION
+            stat: ABILITY_DAMAGE_REDUCTION
             value: 0.06
             maxStacks: 1
             durationSecs: 0
@@ -22,26 +22,21 @@ breakpoints:
         effects:
           - kind: GAIN_STAT
             target: HOLDER
-            stat: DAMAGE_REDUCTION
+            stat: ABILITY_DAMAGE_REDUCTION
             value: 0.06
             maxStacks: 1
             durationSecs: 0
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
+        oncePerCombat: true
         cause:
-          kind: PASSIVE
+          kind: COMBAT_START
+          requireUnitType: velvet_arcanist
+          requireHolderStrongest: true
         effects:
-          - kind: GAIN_STAT
+          - kind: LINK_ALLY
             target: HOLDER
-            stat: DAMAGE_REDUCTION
-            value: 0.15
-            maxStacks: 1
+            linkTargetUnitType: bass_lancer
+            linkRedirectPct: 0.70
+            linkHealPartnerPct: 0.25
             durationSecs: 0
-      - scope: TRAIT_OWNERS
-        grantDurationSecs: 0
-        cause:
-          kind: DEAL_DAMAGE
-        effects:
-          - kind: HEAL_LOWEST_ALLY_PCT_DAMAGE
-            target: LOWEST_ALLY
-            value: 0.25

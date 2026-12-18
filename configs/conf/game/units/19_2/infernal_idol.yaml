@@ -1,0 +1,21 @@
+name: Infernal Idol
+symbol: InI
+roles:
+  - tank
+baseStats:
+  health: 1100
+  basicAD: 70
+  ad: 100
+  spellPower: 100
+  defense: 55
+  resistance: 55
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 80
+  baseAttackSpeed: 0.75
+  baseMoveSpeed: 2.0
+  initialMana: 20
+  spellName: infernal_slam
+traits: []
+rarity: null

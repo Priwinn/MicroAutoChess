@@ -14,17 +14,20 @@ breakpoints:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
-          kind: ON_KILL
+          kind: ENEMY_BELOW_HP
+          below:
+            stat: HEALTH
+            pct: 0.10
+          teamLimitKey: iron_metal_exec
+          teamLimit: 2
         effects:
+          - kind: EXECUTE_TARGET
+            target: TARGET
           - kind: SUMMON_UNIT
             target: HOLDER
-            summonUnitType: ensemble_minion
+            summonUnitType: iron_ghoul
             summonCount: 1
-            summonDurationSecs: 8.0
-            summonInheritOwnerStats: true
-            summonAdScale: 0.6
             summonNearTarget: true
-        oncePerCombat: true
   - requiredCount: 5
     bonuses:
       - stat: AD
@@ -39,17 +42,20 @@ breakpoints:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
-          kind: ON_KILL
+          kind: ENEMY_BELOW_HP
+          below:
+            stat: HEALTH
+            pct: 0.10
+          teamLimitKey: iron_metal_exec
+          teamLimit: 3
         effects:
+          - kind: EXECUTE_TARGET
+            target: TARGET
           - kind: SUMMON_UNIT
             target: HOLDER
-            summonUnitType: ensemble_minion
+            summonUnitType: iron_ghoul
             summonCount: 1
-            summonDurationSecs: 8.0
-            summonInheritOwnerStats: true
-            summonAdScale: 0.6
             summonNearTarget: true
-        oncePerCombat: true
   - requiredCount: 7
     bonuses:
       - stat: AD
@@ -64,13 +70,36 @@ breakpoints:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
-          kind: ON_KILL
+          kind: ENEMY_BELOW_HP
+          below:
+            stat: HEALTH
+            pct: 0.10
+          teamLimitKey: iron_metal_exec
+          teamLimitMin: 0
+          teamLimit: 1
         effects:
+          - kind: EXECUTE_TARGET
+            target: TARGET
           - kind: SUMMON_UNIT
             target: HOLDER
-            summonUnitType: ensemble_minion
+            summonUnitType: iron_maiden
             summonCount: 1
-            summonDurationSecs: 8.0
-            summonInheritOwnerStats: true
-            summonAdScale: 0.6
+            summonNearTarget: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: ENEMY_BELOW_HP
+          below:
+            stat: HEALTH
+            pct: 0.10
+          teamLimitKey: iron_metal_exec
+          teamLimitMin: 1
+          teamLimit: 4
+        effects:
+          - kind: EXECUTE_TARGET
+            target: TARGET
+          - kind: SUMMON_UNIT
+            target: HOLDER
+            summonUnitType: iron_ghoul
+            summonCount: 1
             summonNearTarget: true

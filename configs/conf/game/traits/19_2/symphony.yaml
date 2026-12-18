@@ -16,8 +16,20 @@ breakpoints:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
+          kind: AURA
+        effects:
+          - kind: GAIN_STAT
+            target: ALL_ENEMIES
+            requireTargetMark: captivated
+            stat: DAMAGE_DEALT_REDUCTION
+            value: 0.10
+            maxStacks: 1
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
           kind: EVERY_N_SECONDS
           intervalSecs: 6.0
+          requireAnyMarkedEnemy: captivated
         effects:
           - kind: GAIN_STAT
             target: HOLDER
@@ -35,14 +47,26 @@ breakpoints:
           - kind: GAIN_STAT
             target: HOLDER
             stat: DAMAGE_AMP
-            value: 0.2
+            value: 0.20
             maxStacks: 1
             durationSecs: 0
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
+          kind: AURA
+        effects:
+          - kind: GAIN_STAT
+            target: ALL_ENEMIES
+            requireTargetMark: captivated
+            stat: DAMAGE_DEALT_REDUCTION
+            value: 0.10
+            maxStacks: 1
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
           kind: EVERY_N_SECONDS
           intervalSecs: 6.0
+          requireAnyMarkedEnemy: captivated
         effects:
           - kind: GAIN_STAT
             target: HOLDER
@@ -53,11 +77,13 @@ breakpoints:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
-          kind: ON_KILL
+          kind: ENEMY_DIED
+          requireTargetMark: captivated
+          teamOncePerTarget: true
         effects:
           - kind: HEAL_SELF
             target: LOWEST_ALLY
-            valuePct: 0.1
+            valuePct: 0.10
   - requiredCount: 6
     specialEffects:
       - scope: TRAIT_OWNERS
@@ -74,8 +100,20 @@ breakpoints:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
+          kind: AURA
+        effects:
+          - kind: GAIN_STAT
+            target: ALL_ENEMIES
+            requireTargetMark: captivated
+            stat: DAMAGE_DEALT_REDUCTION
+            value: 0.10
+            maxStacks: 1
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
           kind: EVERY_N_SECONDS
           intervalSecs: 6.0
+          requireAnyMarkedEnemy: captivated
         effects:
           - kind: GAIN_STAT
             target: HOLDER
@@ -86,18 +124,17 @@ breakpoints:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
-          kind: ON_KILL
+          kind: ENEMY_DIED
+          requireTargetMark: captivated
+          teamOncePerTarget: true
         effects:
           - kind: HEAL_SELF
             target: LOWEST_ALLY
-            valuePct: 0.1
-      - scope: TRAIT_OWNERS
-        grantDurationSecs: 0
-        cause:
-          kind: ON_KILL
-          count: 6
-        effects:
+            valuePct: 0.10
           - kind: EMIT_META
             target: HOLDER
-            metaKind: gold
-            metaAmount: 2
+            metaKind: spawn_bench_unit
+            metaFromTarget: true
+            metaChance: 0.15
+            metaRequirePvp: true
+            metaAmount: 1

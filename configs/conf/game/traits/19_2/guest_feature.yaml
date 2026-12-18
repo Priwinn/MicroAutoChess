@@ -5,7 +5,7 @@ breakpoints:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
-          kind: DEAL_DAMAGE
+          kind: DAMAGE_TAKEN_OR_DEALT
           count: 8
         effects:
           - kind: GAIN_STAT
@@ -20,30 +20,20 @@ breakpoints:
             value: 12
             maxStacks: 10
             durationSecs: 0
-      - scope: TRAIT_OWNERS
-        grantDurationSecs: 0
-        cause:
-          kind: TAKE_DAMAGE
-          count: 8
-        effects:
-          - kind: GAIN_STAT
+          - kind: EMIT_META
             target: HOLDER
-            stat: AD
-            value: 12
-            maxStacks: 10
-            durationSecs: 0
-          - kind: GAIN_STAT
-            target: HOLDER
-            stat: SPELL_POWER
-            value: 12
-            maxStacks: 10
-            durationSecs: 0
+            metaKind: player_counter
+            metaKey: collab_inspirations
+            metaAmount: 1
+            metaRequirePvp: true
+            metaThresholdValue: 7
+            metaOnThresholdTraitCopy: guest_feature
   - requiredCount: 5
     specialEffects:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
-          kind: DEAL_DAMAGE
+          kind: DAMAGE_TAKEN_OR_DEALT
           count: 8
         effects:
           - kind: GAIN_STAT
@@ -58,21 +48,11 @@ breakpoints:
             value: 22
             maxStacks: 10
             durationSecs: 0
-      - scope: TRAIT_OWNERS
-        grantDurationSecs: 0
-        cause:
-          kind: TAKE_DAMAGE
-          count: 8
-        effects:
-          - kind: GAIN_STAT
+          - kind: EMIT_META
             target: HOLDER
-            stat: AD
-            value: 22
-            maxStacks: 10
-            durationSecs: 0
-          - kind: GAIN_STAT
-            target: HOLDER
-            stat: SPELL_POWER
-            value: 22
-            maxStacks: 10
-            durationSecs: 0
+            metaKind: player_counter
+            metaKey: collab_inspirations
+            metaAmount: 1
+            metaRequirePvp: true
+            metaThresholdValue: 7
+            metaOnThresholdTraitCopy: guest_feature

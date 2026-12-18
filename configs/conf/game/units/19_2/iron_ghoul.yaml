@@ -1,0 +1,21 @@
+name: Iron Ghoul
+symbol: IrG
+roles:
+  - fighter
+baseStats:
+  health: 550
+  basicAD: 55
+  ad: 100
+  spellPower: 100
+  defense: 30
+  resistance: 30
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 0
+  baseAttackSpeed: 1.0
+  baseMoveSpeed: 2.6
+  initialMana: 0
+  spellName: ghoul_claw
+traits: []
+rarity: null

@@ -1,0 +1,15 @@
+name: Ghoul Claw
+description: Relentlessly strikes nearby enemies with basic attacks.
+spellDelaySecs: 0.0
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects: []
+visual:
+  projectile: false
+  showBurst: false
+  burstAnchor: SOURCE
+  burstRadius: 1.0
+  burstAlpha: 0.25
+  color: [110, 210, 150]

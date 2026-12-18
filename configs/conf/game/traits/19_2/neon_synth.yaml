@@ -13,6 +13,7 @@ breakpoints:
         effects:
           - kind: SHIELD_SELF
             target: HOLDER
-            valuePct: 0.4
+            valuePct: 0.40
+            useHealShieldReceived: true
             durationSecs: 4.0
         oncePerCombat: true

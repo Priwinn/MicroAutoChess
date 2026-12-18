@@ -3,12 +3,22 @@ breakpoints:
   - requiredCount: 2
     bonuses:
       - stat: AD
-        value: 22
+        value: 12
         isMultiplicative: false
         scope: TRAIT_OWNERS
+      - stat: AD
+        value: 20
+        isMultiplicative: false
+        scope: TOP_N_ITEMS_OWNERS
+        topN: 1
   - requiredCount: 4
     bonuses:
       - stat: AD
-        value: 42
+        value: 12
         isMultiplicative: false
         scope: TRAIT_OWNERS
+      - stat: AD
+        value: 40
+        isMultiplicative: false
+        scope: TOP_N_ITEMS_OWNERS
+        topN: 2

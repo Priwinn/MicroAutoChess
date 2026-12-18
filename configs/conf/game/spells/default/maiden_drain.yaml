@@ -1,0 +1,20 @@
+name: Maiden Drain
+description: Drains the target for {damage} magic damage, healing for 25% of damage dealt.
+spellDelaySecs: 0.2
+range: 2
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [220, 330, 520]
+    healPctOfDamage: 0.25
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.2
+  burstAlpha: 0.45
+  color: [70, 200, 160]

@@ -1,0 +1,27 @@
+name: Infernal Slam
+description: Slams the target for {damage} magic damage. At 5+ Heavy Chord, also unleashes a massive blast in a 4-hex line.
+spellDelaySecs: 0.25
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [180, 260, 400]
+  - kind: DAMAGE
+    target: ENEMIES_IN_LINE
+    radius: 4
+    lineWidth: 1.4
+    requireTrait: heavy_chord
+    requireTraitTier: 3
+    damageType: MAGICAL
+    spellPowerBase: [260, 390, 620]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.8
+  burstAlpha: 0.55
+  color: [235, 85, 45]

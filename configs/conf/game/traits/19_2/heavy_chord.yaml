@@ -1,30 +1,20 @@
 name: Heavy Chord
 breakpoints:
   - requiredCount: 3
-    bonuses:
-      - stat: AD
-        value: 0
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
-      - stat: SPELL_POWER
-        value: 0
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
     specialEffects:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
+        oncePerCombat: true
         cause:
           kind: COMBAT_START
+          teamLimitKey: heavy_chord_idol
+          teamLimit: 1
         effects:
           - kind: SUMMON_UNIT
             target: HOLDER
-            summonUnitType: ensemble_minion
+            summonUnitType: infernal_idol
             summonCount: 1
-            summonDurationSecs: 20.0
-            summonInheritOwnerStats: true
-            summonHpScale: 0.8
-            summonAdScale: 0.8
-        oncePerCombat: true
+            summonScaleByTraitStars: heavy_chord
   - requiredCount: 4
     bonuses:
       - stat: AD
@@ -38,18 +28,26 @@ breakpoints:
     specialEffects:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
+        oncePerCombat: true
         cause:
           kind: COMBAT_START
+          teamLimitKey: heavy_chord_idol
+          teamLimit: 1
         effects:
           - kind: SUMMON_UNIT
             target: HOLDER
-            summonUnitType: ensemble_minion
+            summonUnitType: infernal_idol
             summonCount: 1
-            summonDurationSecs: 20.0
-            summonInheritOwnerStats: true
-            summonHpScale: 1.0
-            summonAdScale: 1.0
-        oncePerCombat: true
+            summonScaleByTraitStars: heavy_chord
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: DEAL_DAMAGE
+        effects:
+          - kind: HEAL_LOWEST_ALLY_PCT_DAMAGE
+            target: HOLDER
+            healUnitType: infernal_idol
+            valuePct: 0.10
   - requiredCount: 5
     bonuses:
       - stat: AD
@@ -63,18 +61,26 @@ breakpoints:
     specialEffects:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
+        oncePerCombat: true
         cause:
           kind: COMBAT_START
+          teamLimitKey: heavy_chord_idol
+          teamLimit: 1
         effects:
           - kind: SUMMON_UNIT
             target: HOLDER
-            summonUnitType: ensemble_minion
+            summonUnitType: infernal_idol
             summonCount: 1
-            summonDurationSecs: 20.0
-            summonInheritOwnerStats: true
-            summonHpScale: 1.3
-            summonAdScale: 1.2
-        oncePerCombat: true
+            summonScaleByTraitStars: heavy_chord
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: DEAL_DAMAGE
+        effects:
+          - kind: HEAL_LOWEST_ALLY_PCT_DAMAGE
+            target: HOLDER
+            healUnitType: infernal_idol
+            valuePct: 0.10
   - requiredCount: 7
     bonuses:
       - stat: AD
@@ -88,18 +94,26 @@ breakpoints:
     specialEffects:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
+        oncePerCombat: true
         cause:
           kind: COMBAT_START
+          teamLimitKey: heavy_chord_idol
+          teamLimit: 1
         effects:
           - kind: SUMMON_UNIT
             target: HOLDER
-            summonUnitType: ensemble_minion
+            summonUnitType: infernal_idol
             summonCount: 1
-            summonDurationSecs: 20.0
-            summonInheritOwnerStats: true
-            summonHpScale: 1.8
-            summonAdScale: 1.6
-        oncePerCombat: true
+            summonScaleByTraitStars: heavy_chord
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: DEAL_DAMAGE
+        effects:
+          - kind: HEAL_LOWEST_ALLY_PCT_DAMAGE
+            target: HOLDER
+            healUnitType: infernal_idol
+            valuePct: 0.10
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
@@ -110,4 +124,4 @@ breakpoints:
             target: N_NEAREST_ENEMIES
             maxTargets: 2
             damageType: MAGICAL
-            spellPowerBase: 120
+            spellPowerBase: 140

@@ -1,0 +1,21 @@
+name: Iron Maiden
+symbol: IrM
+roles:
+  - tank
+baseStats:
+  health: 1600
+  basicAD: 85
+  ad: 100
+  spellPower: 100
+  defense: 65
+  resistance: 65
+  range: 2
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 60
+  baseAttackSpeed: 0.85
+  baseMoveSpeed: 2.2
+  initialMana: 20
+  spellName: maiden_drain
+traits: []
+rarity: null

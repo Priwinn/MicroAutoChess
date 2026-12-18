@@ -10,8 +10,8 @@ breakpoints:
         effects:
           - kind: GAIN_STAT
             target: HOLDER
-            stat: MANA_REGEN
-            value: 1.5
+            stat: MAX_MANA_PCT
+            value: -0.08
             maxStacks: 1
             durationSecs: 0
   - requiredCount: 5
@@ -23,12 +23,13 @@ breakpoints:
         effects:
           - kind: GAIN_STAT
             target: HOLDER
-            stat: MANA_REGEN
-            value: 1.5
+            stat: MAX_MANA_PCT
+            value: -0.08
             maxStacks: 1
             durationSecs: 0
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
+        oncePerCombat: true
         cause:
           kind: COMBAT_START
         effects:
@@ -36,7 +37,16 @@ breakpoints:
             target: HOLDER
             valuePct: 0.12
             durationSecs: 8.0
-        oncePerCombat: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: AT_SECONDS
+          atSecs: 8.0
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            valuePct: 0.12
+            durationSecs: 8.0
   - requiredCount: 7
     specialEffects:
       - scope: TRAIT_OWNERS
@@ -46,12 +56,13 @@ breakpoints:
         effects:
           - kind: GAIN_STAT
             target: HOLDER
-            stat: MANA_REGEN
-            value: 1.5
+            stat: MAX_MANA_PCT
+            value: -0.08
             maxStacks: 1
             durationSecs: 0
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
+        oncePerCombat: true
         cause:
           kind: COMBAT_START
         effects:
@@ -66,7 +77,23 @@ breakpoints:
             durationSecs: 8.0
             decay: true
             maxStacks: 1
-        oncePerCombat: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: AT_SECONDS
+          atSecs: 8.0
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            valuePct: 0.12
+            durationSecs: 8.0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.45
+            durationSecs: 8.0
+            decay: true
+            maxStacks: 1
   - requiredCount: 10
     specialEffects:
       - scope: TRAIT_OWNERS
@@ -76,12 +103,13 @@ breakpoints:
         effects:
           - kind: GAIN_STAT
             target: HOLDER
-            stat: MANA_REGEN
-            value: 2.0
+            stat: MAX_MANA_PCT
+            value: -0.10
             maxStacks: 1
             durationSecs: 0
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
+        oncePerCombat: true
         cause:
           kind: COMBAT_START
         effects:
@@ -92,11 +120,27 @@ breakpoints:
           - kind: GAIN_STAT
             target: HOLDER
             stat: ATTACK_SPEED
-            value: 0.56
+            value: 0.5625
             durationSecs: 8.0
             decay: true
             maxStacks: 1
-        oncePerCombat: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: AT_SECONDS
+          atSecs: 8.0
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            valuePct: 0.15
+            durationSecs: 8.0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.5625
+            durationSecs: 8.0
+            decay: true
+            maxStacks: 1
   - requiredCount: 13
     specialEffects:
       - scope: TRAIT_OWNERS
@@ -106,12 +150,13 @@ breakpoints:
         effects:
           - kind: GAIN_STAT
             target: HOLDER
-            stat: MANA_REGEN
-            value: 2.0
+            stat: MAX_MANA_PCT
+            value: -0.10
             maxStacks: 1
             durationSecs: 0
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
+        oncePerCombat: true
         cause:
           kind: COMBAT_START
         effects:
@@ -122,15 +167,51 @@ breakpoints:
           - kind: GAIN_STAT
             target: HOLDER
             stat: ATTACK_SPEED
-            value: 0.56
+            value: 0.5625
             durationSecs: 8.0
             decay: true
             maxStacks: 1
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        oncePerCombat: true
+        cause:
+          kind: COMBAT_START
+          teamLimitKey: star_idols_stun_0
+          teamLimit: 1
+        effects:
           - kind: APPLY_STATUS
             target: ALL_ENEMIES
             status: stun
             durationSecs: 0.8
-        oncePerCombat: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: AT_SECONDS
+          atSecs: 8.0
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            valuePct: 0.15
+            durationSecs: 8.0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.5625
+            durationSecs: 8.0
+            decay: true
+            maxStacks: 1
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: AT_SECONDS
+          atSecs: 8.0
+          teamLimitKey: star_idols_stun_8
+          teamLimit: 1
+        effects:
+          - kind: APPLY_STATUS
+            target: ALL_ENEMIES
+            status: stun
+            durationSecs: 0.8
   - requiredCount: 15
     specialEffects:
       - scope: TRAIT_OWNERS
@@ -140,12 +221,13 @@ breakpoints:
         effects:
           - kind: GAIN_STAT
             target: HOLDER
-            stat: MANA_REGEN
-            value: 2.0
+            stat: MAX_MANA_PCT
+            value: -0.10
             maxStacks: 1
             durationSecs: 0
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
+        oncePerCombat: true
         cause:
           kind: COMBAT_START
         effects:
@@ -156,10 +238,18 @@ breakpoints:
           - kind: GAIN_STAT
             target: HOLDER
             stat: ATTACK_SPEED
-            value: 0.56
+            value: 0.5625
             durationSecs: 8.0
             decay: true
             maxStacks: 1
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        oncePerCombat: true
+        cause:
+          kind: COMBAT_START
+          teamLimitKey: star_idols_wave_0
+          teamLimit: 1
+        effects:
           - kind: APPLY_STATUS
             target: ALL_ENEMIES
             status: stun
@@ -167,22 +257,41 @@ breakpoints:
           - kind: DAMAGE_TARGET
             target: ALL_ENEMIES
             damageType: MAGICAL
-            valuePct: 0.1
-        oncePerCombat: true
+            valuePct: 0.10
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: AT_SECONDS
+          atSecs: 8.0
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            valuePct: 0.15
+            durationSecs: 8.0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.5625
+            durationSecs: 8.0
+            decay: true
+            maxStacks: 1
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: AT_SECONDS
+          atSecs: 8.0
+          teamLimitKey: star_idols_wave_8
+          teamLimit: 1
+        effects:
+          - kind: APPLY_STATUS
+            target: ALL_ENEMIES
+            status: stun
+            durationSecs: 0.8
+          - kind: DAMAGE_TARGET
+            target: ALL_ENEMIES
+            damageType: MAGICAL
+            valuePct: 0.10
   - requiredCount: 21
-    bonuses:
-      - stat: HEALTH
-        value: 0.5
-        isMultiplicative: true
-        scope: TRAIT_OWNERS
-      - stat: AD
-        value: 50
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
-      - stat: SPELL_POWER
-        value: 50
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
     specialEffects:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
@@ -191,25 +300,76 @@ breakpoints:
         effects:
           - kind: GAIN_STAT
             target: HOLDER
-            stat: MANA_REGEN
-            value: 4.0
+            stat: MAX_MANA_PCT
+            value: -0.10
             maxStacks: 1
             durationSecs: 0
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
+        oncePerCombat: true
         cause:
           kind: COMBAT_START
         effects:
+          - kind: ASCEND_STAR
+            target: HOLDER
+            ascendLevel: 4
           - kind: SHIELD_SELF
             target: HOLDER
-            valuePct: 0.25
+            valuePct: 0.15
             durationSecs: 8.0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.5625
+            durationSecs: 8.0
+            decay: true
+            maxStacks: 1
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        oncePerCombat: true
+        cause:
+          kind: COMBAT_START
+          teamLimitKey: star_idols_wave_0
+          teamLimit: 1
+        effects:
           - kind: APPLY_STATUS
             target: ALL_ENEMIES
             status: stun
-            durationSecs: 1.2
+            durationSecs: 0.8
           - kind: DAMAGE_TARGET
             target: ALL_ENEMIES
             damageType: MAGICAL
+            valuePct: 0.10
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: AT_SECONDS
+          atSecs: 8.0
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
             valuePct: 0.15
-        oncePerCombat: true
+            durationSecs: 8.0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.5625
+            durationSecs: 8.0
+            decay: true
+            maxStacks: 1
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: AT_SECONDS
+          atSecs: 8.0
+          teamLimitKey: star_idols_wave_8
+          teamLimit: 1
+        effects:
+          - kind: APPLY_STATUS
+            target: ALL_ENEMIES
+            status: stun
+            durationSecs: 0.8
+          - kind: DAMAGE_TARGET
+            target: ALL_ENEMIES
+            damageType: MAGICAL
+            valuePct: 0.10

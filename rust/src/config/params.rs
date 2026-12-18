@@ -960,6 +960,15 @@ impl Default for SpellVisualConfig {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ManaLockMode {
+    #[default]
+    Timed,
+    WhileSelfShieldHolds,
+    EffectDuration,
+}
+
 /// Complete config-defined spell: targeting, effects, scaling, description,
 /// and visuals. Stored in `spellParams.<SPELL_NAME>.yaml`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -979,6 +988,24 @@ pub struct SpellDefinition {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub passives: Vec<ItemSpecialEffect>,
     pub spell_delay_secs: f64,
+    /// Optional delay from cast start (`ACTION_PLANNED`) until `Spell::execute` fires.
+    /// Defaults to `spell_delay_secs` when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cast_impact_secs: Option<f64>,
+    /// Optional busy/cannot-attack cast animation window from cast start.
+    /// Defaults to effective impact delay when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cast_animation_secs: Option<f64>,
+    /// Extra busy + mana-locked time after `cast_animation_secs`.
+    #[serde(default)]
+    pub channel_secs: f64,
+    /// Optional mana-lock duration from cast start.
+    /// Defaults to `effective_cast_animation_secs + channel_secs` when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mana_lock_secs: Option<f64>,
+    /// Mana-lock behavior for this spell once cast begins.
+    #[serde(default)]
+    pub mana_lock_mode: ManaLockMode,
     pub range: f64,
     pub ranged: bool,
     /// Extra unified buff/debuff tags applied to this spell's status effects.
@@ -986,6 +1013,26 @@ pub struct SpellDefinition {
     pub target: SpellTargetConfig,
     pub effects: Vec<SpellEffectConfig>,
     pub visual: SpellVisualConfig,
+}
+
+impl SpellDefinition {
+    pub fn effective_cast_impact_secs(&self) -> f64 {
+        self.cast_impact_secs.unwrap_or(self.spell_delay_secs)
+    }
+
+    pub fn effective_cast_animation_secs(&self) -> f64 {
+        self.cast_animation_secs
+            .unwrap_or_else(|| self.effective_cast_impact_secs())
+    }
+
+    pub fn effective_cast_busy_secs(&self) -> f64 {
+        self.effective_cast_animation_secs() + self.channel_secs
+    }
+
+    pub fn effective_mana_lock_secs(&self) -> f64 {
+        self.mana_lock_secs
+            .unwrap_or_else(|| self.effective_cast_busy_secs())
+    }
 }
 
 impl Default for SpellDefinition {
@@ -996,6 +1043,11 @@ impl Default for SpellDefinition {
             passive_description: String::new(),
             passives: Vec::new(),
             spell_delay_secs: 0.2,
+            cast_impact_secs: None,
+            cast_animation_secs: None,
+            channel_secs: 0.0,
+            mana_lock_secs: None,
+            mana_lock_mode: ManaLockMode::Timed,
             range: 1.0,
             ranged: false,
             tags: Vec::new(),
@@ -1930,6 +1982,32 @@ impl GameParams {
                 return Err(format!(
                     "spellParams[{name}].spellDelaySecs: must be a finite number >= 0"
                 ));
+            }
+            if let Some(v) = def.cast_impact_secs {
+                if !v.is_finite() || v < 0.0 {
+                    return Err(format!(
+                        "spellParams[{name}].castImpactSecs: must be a finite number >= 0"
+                    ));
+                }
+            }
+            if let Some(v) = def.cast_animation_secs {
+                if !v.is_finite() || v < 0.0 {
+                    return Err(format!(
+                        "spellParams[{name}].castAnimationSecs: must be a finite number >= 0"
+                    ));
+                }
+            }
+            if !def.channel_secs.is_finite() || def.channel_secs < 0.0 {
+                return Err(format!(
+                    "spellParams[{name}].channelSecs: must be a finite number >= 0"
+                ));
+            }
+            if let Some(v) = def.mana_lock_secs {
+                if !v.is_finite() || v < 0.0 {
+                    return Err(format!(
+                        "spellParams[{name}].manaLockSecs: must be a finite number >= 0"
+                    ));
+                }
             }
             if def.range < 0.0 {
                 return Err(format!("spellParams[{name}].range: must be >= 0"));

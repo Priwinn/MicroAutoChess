@@ -84,6 +84,16 @@ pub struct Unit {
     pub basic_attack_overflow: f64,
     /// Saved overflow initiative carried into the next movement timing check.
     pub movement_overflow: f64,
+    /// Current combat frame mirrored from `CombatEngine::frame_number` for `&self` lock queries.
+    pub cast_clock_frame: i32,
+    /// Frame number until which this unit is busy casting/channeling (`frame < cast_busy_until_frame`).
+    pub cast_busy_until_frame: i32,
+    /// Frame number until which cast mana lock applies (`frame < mana_lock_until_frame`).
+    pub mana_lock_until_frame: i32,
+    /// Mana-lock behavior for the current/most recent cast.
+    pub mana_lock_mode: crate::params::ManaLockMode,
+    /// True between `CAST_SPELL` planning and spell execution/cancellation.
+    pub cast_impact_pending: bool,
     /// Cumulative post-mitigation damage dealt by this unit during the current combat.
     pub damage_dealt_this_combat: f64,
     /// Current continuous movement direction for `MovementMode::BounceLine` units (cleared in `round_reset`).
@@ -159,6 +169,11 @@ impl Unit {
             overflow_pending: false,
             basic_attack_overflow: 0.0,
             movement_overflow: 0.0,
+            cast_clock_frame: 0,
+            cast_busy_until_frame: 0,
+            mana_lock_until_frame: 0,
+            mana_lock_mode: crate::params::ManaLockMode::Timed,
+            cast_impact_pending: false,
             damage_dealt_this_combat: 0.0,
             move_dir: None,
             combat_hit_counts: BTreeMap::new(),
@@ -755,10 +770,27 @@ impl Unit {
             .any(|e| (e.effect_type == StatusEffectType::STUN || e.has_tag(StatusTag::Stun)) && !e.is_expired())
     }
 
-    pub fn is_mana_locked(&self) -> bool {
+    pub fn has_self_shield(&self) -> bool {
         self.active_status_effects.iter().any(|e| {
             e.has_tag(StatusTag::Shield) && !e.is_expired() && e.source_unit_id == self.id
         })
+    }
+
+    pub fn is_cast_busy(&self) -> bool {
+        self.cast_clock_frame < self.cast_busy_until_frame
+    }
+
+    pub fn is_mana_locked(&self) -> bool {
+        if self.cast_clock_frame >= self.mana_lock_until_frame {
+            return false;
+        }
+        match self.mana_lock_mode {
+            crate::params::ManaLockMode::Timed | crate::params::ManaLockMode::EffectDuration => true,
+            crate::params::ManaLockMode::WhileSelfShieldHolds => {
+                self.has_self_shield()
+                    || (self.cast_impact_pending && self.cast_clock_frame < self.cast_busy_until_frame)
+            }
+        }
     }
 
     pub fn base_unit_cost(&self) -> i32 {
@@ -843,6 +875,11 @@ impl Unit {
         self.current_target = None;
         self.basic_attack_overflow = 0.0;
         self.movement_overflow = 0.0;
+        self.cast_clock_frame = 0;
+        self.cast_busy_until_frame = 0;
+        self.mana_lock_until_frame = 0;
+        self.mana_lock_mode = crate::params::ManaLockMode::Timed;
+        self.cast_impact_pending = false;
         self.damage_dealt_this_combat = 0.0;
         self.move_dir = None;
         self.combat_hit_counts.clear();
@@ -1355,6 +1392,11 @@ impl Unit {
                     um.basic_attack_mana = b.basic_attack_mana;
                     um.basic_attack_overflow = b.basic_attack_overflow;
                     um.movement_overflow = b.movement_overflow;
+                    um.cast_clock_frame = b.cast_clock_frame;
+                    um.cast_busy_until_frame = b.cast_busy_until_frame;
+                    um.mana_lock_until_frame = b.mana_lock_until_frame;
+                    um.mana_lock_mode = b.mana_lock_mode;
+                    um.cast_impact_pending = b.cast_impact_pending;
                     um.damage_dealt_this_combat = b.damage_dealt_this_combat;
                     um.move_dir = b.move_dir;
                     um.combat_hit_counts = b.combat_hit_counts.clone();

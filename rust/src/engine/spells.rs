@@ -1064,6 +1064,30 @@ impl Spell {
         self.pending_actions.clear();
     }
 
+    pub fn effective_cast_impact_secs(&self) -> f64 {
+        self.definition.cast_impact_secs.unwrap_or(self.spell_delay_secs)
+    }
+
+    pub fn effective_cast_animation_secs(&self) -> f64 {
+        self.definition
+            .cast_animation_secs
+            .unwrap_or_else(|| self.effective_cast_impact_secs())
+    }
+
+    pub fn effective_cast_busy_secs(&self) -> f64 {
+        self.effective_cast_animation_secs() + self.definition.channel_secs
+    }
+
+    pub fn effective_mana_lock_secs(&self) -> f64 {
+        self.definition
+            .mana_lock_secs
+            .unwrap_or_else(|| self.effective_cast_busy_secs())
+    }
+
+    pub fn mana_lock_mode(&self) -> crate::params::ManaLockMode {
+        self.definition.mana_lock_mode
+    }
+
     pub fn update_level(&mut self, new_level: i32) {
         self.level = new_level.max(1);
     }

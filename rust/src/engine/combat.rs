@@ -1234,6 +1234,9 @@ impl CombatEngine {
 
     fn execute_frame_with_units(&mut self, mut all_units: Vec<UnitRef>) {
         self.frame_number += 1;
+        for u in &all_units {
+            u.borrow_mut().cast_clock_frame = self.frame_number;
+        }
         let height = self.board.borrow().height;
         all_units.sort_by_key(|u| {
             u.borrow()
@@ -1436,14 +1439,16 @@ impl CombatEngine {
                 .then_with(|| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal))
         });
         for (unit, _, _) in &order {
-            let (alive, stunned, uid, upos) = {
+            let (alive, stunned, busy, uid, upos) = {
                 let b = unit.borrow();
-                (b.is_alive(), b.is_stunned(), b.id, b.position)
+                (b.is_alive(), b.is_stunned(), b.is_cast_busy(), b.id, b.position)
             };
-            if !alive || stunned {
+            if !alive || stunned || busy {
                 continue;
             }
-            if self.action_queue.iter().any(|a| a.unit.borrow().id == uid) {
+            if self.action_queue.iter().any(|a| {
+                a.action_type != CombatAction::CAST_SPELL && a.unit.borrow().id == uid
+            }) {
                 continue;
             }
             let Some(mut action) = self.plan_unit_action(unit, all_units) else { continue };
@@ -1494,15 +1499,31 @@ impl CombatEngine {
                     action.resolution_frame = self.frame_number + rounded;
                 }
                 CombatAction::CAST_SPELL => {
-                    let spell_delay_secs = unit
+                    let (impact_secs, busy_secs, lock_secs, lock_mode) = unit
                         .borrow()
                         .base_stats
                         .spell
                         .as_ref()
-                        .map(|s| s.borrow().spell_delay_secs)
-                        .unwrap_or(0.0);
-                    let sd = self.seconds_to_frames(spell_delay_secs);
-                    action.resolution_frame = self.frame_number + sd;
+                        .map(|s| {
+                            let sb = s.borrow();
+                            (
+                                sb.effective_cast_impact_secs(),
+                                sb.effective_cast_busy_secs(),
+                                sb.effective_mana_lock_secs(),
+                                sb.mana_lock_mode(),
+                            )
+                        })
+                        .unwrap_or((0.0, 0.0, 0.0, crate::params::ManaLockMode::Timed));
+                    let impact_frames = self.seconds_to_frames(impact_secs);
+                    let busy_frames = self.seconds_to_frames(busy_secs);
+                    let lock_frames = self.seconds_to_frames(lock_secs);
+                    action.resolution_frame = self.frame_number + impact_frames;
+                    let mut ub = unit.borrow_mut();
+                    ub.cast_clock_frame = self.frame_number;
+                    ub.cast_busy_until_frame = self.frame_number + busy_frames;
+                    ub.mana_lock_until_frame = self.frame_number + lock_frames;
+                    ub.mana_lock_mode = lock_mode;
+                    ub.cast_impact_pending = true;
                 }
                 _ => action.resolution_frame = self.frame_number + delay as i32,
             }
@@ -2103,11 +2124,23 @@ impl CombatEngine {
 
     fn execute_spells(&mut self, spells: &[PlannedAction]) {
         for action in spells {
+            let uid = action.unit.borrow().id;
+            let has_other_pending = self.action_queue.iter().any(|a| {
+                a.action_type == CombatAction::CAST_SPELL && a.unit.borrow().id == uid
+            });
             let target_dead = action.target.as_ref().map(|t| !t.borrow().is_alive()).unwrap_or(true);
             if !action.unit.borrow().is_alive() || action.target.is_none() || target_dead {
+                if !has_other_pending {
+                    action.unit.borrow_mut().cast_impact_pending = false;
+                }
                 continue;
             }
-            let Some(spell_ref) = action.unit.borrow().base_stats.spell.clone() else { continue };
+            let Some(spell_ref) = action.unit.borrow().base_stats.spell.clone() else {
+                if !has_other_pending {
+                    action.unit.borrow_mut().cast_impact_pending = false;
+                }
+                continue;
+            };
             let (crit_rate, crit_dmg, can_crit) = {
                 let b = action.unit.borrow();
                 (b.get_crit_rate(), b.get_crit_dmg(), b.spell_crit)
@@ -2123,6 +2156,9 @@ impl CombatEngine {
                 can_crit,
                 roll,
             );
+            if !has_other_pending {
+                action.unit.borrow_mut().cast_impact_pending = false;
+            }
             let is_proj = spell_ref.borrow().definition.visual.projectile;
             let echo_scale = action.unit.borrow().get_echo_spell_scale();
             if is_proj && echo_scale > 0.0 && action.unit.borrow().is_alive() {
@@ -2336,7 +2372,9 @@ impl CombatEngine {
                     self.log_event(ev);
                     let uid = action.unit.borrow().id;
                     for pending in self.action_queue.iter_mut() {
-                        if pending.unit.borrow().id == uid {
+                        if pending.action_type == CombatAction::MOVE
+                            && pending.unit.borrow().id == uid
+                        {
                             pending.action_type = CombatAction::WAIT;
                             pending.start_position = None;
                             pending.description =
@@ -3329,6 +3367,10 @@ impl CombatEngine {
                     let mut b = action.unit.borrow_mut();
                     let max_mana = b.get_max_mana();
                     b.current_mana = (b.current_mana + max_mana).min(max_mana);
+                    b.cast_busy_until_frame = 0;
+                    b.mana_lock_until_frame = 0;
+                    b.mana_lock_mode = crate::params::ManaLockMode::Timed;
+                    b.cast_impact_pending = false;
                 }
             } else {
                 self.action_queue.push(action);
@@ -4239,9 +4281,11 @@ impl CombatEngine {
                 }
                 EffectKind::GAIN_MANA => {
                     let mut t = target.borrow_mut();
-                    let amp = 1.0 + t.get_mana_amp();
-                    let mm = t.get_max_mana();
-                    t.current_mana = (t.current_mana + spec.value * amp).min(mm);
+                    if !t.is_mana_locked() {
+                        let amp = 1.0 + t.get_mana_amp();
+                        let mm = t.get_max_mana();
+                        t.current_mana = (t.current_mana + spec.value * amp).min(mm);
+                    }
                 }
                 EffectKind::ENABLE_SPELL_CRIT => {
                     // Enables spell crit; if already enabled (another source),

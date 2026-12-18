@@ -1,2 +1,38 @@
 name: Prism Edge
-breakpoints: []
+breakpoints:
+  - requiredCount: 3
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: DEAL_DAMAGE
+        effects:
+          - kind: DAMAGE_TARGET
+            target: TARGET
+            useDamageDealt: true
+            value: 0.18
+            damageType: "TRUE"
+  - requiredCount: 5
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: DEAL_DAMAGE
+        effects:
+          - kind: DAMAGE_TARGET
+            target: TARGET
+            useDamageDealt: true
+            value: 0.3
+            damageType: "TRUE"
+  - requiredCount: 7
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: DEAL_DAMAGE
+        effects:
+          - kind: DAMAGE_TARGET
+            target: TARGET
+            useDamageDealt: true
+            value: 0.67
+            damageType: "TRUE"

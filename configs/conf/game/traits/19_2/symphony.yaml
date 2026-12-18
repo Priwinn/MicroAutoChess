@@ -1,2 +1,103 @@
 name: Symphony
-breakpoints: []
+breakpoints:
+  - requiredCount: 2
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.08
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 6.0
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.01
+            maxStacks: 0
+            durationSecs: 0
+  - requiredCount: 4
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.2
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 6.0
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.01
+            maxStacks: 0
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: ON_KILL
+        effects:
+          - kind: HEAL_SELF
+            target: LOWEST_ALLY
+            valuePct: 0.1
+  - requiredCount: 6
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.35
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 6.0
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.01
+            maxStacks: 0
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: ON_KILL
+        effects:
+          - kind: HEAL_SELF
+            target: LOWEST_ALLY
+            valuePct: 0.1
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: ON_KILL
+          count: 6
+        effects:
+          - kind: EMIT_META
+            target: HOLDER
+            metaKind: gold
+            metaAmount: 2

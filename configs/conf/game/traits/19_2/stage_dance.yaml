@@ -1,2 +1,186 @@
 name: Stage Dance
-breakpoints: []
+breakpoints:
+  - requiredCount: 2
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          frontRows: 2
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            value: 150
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          frontRows: 2
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            value: 150
+            durationSecs: 0
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          frontRows: -2
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.06
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          frontRows: -2
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.06
+            maxStacks: 1
+            durationSecs: 0
+  - requiredCount: 3
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          frontRows: 2
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            value: 225
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          frontRows: 2
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            value: 225
+            durationSecs: 0
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          frontRows: -2
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.1
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          frontRows: -2
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.1
+            maxStacks: 1
+            durationSecs: 0
+  - requiredCount: 4
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          frontRows: 2
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            value: 375
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          frontRows: 2
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            value: 375
+            durationSecs: 0
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          frontRows: -2
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.15
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          frontRows: -2
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.15
+            maxStacks: 1
+            durationSecs: 0
+  - requiredCount: 5
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          frontRows: 2
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            value: 550
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          frontRows: 2
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            value: 550
+            durationSecs: 0
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          frontRows: -2
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.2
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          frontRows: -2
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.2
+            maxStacks: 1
+            durationSecs: 0

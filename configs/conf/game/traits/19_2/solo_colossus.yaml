@@ -1,2 +1,45 @@
 name: Solo Colossus
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+        effects:
+          - kind: CC_IMMUNE
+            target: HOLDER
+            durationSecs: 0
+        oncePerCombat: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: SPELL_CAST
+          count: 1
+        effects:
+          - kind: STEAL_STAT
+            target: ALL_ENEMIES
+            stat: AD
+            value: 0.05
+            pctOfStat: true
+            durationSecs: 0
+          - kind: STEAL_STAT
+            target: ALL_ENEMIES
+            stat: SPELL_POWER
+            value: 0.05
+            pctOfStat: true
+            durationSecs: 0
+          - kind: STEAL_STAT
+            target: ALL_ENEMIES
+            stat: ATTACK_SPEED
+            value: 0.05
+            pctOfStat: true
+            durationSecs: 0
+          - kind: STEAL_STAT
+            target: ALL_ENEMIES
+            stat: CRIT_RATE
+            value: 0.05
+            pctOfStat: true
+            durationSecs: 0
+        oncePerCombat: true

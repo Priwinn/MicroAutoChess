@@ -1,2 +1,157 @@
 name: Volt Spark
-breakpoints: []
+breakpoints:
+  - requiredCount: 3
+    bonuses:
+      - stat: HEALTH
+        value: 100
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 4.0
+        effects:
+          - kind: HEAL_SELF
+            target: HOLDER
+            valuePct: 0.02
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.07
+            maxStacks: 10
+            durationSecs: 0
+  - requiredCount: 5
+    bonuses:
+      - stat: HEALTH
+        value: 225
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 4.0
+        effects:
+          - kind: HEAL_SELF
+            target: HOLDER
+            valuePct: 0.02
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.07
+            maxStacks: 10
+            durationSecs: 0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: AD
+            value: 25
+            maxStacks: 1
+            durationSecs: 0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: SPELL_POWER
+            value: 25
+            maxStacks: 1
+            durationSecs: 0
+  - requiredCount: 7
+    bonuses:
+      - stat: HEALTH
+        value: 400
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 4.0
+        effects:
+          - kind: HEAL_SELF
+            target: HOLDER
+            valuePct: 0.02
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.07
+            maxStacks: 10
+            durationSecs: 0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: AD
+            value: 25
+            maxStacks: 1
+            durationSecs: 0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: SPELL_POWER
+            value: 25
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+        effects:
+          - kind: EMIT_META
+            target: HOLDER
+            metaKind: gold
+            metaAmount: 2
+        oncePerCombat: true
+  - requiredCount: 10
+    bonuses:
+      - stat: HEALTH
+        value: 600
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 4.0
+        effects:
+          - kind: HEAL_SELF
+            target: HOLDER
+            valuePct: 0.02
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.07
+            maxStacks: 10
+            durationSecs: 0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: AD
+            value: 25
+            maxStacks: 1
+            durationSecs: 0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: SPELL_POWER
+            value: 25
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+        effects:
+          - kind: EMIT_META
+            target: HOLDER
+            metaKind: gold
+            metaAmount: 2
+        oncePerCombat: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.5
+            maxStacks: 1
+            durationSecs: 0

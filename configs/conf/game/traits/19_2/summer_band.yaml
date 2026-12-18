@@ -1,2 +1,89 @@
 name: Summer Band
-breakpoints: []
+breakpoints:
+  - requiredCount: 3
+    bonuses:
+      - stat: ATTACK_SPEED
+        value: 0.25
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 3.0
+        effects:
+          - kind: HEAL_SELF
+            target: HOLDER
+            valuePct: 0.02
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 3.0
+        effects:
+          - kind: GAIN_MANA
+            target: HOLDER
+            value: 5
+  - requiredCount: 5
+    bonuses:
+      - stat: ATTACK_SPEED
+        value: 0.45
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 3.0
+        effects:
+          - kind: HEAL_SELF
+            target: HOLDER
+            valuePct: 0.02
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 3.0
+        effects:
+          - kind: GAIN_MANA
+            target: HOLDER
+            value: 9
+  - requiredCount: 7
+    bonuses:
+      - stat: ATTACK_SPEED
+        value: 0.45
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 3.0
+        effects:
+          - kind: HEAL_SELF
+            target: HOLDER
+            valuePct: 0.02
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 3.0
+        effects:
+          - kind: GAIN_MANA
+            target: HOLDER
+            value: 9
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 10.0
+        effects:
+          - kind: HEAL_SELF
+            target: HOLDER
+            valuePct: 0.2
+          - kind: GAIN_MANA
+            target: HOLDER
+            value: 30

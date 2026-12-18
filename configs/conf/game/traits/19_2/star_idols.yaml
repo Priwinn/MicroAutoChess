@@ -1,2 +1,215 @@
 name: Star Idols
-breakpoints: []
+countByStars: true
+breakpoints:
+  - requiredCount: 3
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: MANA_REGEN
+            value: 1.5
+            maxStacks: 1
+            durationSecs: 0
+  - requiredCount: 5
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: MANA_REGEN
+            value: 1.5
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            valuePct: 0.12
+            durationSecs: 8.0
+        oncePerCombat: true
+  - requiredCount: 7
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: MANA_REGEN
+            value: 1.5
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            valuePct: 0.12
+            durationSecs: 8.0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.45
+            durationSecs: 8.0
+            decay: true
+            maxStacks: 1
+        oncePerCombat: true
+  - requiredCount: 10
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: MANA_REGEN
+            value: 2.0
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            valuePct: 0.15
+            durationSecs: 8.0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.56
+            durationSecs: 8.0
+            decay: true
+            maxStacks: 1
+        oncePerCombat: true
+  - requiredCount: 13
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: MANA_REGEN
+            value: 2.0
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            valuePct: 0.15
+            durationSecs: 8.0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.56
+            durationSecs: 8.0
+            decay: true
+            maxStacks: 1
+          - kind: APPLY_STATUS
+            target: ALL_ENEMIES
+            status: stun
+            durationSecs: 0.8
+        oncePerCombat: true
+  - requiredCount: 15
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: MANA_REGEN
+            value: 2.0
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            valuePct: 0.15
+            durationSecs: 8.0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.56
+            durationSecs: 8.0
+            decay: true
+            maxStacks: 1
+          - kind: APPLY_STATUS
+            target: ALL_ENEMIES
+            status: stun
+            durationSecs: 0.8
+          - kind: DAMAGE_TARGET
+            target: ALL_ENEMIES
+            damageType: MAGICAL
+            valuePct: 0.1
+        oncePerCombat: true
+  - requiredCount: 21
+    bonuses:
+      - stat: HEALTH
+        value: 0.5
+        isMultiplicative: true
+        scope: TRAIT_OWNERS
+      - stat: AD
+        value: 50
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+      - stat: SPELL_POWER
+        value: 50
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: MANA_REGEN
+            value: 4.0
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            valuePct: 0.25
+            durationSecs: 8.0
+          - kind: APPLY_STATUS
+            target: ALL_ENEMIES
+            status: stun
+            durationSecs: 1.2
+          - kind: DAMAGE_TARGET
+            target: ALL_ENEMIES
+            damageType: MAGICAL
+            valuePct: 0.15
+        oncePerCombat: true

@@ -1,2 +1,13 @@
 name: Maestro
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    bonuses:
+      - stat: SPELL_POWER
+        value: 10
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: SPELL_POWER
+        value: 10
+        isMultiplicative: false
+        scope: TRAIT_OWNERS

@@ -1,2 +1,83 @@
 name: Brass Groove
-breakpoints: []
+breakpoints:
+  - requiredCount: 2
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: HEALTH
+            value: 0.015
+            maxStacks: 1
+            durationSecs: 0
+            isMultiplicative: true
+            scaleByActiveTraits: true
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.01
+            maxStacks: 1
+            durationSecs: 0
+            scaleByActiveTraits: true
+  - requiredCount: 3
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: HEALTH
+            value: 0.025
+            maxStacks: 1
+            durationSecs: 0
+            isMultiplicative: true
+            scaleByActiveTraits: true
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.015
+            maxStacks: 1
+            durationSecs: 0
+            scaleByActiveTraits: true
+  - requiredCount: 4
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: HEALTH
+            value: 0.035
+            maxStacks: 1
+            durationSecs: 0
+            isMultiplicative: true
+            scaleByActiveTraits: true
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.02
+            maxStacks: 1
+            durationSecs: 0
+            scaleByActiveTraits: true

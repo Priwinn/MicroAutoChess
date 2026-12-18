@@ -1,2 +1,35 @@
 name: Rhythm Keeper
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: TAKE_DAMAGE
+          below:
+            stat: HEALTH
+            pct: 0.5
+        effects:
+          - kind: SWITCH_FORM
+            target: HOLDER
+            formKey: mounted
+          - kind: HEAL_SELF
+            target: HOLDER
+            valuePct: 1.0
+          - kind: GAIN_MANA
+            target: HOLDER
+            value: 45
+        oncePerCombat: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: BASIC_ATTACK_HIT
+          count: 3
+        effects:
+          - kind: DAMAGE_TARGET
+            target: ENEMIES_IN_LINE
+            auraRange: 4.0
+            damageType: MAGICAL
+            defenseRatio: [0.7, 1.05, 5.0]
+            resistanceRatio: [0.7, 1.05, 5.0]

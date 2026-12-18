@@ -1,2 +1,78 @@
 name: Guest Feature
-breakpoints: []
+breakpoints:
+  - requiredCount: 3
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: DEAL_DAMAGE
+          count: 8
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: AD
+            value: 12
+            maxStacks: 10
+            durationSecs: 0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: SPELL_POWER
+            value: 12
+            maxStacks: 10
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: TAKE_DAMAGE
+          count: 8
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: AD
+            value: 12
+            maxStacks: 10
+            durationSecs: 0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: SPELL_POWER
+            value: 12
+            maxStacks: 10
+            durationSecs: 0
+  - requiredCount: 5
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: DEAL_DAMAGE
+          count: 8
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: AD
+            value: 22
+            maxStacks: 10
+            durationSecs: 0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: SPELL_POWER
+            value: 22
+            maxStacks: 10
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: TAKE_DAMAGE
+          count: 8
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: AD
+            value: 22
+            maxStacks: 10
+            durationSecs: 0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: SPELL_POWER
+            value: 22
+            maxStacks: 10
+            durationSecs: 0

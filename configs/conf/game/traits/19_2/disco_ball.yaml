@@ -1,2 +1,27 @@
 name: Disco Ball
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 1.0
+        effects:
+          - kind: HEAL_SELF
+            target: HOLDER
+            valuePct: 0.008
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: SPELL_CAST
+          count: 6
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 1.25
+            maxStacks: 1
+            durationSecs: 0
+        oncePerCombat: true

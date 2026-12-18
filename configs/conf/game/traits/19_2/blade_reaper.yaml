@@ -1,2 +1,65 @@
 name: Blade Reaper
-breakpoints: []
+breakpoints:
+  - requiredCount: 2
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_FRAME
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.2
+            valueAtZeroHp: 0.4
+            maxStacks: 1
+            durationSecs: 0.2
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: LIFE_STEAL
+            value: 0.08
+            valueAtZeroHp: 0.16
+            maxStacks: 1
+            durationSecs: 0.2
+  - requiredCount: 4
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_FRAME
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.35
+            valueAtZeroHp: 0.7
+            maxStacks: 1
+            durationSecs: 0.2
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: LIFE_STEAL
+            value: 0.1
+            valueAtZeroHp: 0.2
+            maxStacks: 1
+            durationSecs: 0.2
+  - requiredCount: 6
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_FRAME
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_SPEED
+            value: 0.55
+            valueAtZeroHp: 1.1
+            maxStacks: 1
+            durationSecs: 0.2
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: LIFE_STEAL
+            value: 0.12
+            valueAtZeroHp: 0.24
+            maxStacks: 1
+            durationSecs: 0.2

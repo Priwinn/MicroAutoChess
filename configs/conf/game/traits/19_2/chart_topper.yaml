@@ -1,2 +1,14 @@
 name: Chart Topper
-breakpoints: []
+breakpoints:
+  - requiredCount: 2
+    bonuses:
+      - stat: AD
+        value: 22
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+  - requiredCount: 4
+    bonuses:
+      - stat: AD
+        value: 42
+        isMultiplicative: false
+        scope: TRAIT_OWNERS

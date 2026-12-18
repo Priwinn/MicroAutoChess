@@ -1,2 +1,24 @@
 name: Gloom Wave
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          requireNoAdjacentAllies: true
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DEFENSE
+            valuesByStar: [25, 40, 55]
+            maxStacks: 1
+            durationSecs: 0
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: RESISTANCE
+            valuesByStar: [25, 40, 55]
+            maxStacks: 1
+            durationSecs: 0
+        oncePerCombat: true

@@ -1,2 +1,16 @@
 name: Pulse Sync
-breakpoints: []
+breakpoints:
+  - requiredCount: 2
+    bonuses:
+      - stat: ATTACK_SPEED
+        value: 0.2
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+      - stat: SPELL_POWER
+        value: 20
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+      - stat: AD
+        value: 20
+        isMultiplicative: false
+        scope: TRAIT_OWNERS

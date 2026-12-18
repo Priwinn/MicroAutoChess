@@ -1,2 +1,16 @@
 name: Free Flow
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.08
+            maxStacks: 1
+            durationSecs: 0

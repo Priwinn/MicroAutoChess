@@ -1,2 +1,16 @@
 name: Gale Blessed
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+        effects:
+          - kind: APPLY_STATUS
+            target: ENEMIES_IN_LINE
+            auraRange: 8.0
+            status: stun
+            durationByStar: [1.25, 1.75, 10.0]
+        oncePerCombat: true

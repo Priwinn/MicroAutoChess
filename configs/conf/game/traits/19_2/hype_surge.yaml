@@ -1,2 +1,42 @@
 name: Hype Surge
-breakpoints: []
+breakpoints:
+  - requiredCount: 2
+    bonuses:
+      - stat: HEALTH
+        value: 100
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+      - stat: ATTACK_SPEED
+        value: 0.1
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+  - requiredCount: 3
+    bonuses:
+      - stat: HEALTH
+        value: 150
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+      - stat: ATTACK_SPEED
+        value: 0.15
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+  - requiredCount: 4
+    bonuses:
+      - stat: HEALTH
+        value: 200
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+      - stat: ATTACK_SPEED
+        value: 0.2
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+  - requiredCount: 5
+    bonuses:
+      - stat: HEALTH
+        value: 350
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+      - stat: ATTACK_SPEED
+        value: 0.33
+        isMultiplicative: false
+        scope: TRAIT_OWNERS

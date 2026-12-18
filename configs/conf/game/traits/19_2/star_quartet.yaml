@@ -1,2 +1,19 @@
 name: Star Quartet
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+        effects:
+          - kind: SUMMON_UNIT
+            target: HOLDER
+            summonUnitType: plume_dancer
+            summonCount: 2
+            summonInheritOwnerStats: true
+            summonHpScale: 0.5
+            summonAdScale: 0.3
+            summonSpScale: 0.3
+        oncePerCombat: true

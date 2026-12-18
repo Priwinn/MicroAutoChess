@@ -1,2 +1,47 @@
 name: Velvet Blues
-breakpoints: []
+breakpoints:
+  - requiredCount: 1
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_REDUCTION
+            value: 0.06
+            maxStacks: 1
+            durationSecs: 0
+  - requiredCount: 2
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_REDUCTION
+            value: 0.06
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_REDUCTION
+            value: 0.15
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: DEAL_DAMAGE
+        effects:
+          - kind: HEAL_LOWEST_ALLY_PCT_DAMAGE
+            target: LOWEST_ALLY
+            value: 0.25

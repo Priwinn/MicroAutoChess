@@ -1,2 +1,15 @@
 name: Indie Pop
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+        effects:
+          - kind: EMIT_META
+            target: HOLDER
+            metaKind: gold
+            metaAmount: 1
+        oncePerCombat: true

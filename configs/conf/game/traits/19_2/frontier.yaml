@@ -1,2 +1,18 @@
 name: Frontier
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+          minBonusHealth: 450
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_REDUCTION
+            value: 0.15
+            maxStacks: 1
+            durationSecs: 0
+        oncePerCombat: true

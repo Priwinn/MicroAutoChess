@@ -1,2 +1,18 @@
 name: Neon Synth
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: TAKE_DAMAGE
+          below:
+            stat: HEALTH
+            pct: 0.35
+        effects:
+          - kind: SHIELD_SELF
+            target: HOLDER
+            valuePct: 0.4
+            durationSecs: 4.0
+        oncePerCombat: true

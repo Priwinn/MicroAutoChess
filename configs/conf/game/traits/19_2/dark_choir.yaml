@@ -1,2 +1,16 @@
 name: Dark Choir
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: DEAL_DAMAGE
+        effects:
+          - kind: STEAL_STAT
+            target: TARGET
+            stat: AD
+            value: 0.08
+            pctOfStat: true
+            durationSecs: 0

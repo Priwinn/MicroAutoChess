@@ -1,2 +1,44 @@
 name: Ricochet
-breakpoints: []
+breakpoints:
+  - requiredCount: 2
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: DEAL_DAMAGE
+        effects:
+          - kind: DAMAGE_TARGET
+            target: N_NEAREST_ENEMIES
+            maxTargets: 1
+            excludePrimary: true
+            useDamageDealt: true
+            value: 0.22
+            damageType: PHYSICAL
+  - requiredCount: 3
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: DEAL_DAMAGE
+        effects:
+          - kind: DAMAGE_TARGET
+            target: N_NEAREST_ENEMIES
+            maxTargets: 1
+            excludePrimary: true
+            useDamageDealt: true
+            value: 0.33
+            damageType: PHYSICAL
+  - requiredCount: 4
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: DEAL_DAMAGE
+        effects:
+          - kind: DAMAGE_TARGET
+            target: N_NEAREST_ENEMIES
+            maxTargets: 2
+            excludePrimary: true
+            useDamageDealt: true
+            value: 0.33
+            damageType: PHYSICAL

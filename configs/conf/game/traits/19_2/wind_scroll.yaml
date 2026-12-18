@@ -1,2 +1,189 @@
 name: Wind Scroll
-breakpoints: []
+breakpoints:
+  - requiredCount: 2
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: AD
+            value: 2
+            maxStacks: 1
+            durationSecs: 0
+            scaleByPlayerLevel: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: SPELL_POWER
+            value: 2
+            maxStacks: 1
+            durationSecs: 0
+            scaleByPlayerLevel: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DEFENSE
+            value: 2
+            maxStacks: 1
+            durationSecs: 0
+            scaleByPlayerLevel: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: RESISTANCE
+            value: 2
+            maxStacks: 1
+            durationSecs: 0
+            scaleByPlayerLevel: true
+  - requiredCount: 3
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: AD
+            value: 2
+            maxStacks: 1
+            durationSecs: 0
+            scaleByPlayerLevel: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: SPELL_POWER
+            value: 2
+            maxStacks: 1
+            durationSecs: 0
+            scaleByPlayerLevel: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DEFENSE
+            value: 2
+            maxStacks: 1
+            durationSecs: 0
+            scaleByPlayerLevel: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: RESISTANCE
+            value: 2
+            maxStacks: 1
+            durationSecs: 0
+            scaleByPlayerLevel: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: HEALTH
+            value: 0.02
+            maxStacks: 1
+            durationSecs: 0
+            isMultiplicative: true
+            scaleByPlayerLevel: true
+  - requiredCount: 4
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: AD
+            value: 2
+            maxStacks: 1
+            durationSecs: 0
+            scaleByPlayerLevel: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: SPELL_POWER
+            value: 2
+            maxStacks: 1
+            durationSecs: 0
+            scaleByPlayerLevel: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DEFENSE
+            value: 2
+            maxStacks: 1
+            durationSecs: 0
+            scaleByPlayerLevel: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: RESISTANCE
+            value: 2
+            maxStacks: 1
+            durationSecs: 0
+            scaleByPlayerLevel: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: HEALTH
+            value: 0.02
+            maxStacks: 1
+            durationSecs: 0
+            isMultiplicative: true
+            scaleByPlayerLevel: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.15
+            maxStacks: 1
+            durationSecs: 0

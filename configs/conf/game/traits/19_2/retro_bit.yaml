@@ -1,2 +1,26 @@
 name: Retro Bit
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: ON_KILL
+          count: 4
+        effects:
+          - kind: EMIT_META
+            target: HOLDER
+            metaKind: gold
+            metaAmount: 2
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: AD
+            value: 10
+            maxStacks: 1
+            durationSecs: 0

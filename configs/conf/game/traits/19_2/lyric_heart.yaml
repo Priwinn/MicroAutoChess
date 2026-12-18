@@ -1,2 +1,26 @@
 name: Lyric Heart
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+        effects:
+          - kind: UNTARGETABLE
+            target: HOLDER
+            durationSecs: 12.0
+        oncePerCombat: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: AURA
+        effects:
+          - kind: GAIN_STAT
+            target: ALLIES_IN_AURA
+            auraRange: 2.0
+            stat: DAMAGE_REDUCTION
+            value: 0.1
+            maxStacks: 1
+            durationSecs: 0.2

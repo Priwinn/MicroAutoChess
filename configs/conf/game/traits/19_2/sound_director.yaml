@@ -1,2 +1,20 @@
 name: Sound Director
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: EVERY_FRAME
+        effects:
+          - kind: CONVERT_STAT
+            target: HOLDER
+            sourceStat: AD
+            stat: SPELL_POWER
+            value: 1.0
+          - kind: CONVERT_STAT
+            target: HOLDER
+            sourceStat: ATTACK_SPEED
+            stat: SPELL_POWER
+            value: 1.0

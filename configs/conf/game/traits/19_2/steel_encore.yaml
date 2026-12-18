@@ -1,2 +1,140 @@
 name: Steel Encore
-breakpoints: []
+breakpoints:
+  - requiredCount: 1
+    bonuses:
+      - stat: HEALTH
+        value: 75
+        isMultiplicative: false
+        scope: ALL_TEAM
+  - requiredCount: 3
+    bonuses:
+      - stat: HEALTH
+        value: 100
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: AD
+        value: 7
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: SPELL_POWER
+        value: 7
+        isMultiplicative: false
+        scope: ALL_TEAM
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: CRIT_RATE
+            value: 0.1
+            maxStacks: 1
+            durationSecs: 0
+  - requiredCount: 5
+    bonuses:
+      - stat: HEALTH
+        value: 125
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: AD
+        value: 12
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: SPELL_POWER
+        value: 12
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: DEFENSE
+        value: 8
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: RESISTANCE
+        value: 8
+        isMultiplicative: false
+        scope: ALL_TEAM
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: CRIT_RATE
+            value: 0.1
+            maxStacks: 1
+            durationSecs: 0
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: LIFE_STEAL
+            value: 0.05
+            maxStacks: 1
+            durationSecs: 0
+  - requiredCount: 7
+    bonuses:
+      - stat: HEALTH
+        value: 125
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: AD
+        value: 12
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: SPELL_POWER
+        value: 12
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: DEFENSE
+        value: 8
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: RESISTANCE
+        value: 8
+        isMultiplicative: false
+        scope: ALL_TEAM
+      - stat: HEALTH
+        value: 180
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+      - stat: AD
+        value: 18
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+      - stat: SPELL_POWER
+        value: 18
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+      - stat: ATTACK_SPEED
+        value: 0.15
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: CRIT_RATE
+            value: 0.15
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: LIFE_STEAL
+            value: 0.1
+            maxStacks: 1
+            durationSecs: 0

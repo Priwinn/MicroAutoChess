@@ -1,2 +1,26 @@
 name: Label Boss
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: DAMAGE_AMP
+            value: 0.05
+            maxStacks: 1
+            durationSecs: 0
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: ON_KILL
+        effects:
+          - kind: EMIT_META
+            target: HOLDER
+            metaKind: unit_stack
+            metaKey: "stat:health"
+            metaAmount: 25.0

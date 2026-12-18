@@ -1,2 +1,38 @@
 name: Tango Step
-breakpoints: []
+isUnique: true
+breakpoints:
+  - requiredCount: 1
+    bonuses:
+      - stat: ATTACK_SPEED
+        value: 0.15
+        isMultiplicative: false
+        scope: TRAIT_OWNERS
+    specialEffects:
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: COMBAT_START
+        effects:
+          - kind: GAIN_STAT
+            target: N_NEAREST_ALLIES
+            maxTargets: 1
+            stat: ATTACK_SPEED
+            value: 0.15
+            maxStacks: 1
+            durationSecs: 0
+        oncePerCombat: true
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: DEAL_DAMAGE
+        effects:
+          - kind: APPLY_STATUS
+            target: TARGET
+            status: burn
+            value: 0.01
+            durationSecs: 3.0
+          - kind: APPLY_STATUS
+            target: TARGET
+            status: wound
+            value: 0.33
+            durationSecs: 3.0

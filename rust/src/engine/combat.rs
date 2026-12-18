@@ -117,9 +117,16 @@ pub enum CombatMetaEvent {
     GrantPlayerHp { team: Team, amount: i32 },
     GrantXp { team: Team, amount: i32 },
     GrantRandomComponent { team: Team, count: i32 },
+    GrantItem {
+        team: Team,
+        item_type: crate::items::ItemType,
+        every_n_rounds: i32,
+    },
+    GrantRandomInactiveEmblem { team: Team, count: i32 },
     IncrementUnitStack {
         team: Team,
         source_unit_type: crate::types::UnitType,
+        target_unit_type: Option<crate::types::UnitType>,
         origin_unit_id: Option<i32>,
         key: String,
         delta: f64,
@@ -398,15 +405,48 @@ impl CombatEngine {
             );
             crate::unit::Unit::upsert_cause_effect(u, listener, self.frame_number);
         }
+        // Install tag-linked passive effects (e.g. Record Contract) from persistent unit tags.
+        let ptags: Vec<String> = u.borrow().persistent_tags.iter().cloned().collect();
+        if !ptags.is_empty() {
+            let mut ordered_items: Vec<_> = gp.item_definitions.iter().collect();
+            ordered_items.sort_by_key(|(k, _)| **k);
+            for (itype, idef) in ordered_items {
+                if idef.consume_grant_effects.is_empty() {
+                    continue;
+                }
+                let Some(ref gtag) = idef.consume_grant_tag else { continue };
+                if !ptags.iter().any(|t| t == gtag) {
+                    continue;
+                }
+                for (fx_idx, fx) in idef.consume_grant_effects.iter().enumerate() {
+                    let listener_name = format!("Tag:{}:{}:{}", itype.as_str(), gtag, fx_idx);
+                    let listener = StatusEffect::create_cause_effects(
+                        &listener_name,
+                        id,
+                        team,
+                        format!("Tag:{}", gtag),
+                        StatusTag::Item,
+                        fx_idx as i32,
+                        vec![fx.clone()],
+                        0,
+                    );
+                    crate::unit::Unit::upsert_cause_effect(u, listener, self.frame_number);
+                }
+            }
+        }
     }
 
     /// Install configured inherent unit passive cause/effect listeners
     /// (`units.<TYPE>.specialEffects`) before combat-start dispatch runs.
     fn apply_unit_passives(&self) {
-        for u in units_of(&self.player1)
-            .into_iter()
-            .chain(units_of(&self.player2))
-        {
+        let p1_flags = self.player1.borrow().flags.clone();
+        let p2_flags = self.player2.borrow().flags.clone();
+        for u in units_of(&self.player1) {
+            u.borrow_mut().active_player_flags = p1_flags.clone();
+            self.install_unit_passives(&u);
+        }
+        for u in units_of(&self.player2) {
+            u.borrow_mut().active_player_flags = p2_flags.clone();
             self.install_unit_passives(&u);
         }
     }
@@ -705,11 +745,14 @@ impl CombatEngine {
         meta_max_gold_steps: i32,
         meta_require_rerolled: bool,
         meta_require_pvp: bool,
+        meta_target_unit_type: Option<&str>,
+        meta_interval_rounds: i32,
         meta_threshold_value: f64,
         meta_threshold_step: f64,
         meta_threshold_consume: bool,
         meta_on_threshold_gold: i32,
         meta_on_threshold_component: i32,
+        meta_on_threshold_emblem: i32,
         meta_on_threshold_form: Option<&str>,
     ) {
         let (team, ut, origin_id) = {
@@ -761,6 +804,19 @@ impl CombatEngine {
                     self.meta_events.push(CombatMetaEvent::GrantRandomComponent { team, count: amt as i32 });
                 }
             }
+            "item" => {
+                if let Some(key) = meta_key {
+                    self.meta_events.push(CombatMetaEvent::GrantItem {
+                        team,
+                        item_type: crate::items::ItemType::new(key),
+                        every_n_rounds: meta_interval_rounds,
+                    });
+                }
+            }
+            "inactive_emblem" => {
+                let cnt = amt.max(1.0) as i32;
+                self.meta_events.push(CombatMetaEvent::GrantRandomInactiveEmblem { team, count: cnt });
+            }
             "unit_stack" => {
                 let Some(key) = meta_key else { return };
                 let (new_val, threshold_hit) = {
@@ -795,9 +851,11 @@ impl CombatEngine {
                 };
                 let _ = new_val;
                 if !meta_threshold_consume {
+                    let target_ut = meta_target_unit_type.map(crate::types::UnitType::new);
                     self.meta_events.push(CombatMetaEvent::IncrementUnitStack {
                         team,
                         source_unit_type: ut,
+                        target_unit_type: target_ut,
                         origin_unit_id: origin_id,
                         key: key.to_string(),
                         delta: amt,
@@ -809,6 +867,9 @@ impl CombatEngine {
                     }
                     if meta_on_threshold_component > 0 {
                         self.meta_events.push(CombatMetaEvent::GrantRandomComponent { team, count: meta_on_threshold_component });
+                    }
+                    if meta_on_threshold_emblem > 0 {
+                        self.meta_events.push(CombatMetaEvent::GrantRandomInactiveEmblem { team, count: meta_on_threshold_emblem });
                     }
                     if let Some(fk) = meta_on_threshold_form {
                         self.switch_unit_form(source, Some(fk.to_string()));
@@ -1682,11 +1743,14 @@ impl CombatEngine {
                         meta_max_gold_steps,
                         meta_require_rerolled,
                         meta_require_pvp,
+                        meta_target_unit_type,
+                        meta_interval_rounds,
                         meta_threshold_value,
                         meta_threshold_step,
                         meta_threshold_consume,
                         meta_on_threshold_gold,
                         meta_on_threshold_component,
+                        meta_on_threshold_emblem,
                         meta_on_threshold_form,
                     } => {
                         self.process_emit_meta(
@@ -1699,11 +1763,14 @@ impl CombatEngine {
                             meta_max_gold_steps,
                             meta_require_rerolled,
                             meta_require_pvp,
+                            meta_target_unit_type.as_deref(),
+                            meta_interval_rounds,
                             meta_threshold_value,
                             meta_threshold_step,
                             meta_threshold_consume,
                             meta_on_threshold_gold,
                             meta_on_threshold_component,
+                            meta_on_threshold_emblem,
                             meta_on_threshold_form.as_deref(),
                         );
                     }
@@ -2142,6 +2209,33 @@ impl CombatEngine {
             }
         }
         for (source_label, source_tag, fx_idx, fx) in pending {
+            if fx.cause.require_unit_tag.is_some()
+                || fx.cause.forbid_unit_tag.is_some()
+                || fx.cause.require_player_flag.is_some()
+                || fx.cause.forbid_player_flag.is_some()
+            {
+                let hb = holder.borrow();
+                if let Some(rt) = &fx.cause.require_unit_tag {
+                    if !hb.persistent_tags.contains(rt.as_str()) {
+                        continue;
+                    }
+                }
+                if let Some(ft) = &fx.cause.forbid_unit_tag {
+                    if hb.persistent_tags.contains(ft.as_str()) {
+                        continue;
+                    }
+                }
+                if let Some(rf) = &fx.cause.require_player_flag {
+                    if !hb.active_player_flags.contains(rf.as_str()) {
+                        continue;
+                    }
+                }
+                if let Some(ff) = &fx.cause.forbid_player_flag {
+                    if hb.active_player_flags.contains(ff.as_str()) {
+                        continue;
+                    }
+                }
+            }
             if fx.cause.require_holder_strongest {
                 let (h_ut, h_team) = {
                     let b = holder.borrow();
@@ -2491,16 +2585,14 @@ impl CombatEngine {
                     // Remove teamwide trait buffs for traits with `requireLivingOwner` when the last owner dies.
                     let gp_opt = self.params.clone();
                     if let Some(gp) = gp_opt {
-                        let dead_ut = t.borrow().unit_type;
-                        let dead_traits = crate::unit::Unit::get_traits(dead_ut, Some(&gp));
+                        let dead_traits = crate::traits::unit_traits_with_items(t, Some(&gp));
                         for tt in dead_traits {
                             let Some(def) = gp.trait_definitions.get(&tt) else { continue };
                             if !def.require_living_owner {
                                 continue;
                             }
                             let any_owner_alive = allies.iter().any(|a| {
-                                let aut = a.borrow().unit_type;
-                                crate::unit::Unit::get_traits(aut, Some(&gp)).contains(&tt)
+                                crate::traits::unit_traits_with_items(a, Some(&gp)).contains(&tt)
                             });
                             if !any_owner_alive {
                                 let exact = format!("Trait:{}", def.name);
@@ -3579,11 +3671,14 @@ impl CombatEngine {
                         spec.meta_max_gold_steps,
                         spec.meta_require_rerolled,
                         spec.meta_require_pvp,
+                        spec.meta_target_unit_type.as_deref(),
+                        spec.meta_interval_rounds,
                         spec.meta_threshold_value,
                         spec.meta_threshold_step,
                         spec.meta_threshold_consume,
                         spec.meta_on_threshold_gold,
                         spec.meta_on_threshold_component,
+                        spec.meta_on_threshold_emblem,
                         spec.meta_on_threshold_form.as_deref(),
                     );
                 }

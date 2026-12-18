@@ -88,12 +88,19 @@ fn equip_action_from_inventory(state: &PlayerGameState) -> Option<PlayerAction> 
     };
     let mut fallback: Option<(ItemRef, UnitRef)> = None;
     for item in items {
-        let item_type = item.borrow().item_type;
-        let item_is_basic = state
-            .params
-            .item_definitions
-            .get(&item_type)
-            .map(|d| !d.is_combined)
+        let (item_type, already_selected) = {
+            let ib = item.borrow();
+            (ib.item_type, ib.selected_unit_id.is_some())
+        };
+        let def_opt = state.params.item_definitions.get(&item_type);
+        if def_opt.map(|d| d.is_consumable && (d.consume_keep_in_inventory || already_selected || d.consume_toggle_flag.is_some())).unwrap_or(false) {
+            continue;
+        }
+        if def_opt.map(|d| d.is_consumable).unwrap_or(false) {
+            continue;
+        }
+        let item_is_basic = def_opt
+            .map(|d| !d.is_combined && !d.is_special)
             .unwrap_or(false);
         for unit in &units {
             let equipped_types: Vec<_> = unit

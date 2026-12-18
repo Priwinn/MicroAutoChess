@@ -57,6 +57,7 @@ fn main() {
 
     let registries = [
         ("ITEM_DEFINITION_FRAGMENTS", "game/items/default", "game/items/default"),
+        ("ITEM_19_2_FRAGMENTS", "game/items/19_2", "game/items/19_2"),
         ("TRAIT_DEFINITION_FRAGMENTS", "game/traits/default", "game/traits/default"),
         ("TRAIT_19_2_FRAGMENTS", "game/traits/19_2", "game/traits/19_2"),
         ("ROLE_DEFINITION_FRAGMENTS", "game/roles/default", "game/roles/default"),

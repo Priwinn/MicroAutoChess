@@ -280,8 +280,13 @@ fn traits_are_config_backed_registry_entries() {
             count_by_stars: false,
             is_unique: false,
             require_living_owner: false,
+            per_member_bonuses: std::collections::BTreeMap::new(),
+            emblem_bonuses: Vec::new(),
             breakpoints: vec![TraitBreakpoint {
                 required_count: 2,
+                per_member_bonus_mult: 0.0,
+                per_member_owner_extra_mult: 0.0,
+                granted_selectors: Vec::new(),
                 bonuses: vec![TraitBonus {
                     stat: TraitBonusStat::AD,
                     value: 25.0,
@@ -1095,4 +1100,186 @@ fn component_bag_initial_count_configures_every_component() {
     bad.initial_component_bag_count = -1;
     let err = bad.validate().unwrap_err();
     assert!(err.contains("initialComponentBagCount"), "unexpected error: {err}");
+}
+
+#[test]
+fn wave_p2_selectors_emblems_and_upgrades_test() {
+    use microautochess::dto::{PlayerAction, PlayerActionType};
+    use microautochess::items::{Item, ItemType};
+    use microautochess::manager::PvPGameManager;
+    use microautochess::traits::{self, TraitType};
+    use microautochess::types::{PvPGamePhase, UnitRarity};
+    use microautochess::unit::Unit;
+    use std::cell::RefCell;
+
+    // 1. Default GameParams stays isolated from 19_2 overlay items.
+    let def = GameParams::default();
+    assert!(!def.item_definitions.contains_key(&ItemType::new("steel_bias")));
+    assert!(!def.item_definitions.contains_key(&ItemType::new("record_contract")));
+    assert!(!def.item_definitions.contains_key(&ItemType::new("emblem_steel_encore")));
+    let def_basics = def.basic_item_types();
+    let def_combined = def.combined_item_types();
+
+    // 2. 19_2 overlay loads selectors + 28 emblems, all excluded from basic/combined pools.
+    let gp = Rc::new(GameParams::with_roster_overlay("19_2").unwrap());
+    gp.validate().unwrap();
+    let bias_ty = ItemType::new("steel_bias");
+    let contract_ty = ItemType::new("record_contract");
+    let flip_ty = ItemType::new("record_side_flip");
+    let emb_ty = ItemType::new("emblem_steel_encore");
+    assert!(gp.item_definitions.contains_key(&bias_ty));
+    assert!(gp.item_definitions.contains_key(&contract_ty));
+    assert!(gp.item_definitions.contains_key(&flip_ty));
+    assert!(gp.item_definitions.contains_key(&emb_ty));
+    let emblem_count = gp
+        .item_definitions
+        .values()
+        .filter(|d| d.grants_trait.is_some())
+        .count();
+    assert_eq!(emblem_count, 28, "expected 28 overlay emblems");
+    assert_eq!(gp.basic_item_types().len(), def_basics.len());
+    assert_eq!(gp.combined_item_types().len(), def_combined.len());
+    assert!(!gp.basic_item_types().contains(&bias_ty));
+    assert!(!gp.basic_item_types().contains(&emb_ty));
+
+    // 3. Set up a PvPGameManager in PREPARATION phase to exercise reusable/consumable selectors & emblems.
+    let mut mgr = PvPGameManager::new(2, Some(gp.clone()), Some(42));
+    mgr.start_game();
+    mgr.phase = PvPGamePhase::PREPARATION;
+    let p1 = mgr.get_player(1);
+    let b1 = mgr.get_board(1);
+    p1.borrow_mut().max_units_on_board = 8;
+    p1.borrow_mut().item_inventory.clear();
+
+    let spawn = |key: &str, col: i32| {
+        let u = Unit::new(UnitType::new(key), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+        let ok = b1.borrow_mut().place_board_unit(&u, (col, 0));
+        assert!(ok, "failed to place {key}");
+        u
+    };
+    let equip = |mgr: &mut PvPGameManager, item: Rc<RefCell<Item>>, unit: Rc<RefCell<Unit>>| -> bool {
+        let mut act = PlayerAction::new(1, PlayerActionType::EQUIP_ITEM);
+        act.equip_item = Some(item);
+        act.equip_target_unit = Some(unit);
+        mgr.enqueue_action(act);
+        mgr.process_pending_actions();
+        mgr.get_last_action_result(1).map(|r| r.success).unwrap_or(false)
+    };
+
+    // Place 3 steel_encore units -> grants 1 steel_bias token.
+    let u1 = spawn("pit_brawler", 0);
+    let u2 = spawn("reaper_shade", 1);
+    let u3 = spawn("echo_marksman", 2);
+    traits::recalculate_trait_bonuses(&p1);
+    let bias_items = |p: &Rc<RefCell<microautochess::player::Player>>| -> Vec<Rc<RefCell<Item>>> {
+        p.borrow()
+            .item_inventory
+            .iter()
+            .filter(|i| i.borrow().item_type == bias_ty)
+            .cloned()
+            .collect()
+    };
+    assert_eq!(bias_items(&p1).len(), 1, "3 steel_encore should grant 1 steel_bias");
+
+    // Verify per-member bonuses apply across the team (pit_brawler +75 HP, reaper_shade +7 AD, echo_marksman +0.10 crit).
+    let filler = spawn("umbra", 6);
+    traits::recalculate_trait_bonuses(&p1);
+    let base_umbra = &gp.units[&UnitType::new("umbra")];
+    assert!(
+        (filler.borrow().get_max_health() - (base_umbra.base_stats.health + 75.0)).abs() < 1e-4,
+        "expected +75 HP from pit_brawler, got {}",
+        filler.borrow().get_max_health()
+    );
+    assert!(
+        (filler.borrow().get_ad() - (base_umbra.base_stats.ad + 7.0)).abs() < 1e-4,
+        "expected +7 AD from reaper_shade, got {}",
+        filler.borrow().get_ad()
+    );
+    assert!(
+        (filler.borrow().get_crit_rate() - (base_umbra.base_stats.crit_rate + 0.10)).abs() < 1e-4,
+        "expected +0.10 crit rate from echo_marksman"
+    );
+
+    // Non-trait unit rejects steel_bias.
+    let bias1 = bias_items(&p1)[0].clone();
+    assert!(!equip(&mut mgr, bias1.clone(), filler.clone()));
+
+    // Apply bias1 to u1 -> stays in inventory, u1 gets tag; re-apply to u2 -> moves tag off u1 onto u2.
+    assert!(equip(&mut mgr, bias1.clone(), u1.clone()));
+    assert!(u1.borrow().persistent_tags.contains("bias"));
+    assert_eq!(bias_items(&p1).len(), 1);
+    assert!(equip(&mut mgr, bias1.clone(), u2.clone()));
+    assert!(!u1.borrow().persistent_tags.contains("bias"));
+    assert!(u2.borrow().persistent_tags.contains("bias"));
+
+    // Place 2 more steel_encore units (total 5) -> grants 2nd steel_bias token.
+    let u4 = spawn("bastion_bull", 3);
+    let u5 = spawn("stage_luminary", 4);
+    traits::recalculate_trait_bonuses(&p1);
+    let biases = bias_items(&p1);
+    assert_eq!(biases.len(), 2, "5 steel_encore should grant 2 steel_bias tokens");
+    let bias2 = biases.iter().find(|i| !Rc::ptr_eq(i, &bias1)).unwrap().clone();
+
+    // Cannot select u2 twice; can select u1 with bias2.
+    assert!(!equip(&mut mgr, bias2.clone(), u2.clone()));
+    assert!(equip(&mut mgr, bias2.clone(), u1.clone()));
+    assert!(u1.borrow().persistent_tags.contains("bias"));
+    assert!(u2.borrow().persistent_tags.contains("bias"));
+
+    // Drop from 5 -> 4 -> removes 1 token and strips its tag; drop below 3 -> removes remaining token & tag.
+    let remove_board = |u: &Rc<RefCell<Unit>>| {
+        let pos = u.borrow().position.unwrap();
+        b1.borrow_mut().remove_unit(pos);
+    };
+    remove_board(&u5);
+    traits::recalculate_trait_bonuses(&p1);
+    assert_eq!(bias_items(&p1).len(), 1);
+    let remaining_tagged = [&u1, &u2]
+        .iter()
+        .filter(|u| u.borrow().persistent_tags.contains("bias"))
+        .count();
+    assert_eq!(remaining_tagged, 1, "removing 2nd token must strip its unit's tag");
+
+    remove_board(&u4);
+    remove_board(&u3);
+    traits::recalculate_trait_bonuses(&p1);
+    assert_eq!(bias_items(&p1).len(), 0);
+    assert!(!u1.borrow().persistent_tags.contains("bias"));
+    assert!(!u2.borrow().persistent_tags.contains("bias"));
+
+    // 4. One-shot consumable (record_contract) grants tag and is removed from inventory.
+    let contract = Rc::new(RefCell::new(Item::new(contract_ty)));
+    p1.borrow_mut().item_inventory.push(contract.clone());
+    assert!(equip(&mut mgr, contract.clone(), filler.clone()));
+    assert!(filler.borrow().persistent_tags.contains("record_contract"));
+    assert!(!p1.borrow().item_inventory.iter().any(|i| Rc::ptr_eq(i, &contract)));
+
+    // 5. Reusable flag toggle (record_side_flip) toggles player.flags and stays in inventory.
+    let flipper = Rc::new(RefCell::new(Item::new(flip_ty)));
+    p1.borrow_mut().item_inventory.push(flipper.clone());
+    assert!(!p1.borrow().flags.contains("record_side_b"));
+    assert!(equip(&mut mgr, flipper.clone(), filler.clone()));
+    assert!(p1.borrow().flags.contains("record_side_b"));
+    assert!(p1.borrow().item_inventory.iter().any(|i| Rc::ptr_eq(i, &flipper)));
+    assert!(equip(&mut mgr, flipper.clone(), filler.clone()));
+    assert!(!p1.borrow().flags.contains("record_side_b"));
+
+    // 6. Emblem increments trait count and does not combine with basic items.
+    let emb = Rc::new(RefCell::new(Item::new(emb_ty)));
+    let basic = Rc::new(RefCell::new(Item::new(gp.basic_item_types()[0])));
+    p1.borrow_mut().item_inventory.push(emb.clone());
+    p1.borrow_mut().item_inventory.push(basic.clone());
+    assert!(equip(&mut mgr, basic.clone(), filler.clone()));
+    assert!(equip(&mut mgr, emb.clone(), filler.clone()));
+    assert_eq!(filler.borrow().equipped_items.len(), 2, "emblem must not combine with basic item");
+    // u1 + u2 + filler(with emblem) = 3 steel_encore -> 1 steel_bias token granted again!
+    let board_units: Vec<_> = p1.borrow().units_on_board.values().flatten().cloned().collect();
+    assert_eq!(
+        traits::count_traits(&board_units, Some(&gp))
+            .get(&TraitType::new("steel_encore"))
+            .copied()
+            .unwrap_or(0),
+        3
+    );
+    assert_eq!(bias_items(&p1).len(), 1);
 }

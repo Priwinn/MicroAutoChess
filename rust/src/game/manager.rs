@@ -1115,11 +1115,75 @@ impl PvPGameManager {
             return PlayerActionResult::fail("Unit does not belong to this player");
         }
         let item_def = item.borrow().get_definition(Some(&self.params));
-        if !item_def.is_combined {
+        if item_def.is_consumable {
+            // Validate trait requirement if any.
+            if let Some(req_trait) = &item_def.consume_require_trait {
+                let utraits = traits::unit_traits_with_items(unit, Some(&self.params));
+                if !utraits.iter().any(|t| t.as_str() == req_trait.as_str()) {
+                    return PlayerActionResult::fail(&format!(
+                        "{} can only target a {} unit",
+                        item_def.name, req_trait
+                    ));
+                }
+            }
+            // Reusable flag toggle (e.g. A-Side / B-Side record flipper).
+            if let Some(flag) = &item_def.consume_toggle_flag {
+                let mut pb = player.borrow_mut();
+                if !pb.flags.remove(flag.as_str()) {
+                    pb.flags.insert(flag.clone());
+                }
+            }
+            // Validate forbidden tag (no double-selecting the same unit; allow re-clicking the same unit with the same selector).
+            let target_id = unit.borrow().id;
+            let prev_sel = item.borrow().selected_unit_id;
+            if let Some(forbid) = &item_def.consume_forbid_tag {
+                if unit.borrow().persistent_tags.contains(forbid.as_str()) && prev_sel != Some(target_id) {
+                    return PlayerActionResult::fail(&format!(
+                        "Unit already has {}",
+                        item_def.name
+                    ));
+                }
+            }
+            // For reusable selectors, strip the tag from this selector's previously chosen unit.
+            if item_def.selector_group.is_some() {
+                if let Some(pid) = prev_sel {
+                    if pid != target_id {
+                        if let Some(ref gtag) = item_def.consume_grant_tag {
+                            let all_owned: Vec<UnitRef> = {
+                                let pb = player.borrow();
+                                pb.units_on_board
+                                    .values()
+                                    .flatten()
+                                    .chain(pb.bench.values().flatten())
+                                    .cloned()
+                                    .collect()
+                            };
+                            if let Some(prev_u) = all_owned.iter().find(|u| u.borrow().id == pid) {
+                                prev_u.borrow_mut().persistent_tags.remove(gtag.as_str());
+                            }
+                        }
+                    }
+                }
+                item.borrow_mut().selected_unit_id = Some(target_id);
+            }
+            if let Some(gtag) = &item_def.consume_grant_tag {
+                unit.borrow_mut().persistent_tags.insert(gtag.clone());
+            }
+            if !item_def.consume_keep_in_inventory {
+                player.borrow_mut().item_inventory.retain(|x| !Rc::ptr_eq(x, item));
+            }
+            self.action_log.push(format!("[Round {}] {}", self.current_round, action_display(action)));
+            return PlayerActionResult::ok(&format!(
+                "Applied {} to {:?}",
+                item_def.name,
+                unit.borrow().unit_type
+            ));
+        }
+        if !item_def.is_combined && !item_def.is_special {
             let equipped: Vec<ItemRef> = unit.borrow().equipped_items.clone();
             for (i, existing) in equipped.iter().enumerate() {
                 let ex_def = existing.borrow().get_definition(Some(&self.params));
-                if ex_def.is_combined {
+                if ex_def.is_combined || ex_def.is_special {
                     continue;
                 }
                 if let Some(recipe) = self.params.get_recipe(existing.borrow().item_type, item.borrow().item_type) {
@@ -1147,6 +1211,9 @@ impl PvPGameManager {
         }
         player.borrow_mut().item_inventory.retain(|x| !Rc::ptr_eq(x, item));
         unit.borrow_mut().equipped_items.push(item.clone());
+        if item_def.grants_trait.is_some() {
+            traits::recalculate_trait_bonuses(&player);
+        }
         self.action_log.push(format!("[Round {}] {}", self.current_round, action_display(action)));
         PlayerActionResult::ok(&format!(
             "Equipped {} on {:?}",
@@ -1253,6 +1320,8 @@ impl PvPGameManager {
         combat_team2.borrow_mut().level = team2_source.borrow().level;
         combat_team1.borrow_mut().rerolls_this_turn = team1_source.borrow().rerolls_this_turn;
         combat_team2.borrow_mut().rerolls_this_turn = team2_source.borrow().rerolls_this_turn;
+        combat_team1.borrow_mut().flags = team1_source.borrow().flags.clone();
+        combat_team2.borrow_mut().flags = team2_source.borrow().flags.clone();
 
         // Clone benches (team remapped) for rendering parity.
         for (src, dst, team) in [(&team1_source, &combat_team1, Team::TEAM_1), (&team2_source, &combat_team2, Team::TEAM_2)] {
@@ -1794,9 +1863,55 @@ impl PvPGameManager {
                         }
                     }
                 }
+                crate::combat::CombatMetaEvent::GrantItem { team, item_type, every_n_rounds } => {
+                    if every_n_rounds > 1 && (self.current_round - 1) % every_n_rounds != 0 {
+                        continue;
+                    }
+                    if let Some(pid) = owner_for_team(team) {
+                        self.get_player(pid)
+                            .borrow_mut()
+                            .item_inventory
+                            .push(Rc::new(RefCell::new(Item::new(item_type))));
+                    }
+                }
+                crate::combat::CombatMetaEvent::GrantRandomInactiveEmblem { team, count } => {
+                    if let Some(pid) = owner_for_team(team) {
+                        let p = self.get_player(pid);
+                        let active_traits: std::collections::HashSet<_> = {
+                            let bu: Vec<UnitRef> = p.borrow().units_on_board.values().flatten().cloned().collect();
+                            traits::get_trait_summary(&bu, Some(&self.params))
+                                .into_iter()
+                                .filter(|s| s.is_active)
+                                .map(|s| s.trait_type)
+                                .collect()
+                        };
+                        let mut candidates: Vec<_> = self
+                            .params
+                            .item_definitions
+                            .iter()
+                            .filter_map(|(it, d)| {
+                                let gt = d.grants_trait?;
+                                if !active_traits.contains(&gt) {
+                                    Some(*it)
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+                        candidates.sort();
+                        if !candidates.is_empty() {
+                            let mut pb = p.borrow_mut();
+                            for _ in 0..count.max(0) {
+                                let roll = self.rng.next_int(candidates.len() as i32) as usize;
+                                pb.item_inventory.push(Rc::new(RefCell::new(Item::new(candidates[roll]))));
+                            }
+                        }
+                    }
+                }
                 crate::combat::CombatMetaEvent::IncrementUnitStack {
                     team,
                     source_unit_type,
+                    target_unit_type,
                     origin_unit_id,
                     key,
                     delta,
@@ -1804,21 +1919,25 @@ impl PvPGameManager {
                     if let Some(pid) = owner_for_team(team) {
                         let p = self.get_player(pid);
                         let pb = p.borrow();
-                        let target_unit = origin_unit_id
-                            .and_then(|oid| {
+                        let desired_ut = target_unit_type.unwrap_or(source_unit_type);
+                        let target_unit = if target_unit_type.is_none() {
+                            origin_unit_id.and_then(|oid| {
                                 pb.units_on_board
                                     .values()
                                     .flatten()
                                     .find(|u| u.borrow().id == oid)
                                     .cloned()
                             })
-                            .or_else(|| {
-                                pb.units_on_board
-                                    .values()
-                                    .flatten()
-                                    .find(|u| u.borrow().unit_type == source_unit_type)
-                                    .cloned()
-                            });
+                        } else {
+                            None
+                        }
+                        .or_else(|| {
+                            pb.units_on_board
+                                .values()
+                                .flatten()
+                                .find(|u| u.borrow().unit_type == desired_ut)
+                                .cloned()
+                        });
                         if let Some(tu) = target_unit {
                             *tu.borrow_mut().persistent_stacks.entry(key).or_insert(0.0) += delta;
                         }

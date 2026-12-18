@@ -323,10 +323,27 @@ impl Board {
         {
             let mut lb = leveled.borrow_mut();
             lb.level_up();
-            // Combine persistent cross-round stacks across the two consumed copies.
+            // Combine persistent cross-round stacks and tags across the two consumed copies.
             for u in &same[1..3] {
-                for (k, v) in &u.borrow().persistent_stacks {
+                let ub = u.borrow();
+                for (k, v) in &ub.persistent_stacks {
                     *lb.persistent_stacks.entry(k.clone()).or_insert(0.0) += v;
+                }
+                for tag in &ub.persistent_tags {
+                    lb.persistent_tags.insert(tag.clone());
+                }
+            }
+        }
+        // Remap reusable selector `selected_unit_id` from any consumed copy onto the leveled unit.
+        let consumed_ids: [i32; 3] = [same[0].borrow().id, same[1].borrow().id, same[2].borrow().id];
+        let leveled_id = leveled.borrow().id;
+        if let Some(p) = self.players.get(&team).cloned() {
+            for it in &p.borrow().item_inventory {
+                let mut ib = it.borrow_mut();
+                if let Some(sid) = ib.selected_unit_id {
+                    if consumed_ids.contains(&sid) {
+                        ib.selected_unit_id = Some(leveled_id);
+                    }
                 }
             }
         }

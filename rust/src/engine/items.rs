@@ -188,6 +188,16 @@ pub struct CauseSpec {
     pub require_strongest_target: bool,
     /// Only fires if the holder is the team's strongest copy of its unit type.
     pub require_holder_strongest: bool,
+    /// Optional persistent tag gates on the holder (`Unit.persistent_tags`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_unit_tag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forbid_unit_tag: Option<String>,
+    /// Optional player flag gates (`Player.flags` copied into `Unit.active_player_flags`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_player_flag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forbid_player_flag: Option<String>,
 }
 
 /// Who an effect applies to.
@@ -360,6 +370,10 @@ pub struct EffectSpec {
     pub meta_require_rerolled: bool,
     #[serde(default)]
     pub meta_require_pvp: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta_target_unit_type: Option<String>,
+    #[serde(default)]
+    pub meta_interval_rounds: i32,
     #[serde(default)]
     pub meta_threshold_value: f64,
     #[serde(default)]
@@ -370,6 +384,8 @@ pub struct EffectSpec {
     pub meta_on_threshold_gold: i32,
     #[serde(default)]
     pub meta_on_threshold_component: i32,
+    #[serde(default)]
+    pub meta_on_threshold_emblem: i32,
     #[serde(default)]
     pub scale_by_player_level: bool,
     #[serde(default)]
@@ -495,6 +511,36 @@ pub struct ItemDefinition {
     /// Configurable special effects (cause/effect), may be empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub special_effects: Vec<ItemSpecialEffect>,
+    /// Non-craftable special item (e.g. trait emblem); excluded from `ComponentBag` and recipes.
+    #[serde(default)]
+    pub is_special: bool,
+    /// Trait granted to the equipped unit (for emblems).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grants_trait: Option<crate::traits::TraitType>,
+    /// Applied immediately via `EQUIP_ITEM` without consuming an equipment slot.
+    #[serde(default)]
+    pub is_consumable: bool,
+    /// When true, the consumable stays in `item_inventory` after use (reusable selector or flag toggle).
+    #[serde(default)]
+    pub consume_keep_in_inventory: bool,
+    /// Optional trait required on the target unit to apply this consumable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consume_require_trait: Option<String>,
+    /// Optional persistent tag that must NOT already be on the target unit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consume_forbid_tag: Option<String>,
+    /// Optional persistent tag added to the target unit's `persistent_tags`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consume_grant_tag: Option<String>,
+    /// Optional player flag toggled in `Player.flags` when used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consume_toggle_flag: Option<String>,
+    /// Exclusive selector group: each `Item` instance moves `consume_grant_tag` off its previous `selected_unit_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selector_group: Option<String>,
+    /// Cause/effect listeners installed in combat on any unit carrying `consume_grant_tag`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub consume_grant_effects: Vec<ItemSpecialEffect>,
 }
 
 fn default_symbol() -> String {
@@ -505,6 +551,10 @@ fn default_symbol() -> String {
 pub struct Item {
     pub id: i32,
     pub item_type: ItemType,
+    /// For reusable selector items: the ID of the unit currently selected by this instance.
+    pub selected_unit_id: Option<i32>,
+    /// For trait-bound selector items: `(trait_type, required_count)` that owns this token.
+    pub bound_trait: Option<(crate::traits::TraitType, i32)>,
 }
 
 static ITEM_COUNTER: AtomicI32 = AtomicI32::new(0);
@@ -514,11 +564,16 @@ impl Item {
         Self {
             id: ITEM_COUNTER.fetch_add(1, Ordering::Relaxed),
             item_type,
+            selected_unit_id: None,
+            bound_trait: None,
         }
     }
 
     pub fn clone_item(&self) -> Self {
-        Self::new(self.item_type)
+        let mut c = Self::new(self.item_type);
+        c.selected_unit_id = self.selected_unit_id;
+        c.bound_trait = self.bound_trait;
+        c
     }
 
     /// Borrow the configured definition for this item (params first, then the
@@ -548,6 +603,16 @@ impl Item {
             order: None,
             glyph: String::new(),
             special_effects: vec![],
+            is_special: false,
+            grants_trait: None,
+            is_consumable: false,
+            consume_keep_in_inventory: false,
+            consume_require_trait: None,
+            consume_forbid_tag: None,
+            consume_grant_tag: None,
+            consume_toggle_flag: None,
+            selector_group: None,
+            consume_grant_effects: vec![],
         }
     }
 }

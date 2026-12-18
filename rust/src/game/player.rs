@@ -96,6 +96,8 @@ pub struct Player {
     pub component_bag: ComponentBag,
     /// Unit types explicitly unlocked by this player (used when `params.enforce_unit_unlocks` is true).
     pub unlocked_units: std::collections::BTreeSet<crate::types::UnitType>,
+    /// Persistent per-player boolean flags toggled by reusable items or traits (e.g. `"record_side_b"`).
+    pub flags: std::collections::BTreeSet<String>,
 }
 
 pub fn ptr_key_unit(u: &UnitRef) -> usize {
@@ -131,6 +133,7 @@ impl Player {
             item_inventory: Vec::new(),
             component_bag,
             unlocked_units: std::collections::BTreeSet::new(),
+            flags: std::collections::BTreeSet::new(),
             params: params.clone(),
         };
         let max_units = p.max_units_on_board;
@@ -322,6 +325,7 @@ impl Player {
                     p.next_placed_order,
                     p.component_bag.clone(),
                     p.unlocked_units.clone(),
+                    p.flags.clone(),
                     p.params.clone(),
                 ),
             )
@@ -341,6 +345,7 @@ impl Player {
             next_placed_order,
             component_bag,
             unlocked_units,
+            flags,
             params,
         ) = scalars;
         let bench_size = params.bench_size;
@@ -367,6 +372,7 @@ impl Player {
             item_inventory: Vec::new(),
             component_bag,
             unlocked_units,
+            flags,
         }));
         {
             let p = player.borrow();

@@ -41,11 +41,14 @@ pub enum PostSpellAction {
         meta_max_gold_steps: i32,
         meta_require_rerolled: bool,
         meta_require_pvp: bool,
+        meta_target_unit_type: Option<String>,
+        meta_interval_rounds: i32,
         meta_threshold_value: f64,
         meta_threshold_step: f64,
         meta_threshold_consume: bool,
         meta_on_threshold_gold: i32,
         meta_on_threshold_component: i32,
+        meta_on_threshold_emblem: i32,
         meta_on_threshold_form: Option<String>,
     },
 }
@@ -1630,6 +1633,32 @@ impl Spell {
                         continue;
                     }
                 }
+                if let Some(forbid_trait) = &effect.forbid_trait {
+                    let tier = sb.active_trait_tiers.get(forbid_trait.as_str()).copied().unwrap_or(0);
+                    if tier >= 1 {
+                        continue;
+                    }
+                }
+                if let Some(req_tag) = &effect.require_unit_tag {
+                    if !sb.persistent_tags.contains(req_tag.as_str()) {
+                        continue;
+                    }
+                }
+                if let Some(forbid_tag) = &effect.forbid_unit_tag {
+                    if sb.persistent_tags.contains(forbid_tag.as_str()) {
+                        continue;
+                    }
+                }
+                if let Some(req_flag) = &effect.require_player_flag {
+                    if !sb.active_player_flags.contains(req_flag.as_str()) {
+                        continue;
+                    }
+                }
+                if let Some(forbid_flag) = &effect.forbid_player_flag {
+                    if sb.active_player_flags.contains(forbid_flag.as_str()) {
+                        continue;
+                    }
+                }
                 if effect.require_hp_above_pct > 0.0 {
                     let mh = sb.get_max_health().max(1.0);
                     if sb.current_health / mh <= effect.require_hp_above_pct {
@@ -2556,11 +2585,14 @@ impl Spell {
                     meta_max_gold_steps: effect.meta_max_gold_steps,
                     meta_require_rerolled: effect.meta_require_rerolled,
                     meta_require_pvp: effect.meta_require_pvp,
+                    meta_target_unit_type: effect.meta_target_unit_type.clone(),
+                    meta_interval_rounds: effect.meta_interval_rounds,
                     meta_threshold_value: effect.meta_threshold_value,
                     meta_threshold_step: effect.meta_threshold_step,
                     meta_threshold_consume: effect.meta_threshold_consume,
                     meta_on_threshold_gold: effect.meta_on_threshold_gold,
                     meta_on_threshold_component: effect.meta_on_threshold_component,
+                    meta_on_threshold_emblem: effect.meta_on_threshold_emblem,
                     meta_on_threshold_form: effect.meta_on_threshold_form.clone(),
                 });
             }

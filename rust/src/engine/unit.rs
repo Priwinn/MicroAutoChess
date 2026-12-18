@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Weak;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -102,6 +102,10 @@ pub struct Unit {
     pub origin_unit_id: Option<i32>,
     /// Active trait tier map (1-based breakpoint tier, 0 = inactive) populated at combat start.
     pub active_trait_tiers: BTreeMap<String, i32>,
+    /// Cross-round persistent per-unit tags (e.g. `"bias"`, `"record_contract"`). NOT cleared by `round_reset()`.
+    pub persistent_tags: BTreeSet<String>,
+    /// Snapshot of owning player's `flags` at combat start (e.g. `"record_side_b"`).
+    pub active_player_flags: BTreeSet<String>,
     /// Monotonic placement order stamped when moved from bench onto the board
     /// (used for strongest-unit tiebreaker).
     pub placed_order: u64,
@@ -149,6 +153,8 @@ impl Unit {
             persistent_stacks: BTreeMap::new(),
             origin_unit_id: None,
             active_trait_tiers: BTreeMap::new(),
+            persistent_tags: BTreeSet::new(),
+            active_player_flags: BTreeSet::new(),
             placed_order: 0,
             current_target: None,
             buffs: HashMap::new(),
@@ -745,6 +751,7 @@ impl Unit {
         self.damage_dealt_this_combat = 0.0;
         self.recent_damage_taken.clear();
         self.active_trait_tiers.clear();
+        self.active_player_flags.clear();
         if self.active_form.take().is_some() {
             if let Some(cfg) = self.params.units.get(&self.unit_type).map(|u| &u.base_stats) {
                 self.base_stats.range = cfg.range;
@@ -1185,6 +1192,8 @@ impl Unit {
                     um.persistent_stacks = b.persistent_stacks.clone();
                     um.origin_unit_id = b.origin_unit_id;
                     um.active_trait_tiers = b.active_trait_tiers.clone();
+                    um.persistent_tags = b.persistent_tags.clone();
+                    um.active_player_flags = b.active_player_flags.clone();
                     um.placed_order = b.placed_order;
                     um.spell_crit = b.spell_crit;
                     um.overflow_pending = b.overflow_pending;

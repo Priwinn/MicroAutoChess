@@ -99,6 +99,10 @@ pub enum TraitBonusStat {
     ATTACK_SPEED,
     SPELL_POWER,
     HEALTH,
+    CRIT_RATE,
+    LIFE_STEAL,
+    DAMAGE_REDUCTION,
+    HEAL_AMP,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -141,6 +145,19 @@ pub struct TraitSpecialEffect {
     pub effect: ItemSpecialEffect,
 }
 
+/// Reusable trait-bound selector item granted while a breakpoint is active.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraitGrantedSelector {
+    pub item_type: crate::items::ItemType,
+    #[serde(default = "default_one_i32")]
+    pub count: i32,
+}
+
+fn default_one_i32() -> i32 {
+    1
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TraitBreakpoint {
@@ -149,6 +166,16 @@ pub struct TraitBreakpoint {
     pub bonuses: Vec<TraitBonus>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub special_effects: Vec<TraitSpecialEffect>,
+    /// When `> 0`, applies `TraitDefinition.per_member_bonuses` of each unique fielded trait unit
+    /// to `ALL_TEAM` scaled by this multiplier (e.g. `1.0` at tier 1).
+    #[serde(default)]
+    pub per_member_bonus_mult: f64,
+    /// Optional extra multiplier on `per_member_bonuses` granted only to `TRAIT_OWNERS` (e.g. `1.5` at max tier).
+    #[serde(default)]
+    pub per_member_owner_extra_mult: f64,
+    /// Reusable selector tokens maintained in `Player.item_inventory` while this breakpoint is active.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub granted_selectors: Vec<TraitGrantedSelector>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -167,6 +194,12 @@ pub struct TraitDefinition {
     /// When true, teamwide `Trait:<name>` buffs are removed dynamically if the last living trait owner dies.
     #[serde(default)]
     pub require_living_owner: bool,
+    /// Optional per-member unique bonuses contributed when that unit is fielded.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub per_member_bonuses: std::collections::BTreeMap<crate::types::UnitType, Vec<TraitBonus>>,
+    /// Optional per-emblem bonuses contributed by each equipped emblem granting this trait.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub emblem_bonuses: Vec<TraitBonus>,
     #[serde(default)]
     pub breakpoints: Vec<TraitBreakpoint>,
 }
@@ -193,6 +226,10 @@ pub fn format_trait_bonus(b: &TraitBonus) -> String {
         TraitBonusStat::RESISTANCE => "RESISTANCE".to_string(),
         TraitBonusStat::ATTACK_SPEED => "ATTACK SPEED".to_string(),
         TraitBonusStat::HEALTH => "HEALTH".to_string(),
+        TraitBonusStat::CRIT_RATE => "CRIT".to_string(),
+        TraitBonusStat::LIFE_STEAL => "OMNIVAMP".to_string(),
+        TraitBonusStat::DAMAGE_REDUCTION => "DR".to_string(),
+        TraitBonusStat::HEAL_AMP => "HEAL/SHIELD".to_string(),
     };
     let val = if matches!(b.stat, TraitBonusStat::AD | TraitBonusStat::SPELL_POWER) {
         format!("{:+.0}", b.value)
@@ -252,6 +289,10 @@ pub fn map_bonus_stat(stat: TraitBonusStat) -> StatType {
         TraitBonusStat::ATTACK_SPEED => StatType::ATTACK_SPEED,
         TraitBonusStat::SPELL_POWER => StatType::SPELL_POWER,
         TraitBonusStat::HEALTH => StatType::HEALTH,
+        TraitBonusStat::CRIT_RATE => StatType::CRIT_RATE,
+        TraitBonusStat::LIFE_STEAL => StatType::LIFE_STEAL,
+        TraitBonusStat::DAMAGE_REDUCTION => StatType::DAMAGE_REDUCTION,
+        TraitBonusStat::HEAL_AMP => StatType::HEAL_AMP,
     }
 }
 
@@ -269,6 +310,20 @@ pub fn get_definitions(
     merged
 }
 
+/// All traits of a unit including traits granted by equipped emblem items (deduplicated).
+pub fn unit_traits_with_items(u: &UnitRef, gp: Option<&crate::params::GameParams>) -> Vec<TraitType> {
+    let b = u.borrow();
+    let mut out = crate::unit::Unit::get_traits(b.unit_type, gp);
+    for it in &b.equipped_items {
+        if let Some(gt) = it.borrow().definition_ref(gp).and_then(|d| d.grants_trait) {
+            if !out.contains(&gt) {
+                out.push(gt);
+            }
+        }
+    }
+    out
+}
+
 pub fn count_traits(
     board_units: &[UnitRef],
     gp: Option<&crate::params::GameParams>,
@@ -276,15 +331,23 @@ pub fn count_traits(
     let defs = get_definitions(gp);
     let mut counts: HashMap<TraitType, i32> = HashMap::new();
     let mut seen: HashSet<crate::types::UnitType> = HashSet::new();
+    let mut seen_unit_trait: HashSet<(crate::types::UnitType, TraitType)> = HashSet::new();
     for u in board_units {
         let (alive, ut, level) = {
             let b = u.borrow();
             (b.is_alive(), b.unit_type, b.level.max(1))
         };
-        if !alive || !seen.insert(ut) {
+        if !alive {
             continue;
         }
-        for t in crate::unit::Unit::get_traits(ut, gp) {
+        let is_first_copy = seen.insert(ut);
+        for t in unit_traits_with_items(u, gp) {
+            if !seen_unit_trait.insert((ut, t)) {
+                continue;
+            }
+            if !is_first_copy && crate::unit::Unit::get_traits(ut, gp).contains(&t) {
+                continue;
+            }
             let add = if defs.get(&t).map(|d| d.count_by_stars).unwrap_or(false) {
                 level
             } else {
@@ -336,11 +399,8 @@ pub fn apply_trait_bonuses(
 
     let mut unit_traits: HashMap<i32, HashSet<TraitType>> = HashMap::new();
     for u in &unit_list {
-        let (id, ut) = {
-            let b = u.borrow();
-            (b.id, b.unit_type)
-        };
-        unit_traits.insert(id, crate::unit::Unit::get_traits(ut, gp).into_iter().collect());
+        let id = u.borrow().id;
+        unit_traits.insert(id, unit_traits_with_items(u, gp).into_iter().collect());
     }
 
     for (trait_type, (def, breakpoint)) in &active {
@@ -366,6 +426,53 @@ pub fn apply_trait_bonuses(
                 )
                 .with_tags(&tags);
                 u.borrow_mut().active_status_effects.push(effect);
+            }
+        }
+        if breakpoint.per_member_bonus_mult > 0.0 && (!def.per_member_bonuses.is_empty() || !def.emblem_bonuses.is_empty()) {
+            let mut seen_members: HashSet<crate::types::UnitType> = HashSet::new();
+            let mut emblem_count = 0usize;
+            for u in &unit_list {
+                let b = u.borrow();
+                seen_members.insert(b.unit_type);
+                for it in &b.equipped_items {
+                    if it.borrow().definition_ref(gp).and_then(|d| d.grants_trait) == Some(*trait_type) {
+                        emblem_count += 1;
+                    }
+                }
+            }
+            let mut member_bonuses: Vec<TraitBonus> = Vec::new();
+            for (mut_ut, blist) in &def.per_member_bonuses {
+                if seen_members.contains(mut_ut) {
+                    member_bonuses.extend(blist.iter().cloned());
+                }
+            }
+            for _ in 0..emblem_count {
+                member_bonuses.extend(def.emblem_bonuses.iter().cloned());
+            }
+            for bonus in &member_bonuses {
+                for u in &unit_list {
+                    let id = u.borrow().id;
+                    let is_owner = unit_traits.get(&id).map(|s| s.contains(trait_type)).unwrap_or(false);
+                    let total_mult = breakpoint.per_member_bonus_mult
+                        + if is_owner { breakpoint.per_member_owner_extra_mult } else { 0.0 };
+                    if total_mult <= 0.0 {
+                        continue;
+                    }
+                    let mut tags = vec![StatusTag::Trait];
+                    tags.extend(bonus.tags.iter().copied());
+                    let effect = crate::status::StatusEffect::create_stat_buff(
+                        &format!("Trait:{}", def.name),
+                        -1,
+                        team,
+                        map_bonus_stat(bonus.stat),
+                        bonus.value * total_mult,
+                        crate::status::StatusEffect::PERMANENT_DURATION,
+                        bonus.is_multiplicative,
+                        false,
+                    )
+                    .with_tags(&tags);
+                    u.borrow_mut().active_status_effects.push(effect);
+                }
             }
         }
         for (fx_idx, special) in breakpoint.special_effects.iter().enumerate() {
@@ -425,6 +532,88 @@ pub fn recalculate_trait_bonuses(player: &PlayerRef) {
     for u in &all_units {
         let mh = u.borrow().get_max_health();
         u.borrow_mut().current_health = mh;
+    }
+    reconcile_trait_selectors(player);
+}
+
+/// Synchronize reusable trait-bound selector items in `player.item_inventory`
+/// with currently active trait breakpoints. Removes tokens whose breakpoint is
+/// no longer met (stripping their `consumeGrantTag` from `selected_unit_id`)
+/// and adds missing tokens.
+pub fn reconcile_trait_selectors(player: &PlayerRef) {
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+    use std::rc::Rc;
+
+    let (board_units, all_units, gp) = {
+        let p = player.borrow();
+        let bu: Vec<UnitRef> = p.units_on_board.values().flatten().cloned().collect();
+        let mut all = bu.clone();
+        all.extend(p.bench.values().flatten().cloned());
+        (bu, all, p.params.clone())
+    };
+    let counts = count_traits(&board_units, Some(&gp));
+    let active = get_active_breakpoints(&counts, Some(&gp));
+
+    // Desired count per (item_type, trait_type, required_count).
+    let mut desired: BTreeMap<(crate::items::ItemType, TraitType), (i32, i32)> = BTreeMap::new();
+    for (tt, (_, bp)) in &active {
+        for gs in &bp.granted_selectors {
+            desired
+                .entry((gs.item_type, *tt))
+                .and_modify(|(c, req)| {
+                    *c = (*c).max(gs.count);
+                    *req = bp.required_count;
+                })
+                .or_insert((gs.count, bp.required_count));
+        }
+    }
+
+    let mut existing_counts: BTreeMap<(crate::items::ItemType, TraitType), i32> = BTreeMap::new();
+    let mut removed_tags: Vec<(i32, String)> = Vec::new();
+    let owned_ids: HashSet<i32> = all_units.iter().map(|u| u.borrow().id).collect();
+    {
+        let mut pb = player.borrow_mut();
+        let mut keep = Vec::with_capacity(pb.item_inventory.len());
+        for it in pb.item_inventory.drain(..) {
+            let (itype, bt, sel) = {
+                let ib = it.borrow();
+                (ib.item_type, ib.bound_trait, ib.selected_unit_id)
+            };
+            let Some((tt, _)) = bt else {
+                keep.push(it);
+                continue;
+            };
+            let want = desired.get(&(itype, tt)).map(|(c, _)| *c).unwrap_or(0);
+            let cur = existing_counts.entry((itype, tt)).or_insert(0);
+            if *cur < want {
+                *cur += 1;
+                if let Some(sid) = sel {
+                    if !owned_ids.contains(&sid) {
+                        it.borrow_mut().selected_unit_id = None;
+                    }
+                }
+                keep.push(it);
+            } else if let Some(sid) = sel {
+                if let Some(tag) = gp.item_definitions.get(&itype).and_then(|d| d.consume_grant_tag.clone()) {
+                    removed_tags.push((sid, tag));
+                }
+            }
+        }
+        pb.item_inventory = keep;
+        for ((itype, tt), (want, req)) in &desired {
+            let cur = existing_counts.get(&(*itype, *tt)).copied().unwrap_or(0);
+            for _ in cur..*want {
+                let mut item = crate::items::Item::new(*itype);
+                item.bound_trait = Some((*tt, *req));
+                pb.item_inventory.push(Rc::new(RefCell::new(item)));
+            }
+        }
+    }
+    for (sid, tag) in removed_tags {
+        if let Some(u) = all_units.iter().find(|u| u.borrow().id == sid) {
+            u.borrow_mut().persistent_tags.remove(&tag);
+        }
     }
 }
 

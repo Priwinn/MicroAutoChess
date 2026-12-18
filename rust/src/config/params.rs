@@ -555,6 +555,8 @@ pub struct SpellEffectConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub require_trait: Option<String>,
     pub require_trait_tier: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forbid_trait: Option<String>,
     /// Run only when `cast_mod > 0 && (cast_count - 1) % cast_mod == cast_mod_rem`.
     pub cast_mod: i32,
     pub cast_mod_rem: i32,
@@ -577,6 +579,21 @@ pub struct SpellEffectConfig {
     pub meta_max_gold_steps: i32,
     pub meta_require_rerolled: bool,
     pub meta_require_pvp: bool,
+    /// Optional unit-type key override for `unit_stack` meta events (e.g. a contract item's kills feeding another unit's stack).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta_target_unit_type: Option<String>,
+    /// Optional round-interval gate for `item` meta events (fires when `(round - 1) % n == 0`).
+    pub meta_interval_rounds: i32,
+    /// Optional persistent tag gates on the caster (`Unit.persistent_tags`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_unit_tag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forbid_unit_tag: Option<String>,
+    /// Optional player flag gates (`Player.flags` copied into `Unit.active_player_flags`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_player_flag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forbid_player_flag: Option<String>,
     /// Only run when the caster's current HP fraction is strictly above this threshold (`0.0` = disabled).
     pub require_hp_above_pct: f64,
     pub meta_threshold_value: f64,
@@ -584,6 +601,7 @@ pub struct SpellEffectConfig {
     pub meta_threshold_consume: bool,
     pub meta_on_threshold_gold: i32,
     pub meta_on_threshold_component: i32,
+    pub meta_on_threshold_emblem: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta_on_threshold_form: Option<String>,
 }
@@ -698,6 +716,7 @@ impl Default for SpellEffectConfig {
             summon_near_target: false,
             require_trait: None,
             require_trait_tier: 1,
+            forbid_trait: None,
             cast_mod: 0,
             cast_mod_rem: 0,
             bonus_hits_per_stack_key: None,
@@ -713,12 +732,19 @@ impl Default for SpellEffectConfig {
             meta_max_gold_steps: 0,
             meta_require_rerolled: false,
             meta_require_pvp: false,
+            meta_target_unit_type: None,
+            meta_interval_rounds: 0,
+            require_unit_tag: None,
+            forbid_unit_tag: None,
+            require_player_flag: None,
+            forbid_player_flag: None,
             require_hp_above_pct: 0.0,
             meta_threshold_value: 0.0,
             meta_threshold_step: 0.0,
             meta_threshold_consume: false,
             meta_on_threshold_gold: 0,
             meta_on_threshold_component: 0,
+            meta_on_threshold_emblem: 0,
             meta_on_threshold_form: None,
         }
     }
@@ -1029,6 +1055,21 @@ impl GameParams {
                 traits.entry((*entry_key).to_string()).or_insert(v);
             }
         }
+        if let Some(serde_json::Value::Object(items)) = root.get_mut("itemDefinitions") {
+            for (entry_key, yaml) in ITEM_19_2_FRAGMENTS.iter() {
+                let mut v = crate::yaml::parse_yaml_value(yaml)
+                    .map_err(|e| format!("item 19_2.{entry_key}: {e}"))?;
+                if let serde_json::Value::Object(map) = &mut v {
+                    if !map.contains_key("itemType") {
+                        map.insert(
+                            "itemType".to_string(),
+                            serde_json::Value::String((*entry_key).to_string()),
+                        );
+                    }
+                }
+                items.entry((*entry_key).to_string()).or_insert(v);
+            }
+        }
         if let Some(serde_json::Value::Object(units)) = root.get_mut("units") {
             // Keep non-shoppable PvE monsters (rarity: null), replace shoppable units.
             units.retain(|_, val| {
@@ -1143,7 +1184,12 @@ impl GameParams {
     pub fn basic_item_types(&self) -> Vec<ItemType> {
         self.item_types()
             .into_iter()
-            .filter(|it| self.item_definitions.get(it).map(|d| !d.is_combined).unwrap_or(false))
+            .filter(|it| {
+                self.item_definitions
+                    .get(it)
+                    .map(|d| !d.is_combined && !d.is_consumable && !d.is_special)
+                    .unwrap_or(false)
+            })
             .collect()
     }
 
@@ -1151,7 +1197,12 @@ impl GameParams {
     pub fn combined_item_types(&self) -> Vec<ItemType> {
         self.item_types()
             .into_iter()
-            .filter(|it| self.item_definitions.get(it).map(|d| d.is_combined).unwrap_or(false))
+            .filter(|it| {
+                self.item_definitions
+                    .get(it)
+                    .map(|d| d.is_combined && !d.is_consumable && !d.is_special)
+                    .unwrap_or(false)
+            })
             .collect()
     }
 

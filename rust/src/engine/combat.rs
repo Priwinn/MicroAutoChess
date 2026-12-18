@@ -131,6 +131,19 @@ pub enum CombatMetaEvent {
         key: String,
         delta: f64,
     },
+    SpawnBenchUnit {
+        team: Team,
+        unit_type: Option<crate::types::UnitType>,
+        trait_key: Option<String>,
+        count: i32,
+    },
+    IncrementPlayerCounter {
+        team: Team,
+        key: String,
+        delta: f64,
+        threshold: f64,
+        on_threshold_trait_copy: Option<String>,
+    },
 }
 
 pub struct CombatEngine {
@@ -153,6 +166,10 @@ pub struct CombatEngine {
     item_once_used: std::collections::HashSet<(i32, i32, i32)>,
     /// Tracks `(holder_id, listener_key, fx_idx, target_id)` for `oncePerTarget` listeners.
     item_target_once_used: std::collections::HashSet<(i32, String, usize, i32)>,
+    /// Tracks team-shared trigger counts keyed by `(team, team_limit_key)`.
+    team_trigger_counts: HashMap<(Team, String), i32>,
+    /// Tracks `(team, listener_key, fx_idx, target_id)` for `teamOncePerTarget` listeners.
+    team_target_once_used: std::collections::HashSet<(Team, String, usize, i32)>,
     item_periodic_next: HashMap<(i32, i32, i32), i32>,
     item_event_cursor: usize,
     /// Temporary combat-only summoned units / placeables (placed on `board.cells`,
@@ -265,6 +282,8 @@ impl CombatEngine {
             item_counters: HashMap::new(),
             item_once_used: std::collections::HashSet::new(),
             item_target_once_used: std::collections::HashSet::new(),
+            team_trigger_counts: HashMap::new(),
+            team_target_once_used: std::collections::HashSet::new(),
             item_periodic_next: HashMap::new(),
             item_event_cursor: 0,
             summons: Vec::new(),
@@ -593,6 +612,38 @@ impl CombatEngine {
         sp_scale: f64,
         hp_scale: f64,
     ) -> Vec<UnitRef> {
+        self.spawn_summon_ext(
+            owner,
+            anchor,
+            unit_type,
+            count,
+            duration_secs,
+            max_attacks,
+            inherit_owner_stats,
+            ad_scale,
+            sp_scale,
+            hp_scale,
+            false,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_summon_ext(
+        &mut self,
+        owner: &UnitRef,
+        anchor: Option<Pos>,
+        unit_type: &str,
+        count: i32,
+        duration_secs: f64,
+        max_attacks: i32,
+        inherit_owner_stats: bool,
+        ad_scale: f64,
+        sp_scale: f64,
+        hp_scale: f64,
+        copy_combined_items: bool,
+        scale_by_trait_stars: Option<&str>,
+    ) -> Vec<UnitRef> {
         let gp = self
             .params
             .clone()
@@ -601,8 +652,17 @@ impl CombatEngine {
             return Vec::new();
         };
         let is_untargetable = gp.units.get(&ut).map(|e| e.untargetable).unwrap_or(false);
-        let (owner_id, owner_team, owner_level, owner_pos, owner_atk, owner_sp, owner_hp, owner_def, owner_res) = {
+        let (owner_id, owner_team, owner_level, owner_pos, owner_atk, owner_sp, owner_hp, owner_def, owner_res, owner_tiers, owner_combined_items) = {
             let ob = owner.borrow();
+            let combined: Vec<crate::items::Item> = if copy_combined_items {
+                ob.equipped_items
+                    .iter()
+                    .filter(|it| it.borrow().definition_ref(Some(&gp)).map(|d| d.is_combined).unwrap_or(false))
+                    .map(|it| it.borrow().clone_item())
+                    .collect()
+            } else {
+                Vec::new()
+            };
             (
                 ob.id,
                 ob.team,
@@ -613,7 +673,25 @@ impl CombatEngine {
                 ob.get_max_health(),
                 ob.get_defense(),
                 ob.get_resistance(),
+                ob.active_trait_tiers.clone(),
+                combined,
             )
+        };
+        let trait_star_mult: f64 = if let Some(tk) = scale_by_trait_stars {
+            let team_units = if owner_team == Team::TEAM_1 {
+                units_of(&self.player1)
+            } else {
+                units_of(&self.player2)
+            };
+            let tt = crate::traits::TraitType::new(tk);
+            let total_stars: i32 = team_units
+                .iter()
+                .filter(|u| crate::traits::unit_traits_with_items(u, Some(&gp)).contains(&tt))
+                .map(|u| u.borrow().level.max(1))
+                .sum();
+            1.0 + 0.12 * (total_stars.max(1) - 1) as f64
+        } else {
+            1.0
         };
         let center = anchor.or(owner_pos).unwrap_or((0, 0));
         let mut empty_cells: Vec<(i32, Pos)> = {
@@ -648,6 +726,13 @@ impl CombatEngine {
                 sb.summon_owner_id = Some(owner_id);
                 sb.summon_remaining_frames = rem_frames;
                 sb.summon_remaining_attacks = rem_attacks;
+                sb.active_trait_tiers = owner_tiers.clone();
+                if copy_combined_items && !owner_combined_items.is_empty() {
+                    sb.equipped_items = owner_combined_items
+                        .iter()
+                        .map(|ci| Rc::new(RefCell::new(ci.clone_item())))
+                        .collect();
+                }
                 if inherit_owner_stats {
                     sb.base_stats.defense = owner_def;
                     sb.base_stats.resistance = owner_res;
@@ -663,6 +748,10 @@ impl CombatEngine {
                     if hp_scale > 0.0 {
                         sb.base_stats.health = (owner_hp * hp_scale) / hp_mult;
                     }
+                } else if (trait_star_mult - 1.0).abs() > 1e-6 {
+                    sb.base_stats.health *= trait_star_mult;
+                    sb.base_stats.basic_ad *= trait_star_mult;
+                    sb.base_stats.spell_power *= trait_star_mult;
                 }
                 if is_untargetable {
                     let eff = StatusEffect::create_stat_buff(
@@ -1158,7 +1247,7 @@ impl CombatEngine {
             for u in all_units {
                 let (regen, locked, max_mana, cur) = {
                     let b = u.borrow();
-                    (b.get_mana_regen(), b.is_mana_locked(), b.base_stats.max_mana, b.current_mana)
+                    (b.get_mana_regen(), b.is_mana_locked(), b.get_max_mana(), b.current_mana)
                 };
                 let gain = regen * tick_interval_secs;
                 if gain > 0.0 && !locked {
@@ -1302,7 +1391,7 @@ impl CombatEngine {
     fn plan_unit_action(&mut self, unit: &UnitRef, all_units: &[UnitRef]) -> Option<PlannedAction> {
         let (uteam, upos, mana, max_mana) = {
             let b = unit.borrow();
-            (b.team, b.position, b.current_mana, b.base_stats.max_mana)
+            (b.team, b.position, b.current_mana, b.get_max_mana())
         };
         let enemies: Vec<UnitRef> = all_units
             .iter()
@@ -1702,6 +1791,22 @@ impl CombatEngine {
                 can_crit,
                 roll,
             );
+            let is_proj = spell_ref.borrow().definition.visual.projectile;
+            let echo_scale = action.unit.borrow().get_echo_spell_scale();
+            if is_proj && echo_scale > 0.0 && action.unit.borrow().is_alive() {
+                let echo_roll = self.rng.next_double();
+                spell_ref.borrow_mut().execute_with_scale(
+                    &action.unit,
+                    &self.board,
+                    self.frame_number,
+                    crit_rate,
+                    crit_dmg,
+                    can_crit,
+                    echo_roll,
+                    echo_scale,
+                    1,
+                );
+            }
             let post_actions = std::mem::take(&mut spell_ref.borrow_mut().pending_actions);
             for pa in post_actions {
                 match pa {
@@ -1792,7 +1897,7 @@ impl CombatEngine {
             let mana_spent = if action.mana_spent > 0.0 {
                 action.mana_spent
             } else {
-                action.unit.borrow().base_stats.max_mana
+                action.unit.borrow().get_max_mana()
             };
             self.fire_item_effects(
                 &action.unit,
@@ -2146,6 +2251,15 @@ impl CombatEngine {
                             interval
                         };
                         cause_next_frames[si] = frame + gap;
+                    } else if cause == CauseKind::AT_SECONDS {
+                        let target_frame = self.seconds_to_frames(fx.cause.at_secs.max(0.0));
+                        if cause_once_used[si] || frame < target_frame {
+                            continue;
+                        }
+                        if fx.cause.min_bonus_health > 0.0 && bonus_hp < fx.cause.min_bonus_health {
+                            continue;
+                        }
+                        cause_once_used[si] = true;
                     } else {
                         if fx.cause.count > 1 {
                             cause_counts[si] += 1;
@@ -2153,7 +2267,7 @@ impl CombatEngine {
                                 continue;
                             }
                         }
-                        if !cause_below_matches(cur_hp, max_hp, fx) {
+                        if cause != CauseKind::ENEMY_BELOW_HP && !cause_below_matches(cur_hp, max_hp, fx) {
                             continue;
                         }
                         if fx.cause.min_bonus_health > 0.0 && bonus_hp < fx.cause.min_bonus_health {
@@ -2209,6 +2323,62 @@ impl CombatEngine {
             }
         }
         for (source_label, source_tag, fx_idx, fx) in pending {
+            if let Some(req_ut) = &fx.cause.require_unit_type {
+                if !holder.borrow().unit_type.as_str().eq_ignore_ascii_case(req_ut) {
+                    continue;
+                }
+            }
+            if cause == CauseKind::ENEMY_BELOW_HP {
+                let matched = ctx
+                    .target
+                    .as_ref()
+                    .map(|t| {
+                        let tb = t.borrow();
+                        if !tb.is_alive() {
+                            return false;
+                        }
+                        cause_below_matches(tb.current_health, tb.get_max_health(), &fx)
+                    })
+                    .unwrap_or(false);
+                if !matched {
+                    continue;
+                }
+            }
+            if let Some(rm) = &fx.cause.require_target_mark {
+                let matched = ctx
+                    .target
+                    .as_ref()
+                    .map(|t| t.borrow().has_mark(rm))
+                    .unwrap_or(false);
+                if !matched {
+                    continue;
+                }
+            }
+            if let Some(rm) = &fx.cause.require_any_marked_enemy {
+                let hteam = holder.borrow().team;
+                let any_marked = self.all_alive_units().iter().any(|u| {
+                    let ub = u.borrow();
+                    ub.team != hteam && ub.has_mark(rm)
+                });
+                if !any_marked {
+                    continue;
+                }
+            }
+            if fx.cause.team_once_per_target {
+                let Some(tid) = ctx.target.as_ref().map(|t| t.borrow().id) else { continue };
+                let hteam = holder.borrow().team;
+                if !self.team_target_once_used.insert((hteam, source_label.clone(), fx_idx, tid)) {
+                    continue;
+                }
+            }
+            if let Some(tlk) = &fx.cause.team_limit_key {
+                let hteam = holder.borrow().team;
+                let cur = self.team_trigger_counts.get(&(hteam, tlk.clone())).copied().unwrap_or(0);
+                if cur < fx.cause.team_limit_min || (fx.cause.team_limit > 0 && cur >= fx.cause.team_limit) {
+                    continue;
+                }
+                self.team_trigger_counts.insert((hteam, tlk.clone()), cur + 1);
+            }
             if fx.cause.require_unit_tag.is_some()
                 || fx.cause.forbid_unit_tag.is_some()
                 || fx.cause.require_player_flag.is_some()
@@ -2351,6 +2521,7 @@ impl CombatEngine {
             // same per-frame dispatch as items (interval state lives on the
             // listener status effect).
             self.fire_granted_cause_effects(holder, CauseKind::EVERY_N_SECONDS, &frame_ctx);
+            self.fire_granted_cause_effects(holder, CauseKind::AT_SECONDS, &frame_ctx);
             let holder_id = holder.borrow().id;
             let item_count = holder.borrow().equipped_items.len();
             if item_count == 0 {
@@ -2461,13 +2632,30 @@ impl CombatEngine {
                         if let Some(t) = target {
                             let ctx = ItemEffectCtx { target: source.clone(), damage: *damage, ..Default::default() };
                             self.fire_item_effects(t, CauseKind::TAKE_DAMAGE, &ctx);
+                            self.fire_granted_cause_effects(t, CauseKind::DAMAGE_TAKEN_OR_DEALT, &ctx);
                             if *origin == DamageOrigin::BasicAttack {
                                 self.fire_item_effects(t, CauseKind::STRUCK_BY_ATTACK, &ctx);
+                            }
+                            if t.borrow().is_alive() {
+                                let t_team = t.borrow().team;
+                                let enemies: Vec<UnitRef> = self
+                                    .all_alive_units()
+                                    .into_iter()
+                                    .filter(|u| u.borrow().team != t_team)
+                                    .collect();
+                                let ectx = ItemEffectCtx { target: Some(t.clone()), damage: *damage, ..Default::default() };
+                                for en in &enemies {
+                                    self.fire_granted_cause_effects(en, CauseKind::ENEMY_BELOW_HP, &ectx);
+                                    if !t.borrow().is_alive() {
+                                        break;
+                                    }
+                                }
                             }
                         }
                         if let Some(s) = source {
                             let ctx = ItemEffectCtx { target: target.clone(), damage: *damage, ..Default::default() };
                             self.fire_item_effects(s, CauseKind::DEAL_DAMAGE, &ctx);
+                            self.fire_granted_cause_effects(s, CauseKind::DAMAGE_TAKEN_OR_DEALT, &ctx);
                         }
                     }
                     CombatEventType::UNIT_DIED => {
@@ -2582,6 +2770,14 @@ impl CombatEngine {
                     for ally in &allies {
                         self.fire_item_effects(ally, CauseKind::ALLY_DIED, &ally_ctx);
                     }
+                    let enemies: Vec<UnitRef> = self
+                        .all_alive_units()
+                        .into_iter()
+                        .filter(|u| u.borrow().team != dead_team && !u.borrow().is_summon)
+                        .collect();
+                    for en in &enemies {
+                        self.fire_granted_cause_effects(en, CauseKind::ENEMY_DIED, &ally_ctx);
+                    }
                     // Remove teamwide trait buffs for traits with `requireLivingOwner` when the last owner dies.
                     let gp_opt = self.params.clone();
                     if let Some(gp) = gp_opt {
@@ -2694,7 +2890,7 @@ impl CombatEngine {
             if targets_holder && attacker_enemy {
                 if action.action_type == CombatAction::CAST_SPELL {
                     let mut b = action.unit.borrow_mut();
-                    let max_mana = b.base_stats.max_mana;
+                    let max_mana = b.get_max_mana();
                     b.current_mana = (b.current_mana + max_mana).min(max_mana);
                 }
             } else {
@@ -3087,6 +3283,11 @@ impl CombatEngine {
             if !Self::effect_roles_match(&target, spec) {
                 continue;
             }
+            if let Some(rm) = &spec.require_target_mark {
+                if !target.borrow().has_mark(rm) {
+                    continue;
+                }
+            }
             match spec.kind {
                 EffectKind::GAIN_STAT => {
                     let Some(stat) = spec.stat else { continue };
@@ -3272,9 +3473,16 @@ impl CombatEngine {
                     if amount > 0.0 {
                         let ht = holder_team;
                         let mut best: Option<(f64, UnitRef)> = None;
-                        for u in units_of(&self.player1).into_iter().chain(units_of(&self.player2)) {
+                        for u in self.all_combat_units() {
                             let b = u.borrow();
                             if b.team != ht || !b.is_alive() {
+                                continue;
+                            }
+                            if let Some(hut) = &spec.heal_unit_type {
+                                if !b.unit_type.as_str().eq_ignore_ascii_case(hut) {
+                                    continue;
+                                }
+                            } else if b.is_summon {
                                 continue;
                             }
                             let frac = b.current_health / b.get_max_health().max(1.0);
@@ -3313,7 +3521,15 @@ impl CombatEngine {
                 }
                 EffectKind::SHIELD_SELF => {
                     let scaled = Self::effect_scaled_value(holder, spec);
-                    let amount = (scaled + spec.value_pct * target.borrow().get_max_health())
+                    let base_pool = {
+                        let tb = target.borrow();
+                        if spec.use_heal_shield_received {
+                            tb.healing_and_shielding_received
+                        } else {
+                            tb.get_max_health()
+                        }
+                    };
+                    let amount = (scaled + spec.value_pct * base_pool)
                         * (1.0 + target.borrow().get_heal_amp());
                     if amount > 0.0 {
                         let tags = source_tags(spec, &[StatusTag::Buff, StatusTag::Shield], is_aura, source_tag);
@@ -3324,7 +3540,9 @@ impl CombatEngine {
                         }
                         .with_tags(&tags);
                         eff.applied_frame = self.frame_number;
-                        target.borrow_mut().active_status_effects.push(eff);
+                        let mut tb = target.borrow_mut();
+                        tb.active_status_effects.push(eff);
+                        tb.healing_and_shielding_received += amount;
                     }
                 }
                 EffectKind::DAMAGE_TARGET => {
@@ -3475,6 +3693,7 @@ impl CombatEngine {
                                     .with_tags(&tags);
                                     eff.transfer_on_death = spec.transfer_on_death;
                                     eff.on_death_explode_effects = spec.on_death_explode_effects.clone();
+                                    eff.mark_damage_dealt_reduction = spec.mark_damage_dealt_reduction;
                                     eff.source_unit = Some(Rc::downgrade(holder));
                                     eff.applied_frame = self.frame_number;
                                     t.active_status_effects.push(eff);
@@ -3527,7 +3746,8 @@ impl CombatEngine {
                 EffectKind::GAIN_MANA => {
                     let mut t = target.borrow_mut();
                     let amp = 1.0 + t.get_mana_amp();
-                    t.current_mana = (t.current_mana + spec.value * amp).min(t.base_stats.max_mana);
+                    let mm = t.get_max_mana();
+                    t.current_mana = (t.current_mana + spec.value * amp).min(mm);
                 }
                 EffectKind::ENABLE_SPELL_CRIT => {
                     // Enables spell crit; if already enabled (another source),
@@ -3640,27 +3860,74 @@ impl CombatEngine {
                     } else {
                         holder.borrow().position
                     };
-                    self.spawn_summon(
+                    let sc = (spec.summon_count.at_level(level).round() as i32).max(1);
+                    self.spawn_summon_ext(
                         holder,
                         anchor,
                         ut,
-                        spec.summon_count.max(1),
+                        sc,
                         spec.summon_duration_secs,
                         spec.summon_max_attacks,
                         spec.summon_inherit_owner_stats,
                         spec.summon_ad_scale.at_level(level),
                         spec.summon_sp_scale.at_level(level),
                         spec.summon_hp_scale.at_level(level),
+                        spec.summon_copy_combined_items,
+                        spec.summon_scale_by_trait_stars.as_deref(),
                     );
                 }
                 EffectKind::EMIT_META => {
                     let Some(mk) = spec.meta_kind.as_deref() else { continue };
+                    if spec.meta_require_pvp && !self.is_pvp_combat {
+                        continue;
+                    }
+                    if spec.meta_chance > 0.0 && spec.meta_chance < 1.0 && self.rng.next_double() >= spec.meta_chance {
+                        continue;
+                    }
                     let level = holder.borrow().level.max(1);
                     let amt = if spec.meta_amount_by_star.is_empty() {
                         spec.meta_amount
                     } else {
                         spec.meta_amount_by_star[((level - 1) as usize).min(spec.meta_amount_by_star.len() - 1)]
                     };
+                    if mk == "spawn_bench_unit" {
+                        if holder.borrow().is_summon {
+                            continue;
+                        }
+                        let (unit_type, trait_key) = if spec.meta_from_target {
+                            let Some(t) = &ctx.target else { continue };
+                            let tb = t.borrow();
+                            if tb.is_summon {
+                                continue;
+                            }
+                            (Some(tb.unit_type), None)
+                        } else if let Some(k) = spec.meta_key.as_deref() {
+                            (Some(crate::types::UnitType::new(k)), None)
+                        } else {
+                            (None, spec.meta_on_threshold_trait_copy.clone())
+                        };
+                        self.meta_events.push(CombatMetaEvent::SpawnBenchUnit {
+                            team: holder_team,
+                            unit_type,
+                            trait_key,
+                            count: (amt.round() as i32).max(1),
+                        });
+                        continue;
+                    }
+                    if mk == "player_counter" {
+                        if holder.borrow().is_summon {
+                            continue;
+                        }
+                        let Some(key) = spec.meta_key.as_deref() else { continue };
+                        self.meta_events.push(CombatMetaEvent::IncrementPlayerCounter {
+                            team: holder_team,
+                            key: key.to_string(),
+                            delta: amt,
+                            threshold: spec.meta_threshold_value,
+                            on_threshold_trait_copy: spec.meta_on_threshold_trait_copy.clone(),
+                        });
+                        continue;
+                    }
                     self.process_emit_meta(
                         holder,
                         mk,
@@ -3708,6 +3975,70 @@ impl CombatEngine {
                     self.gain_stat_buff(&target, holder_id, holder_team, &format!("{stack_name}:debuff"), stat, -stolen, false, 1, duration_secs, &tags);
                     self.gain_stat_buff(holder, holder_id, holder_team, &format!("{stack_name}:buff"), stat, stolen, false, 0, duration_secs, &tags);
                 }
+                EffectKind::LINK_ALLY => {
+                    let Some(partner_key) = spec.link_target_unit_type.as_deref() else { continue };
+                    let partner_ut = crate::types::UnitType::new(partner_key);
+                    let team_units = if holder_team == Team::TEAM_1 {
+                        units_of(&self.player1)
+                    } else {
+                        units_of(&self.player2)
+                    };
+                    let Some(partner) = crate::unit::strongest_unit_of_type(&team_units, partner_ut) else {
+                        continue;
+                    };
+                    if Rc::ptr_eq(&partner, &target) {
+                        continue;
+                    }
+                    let tags = source_tags(spec, &[StatusTag::Buff], is_aura, source_tag);
+                    let mut eff = StatusEffect::create_stat_buff(
+                        &format!("{stack_name}:LINK"),
+                        holder_id,
+                        holder_team,
+                        StatType::HEALTH,
+                        0.0,
+                        dur_frames,
+                        false,
+                        false,
+                    )
+                    .with_tags(&tags);
+                    eff.redirect_target = Some(Rc::downgrade(&partner));
+                    eff.redirect_pct = spec.link_redirect_pct.clamp(0.0, 1.0);
+                    eff.heal_partner_pct_dealt = spec.link_heal_partner_pct.max(0.0);
+                    eff.applied_frame = self.frame_number;
+                    target.borrow_mut().active_status_effects.push(eff);
+                }
+                EffectKind::EXECUTE_TARGET => {
+                    if target.borrow().is_alive() {
+                        let lethal = target.borrow().get_max_health().max(1.0) * 10.0;
+                        let dmg = Damage {
+                            value: lethal,
+                            frame_number: self.frame_number,
+                            dmg_type: Some(DamageType::TRUE),
+                            source_unit_id: Some(holder_id),
+                            target_unit_id: Some(target.borrow().id),
+                            spell_name: Some(source_name.clone()),
+                            is_redirected: true,
+                            ..Damage::new(lethal, self.frame_number)
+                        };
+                        crate::unit::Unit::take_damage(&target, dmg, Some(holder), &source_name);
+                    }
+                }
+                EffectKind::ASCEND_STAR => {
+                    let desired = spec.ascend_level.max(4);
+                    let mut tb = target.borrow_mut();
+                    if tb.is_alive() && tb.level < desired {
+                        let old_mh = tb.get_max_health().max(1.0);
+                        let frac = (tb.current_health / old_mh).clamp(0.0, 1.0);
+                        let prev = tb.level;
+                        tb.pre_ascend_level.get_or_insert(prev);
+                        tb.level = desired;
+                        if let Some(ref s) = tb.base_stats.spell {
+                            s.borrow_mut().update_level(desired);
+                        }
+                        let new_mh = tb.get_max_health();
+                        tb.current_health = (new_mh * frac).max(1.0);
+                    }
+                }
                 EffectKind::EQUIP_RANDOM_ITEMS => unreachable!(),
             }
         }
@@ -3751,6 +4082,8 @@ impl CombatEngine {
             item_counters: self.item_counters.clone(),
             item_once_used: self.item_once_used.clone(),
             item_target_once_used: self.item_target_once_used.clone(),
+            team_trigger_counts: self.team_trigger_counts.clone(),
+            team_target_once_used: self.team_target_once_used.clone(),
             item_periodic_next: self.item_periodic_next.clone(),
             item_event_cursor: self.item_event_cursor,
             summons: crate::unit::Unit::clone_set(&self.summons, &mut unit_map, &mut item_map),

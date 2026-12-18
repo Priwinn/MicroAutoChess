@@ -109,6 +109,8 @@ pub enum TraitBonusStat {
 pub enum TraitBonusScope {
     TRAIT_OWNERS,
     ALL_TEAM,
+    /// Only the top `TraitBonus.top_n` trait owners ranked by equipped item count desc, then unit ID asc.
+    TOP_N_ITEMS_OWNERS,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -123,6 +125,9 @@ pub struct TraitBonus {
     /// Extra unified buff/debuff tags attached to this trait's status effect.
     #[serde(default)]
     pub tags: Vec<StatusTag>,
+    /// For `TraitBonusScope::TOP_N_ITEMS_OWNERS`: how many top-equipped owners receive this bonus.
+    #[serde(default)]
+    pub top_n: usize,
 }
 
 fn default_scope() -> TraitBonusScope {
@@ -405,10 +410,35 @@ pub fn apply_trait_bonuses(
 
     for (trait_type, (def, breakpoint)) in &active {
         for bonus in &breakpoint.bonuses {
+            let top_ids: Option<HashSet<i32>> = if bonus.scope == TraitBonusScope::TOP_N_ITEMS_OWNERS {
+                let mut owners: Vec<(usize, i32)> = unit_list
+                    .iter()
+                    .filter(|u| {
+                        let id = u.borrow().id;
+                        unit_traits.get(&id).map(|s| s.contains(trait_type)).unwrap_or(false)
+                    })
+                    .map(|u| {
+                        let b = u.borrow();
+                        (b.equipped_items.len(), b.id)
+                    })
+                    .collect();
+                owners.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                let n = bonus.top_n.max(1);
+                Some(owners.into_iter().take(n).map(|(_, id)| id).collect())
+            } else {
+                None
+            };
             for u in &unit_list {
                 let id = u.borrow().id;
-                let should_apply = bonus.scope == TraitBonusScope::ALL_TEAM
-                    || unit_traits.get(&id).map(|s| s.contains(trait_type)).unwrap_or(false);
+                let should_apply = match bonus.scope {
+                    TraitBonusScope::ALL_TEAM => true,
+                    TraitBonusScope::TRAIT_OWNERS => {
+                        unit_traits.get(&id).map(|s| s.contains(trait_type)).unwrap_or(false)
+                    }
+                    TraitBonusScope::TOP_N_ITEMS_OWNERS => {
+                        top_ids.as_ref().map(|s| s.contains(&id)).unwrap_or(false)
+                    }
+                };
                 if !should_apply {
                     continue;
                 }

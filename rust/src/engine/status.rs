@@ -26,6 +26,8 @@ pub struct Damage {
     pub armor_pen_pct: f64,
     /// Fraction of target Magic Resist ignored for MAGICAL damage (0.0..=1.0).
     pub mr_pen_pct: f64,
+    /// True when this damage was already redirected from a linked ally (prevents redirect loops).
+    pub is_redirected: bool,
 }
 
 impl Damage {
@@ -45,6 +47,7 @@ impl Damage {
             origin: DamageOrigin::Other,
             armor_pen_pct: 0.0,
             mr_pen_pct: 0.0,
+            is_redirected: false,
         }
     }
 
@@ -114,6 +117,14 @@ pub struct StatusEffect {
     pub mark_key: Option<String>,
     /// Optional per-stack damage amplification the mark's source deals to this target (e.g. 0.15 per mark).
     pub mark_damage_amp_per_stack: f64,
+    /// Optional fractional reduction to outgoing damage dealt by a unit carrying this mark.
+    pub mark_damage_dealt_reduction: f64,
+    /// Optional linked ally to receive redirected damage / receive healing when this unit deals damage.
+    pub redirect_target: Option<Weak<RefCell<crate::unit::Unit>>>,
+    /// Fraction of incoming non-redirected damage diverted to `redirect_target` (0.0..=1.0).
+    pub redirect_pct: f64,
+    /// Fraction of actual damage dealt by this unit that heals `redirect_target`.
+    pub heal_partner_pct_dealt: f64,
     /// If true, when the holder dies, transfer this MARK's stacks to the nearest living ally.
     pub transfer_on_death: bool,
     /// Optional effects fired on the holder's killer/source when the marked holder dies (e.g. viral explosion).
@@ -177,6 +188,10 @@ impl StatusEffect {
             stack_count: 1,
             mark_key: None,
             mark_damage_amp_per_stack: 0.0,
+            mark_damage_dealt_reduction: 0.0,
+            redirect_target: None,
+            redirect_pct: 0.0,
+            heal_partner_pct_dealt: 0.0,
             transfer_on_death: false,
             on_death_explode_effects: Vec::new(),
             cause_effects: Vec::new(),
@@ -370,6 +385,10 @@ impl StatusEffect {
             stack_count: self.stack_count,
             mark_key: self.mark_key.clone(),
             mark_damage_amp_per_stack: self.mark_damage_amp_per_stack,
+            mark_damage_dealt_reduction: self.mark_damage_dealt_reduction,
+            redirect_target: self.redirect_target.clone(),
+            redirect_pct: self.redirect_pct,
+            heal_partner_pct_dealt: self.heal_partner_pct_dealt,
             transfer_on_death: self.transfer_on_death,
             on_death_explode_effects: self.on_death_explode_effects.clone(),
             cause_effects: self.cause_effects.clone(),

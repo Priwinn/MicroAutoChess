@@ -157,6 +157,14 @@ pub enum CauseKind {
     ON_KILL,
     /// Fires on living allies when a teammate dies (optionally gated by `unitType`).
     ALLY_DIED,
+    /// Fires on living enemies when an opposing unit dies (optionally gated by `requireTargetMark`).
+    ENEMY_DIED,
+    /// Fires on living enemies when an opposing unit is damaged and left at/below `below` threshold.
+    ENEMY_BELOW_HP,
+    /// Fires once when elapsed combat time reaches `atSecs`.
+    AT_SECONDS,
+    /// Fires on both `TAKE_DAMAGE` and `DEAL_DAMAGE` using a single shared trigger counter.
+    DAMAGE_TAKEN_OR_DEALT,
 }
 
 /// Trigger parameters for an item special effect.
@@ -198,6 +206,30 @@ pub struct CauseSpec {
     pub require_player_flag: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forbid_player_flag: Option<String>,
+    /// For `AT_SECONDS`: elapsed combat seconds at which this trigger fires once.
+    #[serde(default)]
+    pub at_secs: f64,
+    /// Optional holder unit-type key filter (case-insensitive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_unit_type: Option<String>,
+    /// Optional mark key required on `ctx.target` (e.g. `captivated`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_target_mark: Option<String>,
+    /// Optional mark key required on at least one living enemy (e.g. for `EVERY_N_SECONDS` scaling).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_any_marked_enemy: Option<String>,
+    /// Optional team-shared trigger counter key (enforces `teamLimitMin..teamLimit` across all teammates).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_limit_key: Option<String>,
+    /// Inclusive lower bound (0-based) on the team-shared trigger counter before incrementing.
+    #[serde(default)]
+    pub team_limit_min: i32,
+    /// Exclusive upper bound on the team-shared trigger counter (0 = unlimited).
+    #[serde(default)]
+    pub team_limit: i32,
+    /// When true, this listener fires at most once per distinct victim (`ctx.target`) across the entire team.
+    #[serde(default)]
+    pub team_once_per_target: bool,
 }
 
 /// Who an effect applies to.
@@ -336,7 +368,12 @@ pub struct EffectSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summon_unit_type: Option<String>,
     #[serde(default)]
-    pub summon_count: i32,
+    pub summon_count: ScalingValue,
+    #[serde(default)]
+    pub summon_copy_combined_items: bool,
+    /// Optional trait key whose total star level scales a summoned unit's HP/AD/SP.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summon_scale_by_trait_stars: Option<String>,
     #[serde(default)]
     pub summon_duration_secs: f64,
     #[serde(default)]
@@ -394,6 +431,39 @@ pub struct EffectSpec {
     pub value_at_zero_hp: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta_on_threshold_form: Option<String>,
+    /// Optional probability (0.0..=1.0; `0.0` = always) for `EMIT_META` to fire using combat RNG.
+    #[serde(default)]
+    pub meta_chance: f64,
+    /// For `EMIT_META` `spawn_bench_unit`: when true, spawns `ctx.target`'s `UnitType` (if not a summon).
+    #[serde(default)]
+    pub meta_from_target: bool,
+    /// For `EMIT_META` `player_counter`: optional trait key whose random unit is spawned on bench each threshold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta_on_threshold_trait_copy: Option<String>,
+    /// For `SHIELD_SELF`: scale `valuePct` by the target's `healing_and_shielding_received` instead of max HP.
+    #[serde(default)]
+    pub use_heal_shield_received: bool,
+    /// For `LINK_ALLY`: unit-type key of the strongest ally to link with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_target_unit_type: Option<String>,
+    /// For `LINK_ALLY`: fraction of incoming non-redirected damage diverted to the linked partner.
+    #[serde(default)]
+    pub link_redirect_pct: f64,
+    /// For `LINK_ALLY`: fraction of actual damage dealt by holder that heals the linked partner.
+    #[serde(default)]
+    pub link_heal_partner_pct: f64,
+    /// For `HEAL_LOWEST_ALLY_PCT_DAMAGE`: optional unit-type filter (e.g. heal a specific summon).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heal_unit_type: Option<String>,
+    /// Optional mark key required on each resolved target before applying this effect (e.g. `captivated`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_target_mark: Option<String>,
+    /// For `APPLY_STATUS` (`mark`): fractional reduction to outgoing damage dealt by the marked unit.
+    #[serde(default)]
+    pub mark_damage_dealt_reduction: f64,
+    /// For `ASCEND_STAR`: temporary combat star level to promote to (default 4).
+    #[serde(default)]
+    pub ascend_level: i32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -430,6 +500,12 @@ pub enum EffectKind {
     EMIT_META,
     /// Steal `value` (or `value * target_stat` if `pctOfStat`) of `stat` from each target and grant to holder.
     STEAL_STAT,
+    /// Soul-link holder to the strongest ally matching `linkTargetUnitType` (redirect damage + heal partner).
+    LINK_ALLY,
+    /// Immediately execute the target unit (lethal true damage, ignoring redirect).
+    EXECUTE_TARGET,
+    /// Temporarily promote the target unit to `ascendLevel` stars for the rest of combat (reverted in `round_reset`).
+    ASCEND_STAR,
 }
 
 /// One configurable item special effect: a cause plus what happens.
@@ -658,6 +734,10 @@ fn stat_label(s: StatType) -> &'static str {
         StatType::FLAT_DAMAGE_REDUCTION => "Flat Damage Reduction",
         StatType::ATTACK_RANGE => "Attack Range",
         StatType::MOVE_SPEED => "Move Speed",
+        StatType::MAX_MANA_PCT => "Max Mana",
+        StatType::ABILITY_DAMAGE_REDUCTION => "Ability Damage Reduction",
+        StatType::DAMAGE_DEALT_REDUCTION => "Damage Dealt Reduction",
+        StatType::ECHO_SPELL_SCALE => "Spell Echo Effectiveness",
     }
 }
 
@@ -990,9 +1070,12 @@ fn describe_effect(spec: &EffectSpec, cause_kind: CauseKind) -> String {
         EffectKind::DASH_TO_TARGET => "dash to the target".to_string(),
         EffectKind::CONVERT_STAT => "convert bonus stat into another stat".to_string(),
         EffectKind::SWITCH_FORM => format!("transform into {}", spec.form_key.as_deref().unwrap_or("alternate form")),
-        EffectKind::SUMMON_UNIT => format!("summon {} {}", spec.summon_count.max(1), spec.summon_unit_type.as_deref().unwrap_or("unit")),
+        EffectKind::SUMMON_UNIT => format!("summon {} {}", (spec.summon_count.at_level(1) as i32).max(1), spec.summon_unit_type.as_deref().unwrap_or("unit")),
         EffectKind::EMIT_META => format!("grant {}", spec.meta_kind.as_deref().unwrap_or("meta reward")),
         EffectKind::STEAL_STAT => "steal stat from target".to_string(),
+        EffectKind::LINK_ALLY => format!("link with strongest {}", spec.link_target_unit_type.as_deref().unwrap_or("ally")),
+        EffectKind::EXECUTE_TARGET => "execute the target".to_string(),
+        EffectKind::ASCEND_STAR => format!("ascend to {}-star", spec.ascend_level.max(4)),
     }
 }
 
@@ -1041,6 +1124,10 @@ pub fn describe_special_effect(fx: &ItemSpecialEffect) -> String {
             Some(ut) => format!("When an allied {ut} dies"),
             None => "When an ally dies".to_string(),
         },
+        CauseKind::ENEMY_DIED => "When an enemy dies".to_string(),
+        CauseKind::ENEMY_BELOW_HP => "When an enemy drops below HP threshold".to_string(),
+        CauseKind::AT_SECONDS => format!("At {}s", fmt_num(fx.cause.at_secs)),
+        CauseKind::DAMAGE_TAKEN_OR_DEALT => "On taking or dealing damage".to_string(),
     };
     let effs: Vec<String> = fx
         .effects

@@ -293,6 +293,7 @@ fn traits_are_config_backed_registry_entries() {
                     is_multiplicative: false,
                     scope: TraitBonusScope::TRAIT_OWNERS,
                     tags: Vec::new(),
+                    top_n: 0,
                 }],
                 special_effects: Vec::new(),
             }],
@@ -385,7 +386,7 @@ fn staged_19_2_unit_roster_is_config_complete_and_isolated() {
         .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
         .collect();
 
-    assert_eq!(stems.len(), 96, "expected 96 staged 19_2 unit files (94 shoppable Wave 0-5 + 2 summon templates), got {}", stems.len());
+    assert_eq!(stems.len(), 99, "expected 99 staged 19_2 unit files (94 shoppable Wave 0-5 + 5 summon templates), got {}", stems.len());
 
     let gp = GameParams::default();
     let mut seen_symbols: HashSet<String> = gp
@@ -436,7 +437,7 @@ fn staged_19_2_unit_roster_is_config_complete_and_isolated() {
         );
     }
     assert_eq!(shoppable_count, 94, "expected 94 shoppable 19_2 units (Waves 0-5)");
-    assert_eq!(summon_template_count, 2, "expected 2 non-shoppable 19_2 summon templates");
+    assert_eq!(summon_template_count, 5, "expected 5 non-shoppable 19_2 summon templates");
 
     // Validate 3-letter symbols are accepted and 4-letter symbols are rejected.
     let mut ok = GameParams::default();
@@ -1282,4 +1283,222 @@ fn wave_p2_selectors_emblems_and_upgrades_test() {
         3
     );
     assert_eq!(bias_items(&p1).len(), 1);
+}
+
+#[test]
+fn wave_p3_combat_trait_fidelity_test() {
+    use microautochess::board::{Board, BoardKind};
+    use microautochess::combat::CombatEngine;
+    use microautochess::items::Item;
+    use microautochess::player::Player;
+    use microautochess::status::Damage;
+    use microautochess::traits;
+    use microautochess::types::{DamageType, UnitRarity};
+    use microautochess::unit::Unit;
+    use std::cell::RefCell;
+
+    let gp = Rc::new(GameParams::with_roster_overlay("19_2").unwrap());
+    gp.validate().unwrap();
+
+    // 1. Dedicated summon units exist and are non-shoppable (rarity: None).
+    for key in ["infernal_idol", "iron_ghoul", "iron_maiden"] {
+        let entry = gp.units.get(&UnitType::new(key)).expect(key);
+        assert!(entry.rarity.is_none(), "{key} must have rarity: null");
+    }
+
+    // 2. Velvet Blues 2 soul-link: 70% damage redirect from velvet_arcanist to bass_lancer, 25% heal on dealt.
+    let board = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p2 = Player::new(2, Team::TEAM_2, gp.clone());
+    let arcanist = Unit::new(UnitType::new("velvet_arcanist"), UnitRarity::LEGENDARY, Team::TEAM_1, gp.clone());
+    let lancer = Unit::new(UnitType::new("bass_lancer"), UnitRarity::LEGENDARY, Team::TEAM_1, gp.clone());
+    let foe = Unit::new(UnitType::new("umbra"), UnitRarity::EPIC, Team::TEAM_2, gp.clone());
+    board.borrow_mut().players.insert(Team::TEAM_1, p1.clone());
+    board.borrow_mut().players.insert(Team::TEAM_2, p2.clone());
+    p1.borrow_mut().max_units_on_board = 6;
+    p2.borrow_mut().max_units_on_board = 6;
+    assert!(board.borrow_mut().place_board_unit(&arcanist, (0, 0)));
+    assert!(board.borrow_mut().place_board_unit(&lancer, (2, 0)));
+    assert!(board.borrow_mut().place_board_unit(&foe, (5, 0)));
+    let _eng = CombatEngine::new(board, p1, p2, Some(7), None, Some(gp.clone()));
+    let arc_hp0 = arcanist.borrow().current_health;
+    let lan_hp0 = lancer.borrow().current_health;
+    let hit = Damage {
+        value: 100.0,
+        frame_number: 1,
+        dmg_type: Some(DamageType::TRUE),
+        ..Damage::new(100.0, 1)
+    };
+    Unit::take_damage(&arcanist, hit, Some(&foe), "Test");
+    // 70 redirected to lancer, 30 left on arcanist.
+    assert!((arc_hp0 - arcanist.borrow().current_health - 30.0).abs() < 1e-3);
+    assert!((lan_hp0 - lancer.borrow().current_health - 70.0).abs() < 1e-3);
+    // Arcanist deals 200 true damage -> lancer heals 50.
+    let lan_hp1 = lancer.borrow().current_health;
+    let strike = Damage {
+        value: 200.0,
+        frame_number: 2,
+        dmg_type: Some(DamageType::TRUE),
+        ..Damage::new(200.0, 2)
+    };
+    Unit::take_damage(&foe, strike, Some(&arcanist), "TestStrike");
+    assert!((lancer.borrow().current_health - (lan_hp1 + 50.0)).abs() < 1e-3);
+
+    // 3. Chart Topper 2 TOP_N_ITEMS_OWNERS: unit with more items gets +32 AD (+12 base +20), other gets +12.
+    let b_ct = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p_ct = Player::new(1, Team::TEAM_1, gp.clone());
+    p_ct.borrow_mut().max_units_on_board = 4;
+    b_ct.borrow_mut().players.insert(Team::TEAM_1, p_ct.clone());
+    let g1 = Unit::new(UnitType::new("boom_gunner"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let g2 = Unit::new(UnitType::new("arcade_gunner"), UnitRarity::LEGENDARY, Team::TEAM_1, gp.clone());
+    let basic_no_ad = gp
+        .basic_item_types()
+        .into_iter()
+        .find(|it| {
+            gp.item_definitions[it]
+                .bonuses
+                .iter()
+                .all(|b| b.stat != microautochess::types::StatType::AD)
+        })
+        .unwrap();
+    g1.borrow_mut().equipped_items.push(Rc::new(RefCell::new(Item::new(basic_no_ad))));
+    assert!(b_ct.borrow_mut().place_board_unit(&g1, (0, 0)));
+    assert!(b_ct.borrow_mut().place_board_unit(&g2, (1, 0)));
+    traits::recalculate_trait_bonuses(&p_ct);
+    let g1_base_ad = gp.units[&UnitType::new("boom_gunner")].base_stats.ad;
+    let g2_base_ad = gp.units[&UnitType::new("arcade_gunner")].base_stats.ad;
+    assert!((g1.borrow().get_ad() - (g1_base_ad + 32.0)).abs() < 1e-3);
+    assert!((g2.borrow().get_ad() - (g2_base_ad + 12.0)).abs() < 1e-3);
+
+    // 4. Star Quartet: 2 clones at 1-star, copying only combined items (not basic items).
+    let b_sq = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p_sq1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p_sq2 = Player::new(2, Team::TEAM_2, gp.clone());
+    p_sq1.borrow_mut().max_units_on_board = 6;
+    p_sq2.borrow_mut().max_units_on_board = 6;
+    b_sq.borrow_mut().players.insert(Team::TEAM_1, p_sq1.clone());
+    b_sq.borrow_mut().players.insert(Team::TEAM_2, p_sq2.clone());
+    let dancer = Unit::new(UnitType::new("plume_dancer"), UnitRarity::LEGENDARY, Team::TEAM_1, gp.clone());
+    let combined_ty = gp.combined_item_types()[0];
+    let basic_ty = gp.basic_item_types()[0];
+    dancer.borrow_mut().equipped_items.push(Rc::new(RefCell::new(Item::new(combined_ty))));
+    dancer.borrow_mut().equipped_items.push(Rc::new(RefCell::new(Item::new(basic_ty))));
+    let dummy_sq = Unit::new(UnitType::new("umbra"), UnitRarity::EPIC, Team::TEAM_2, gp.clone());
+    assert!(b_sq.borrow_mut().place_board_unit(&dancer, (1, 1)));
+    assert!(b_sq.borrow_mut().place_board_unit(&dummy_sq, (5, 1)));
+    let eng_sq = CombatEngine::new(b_sq, p_sq1, p_sq2, Some(11), None, Some(gp.clone()));
+    assert_eq!(eng_sq.summons.len(), 2, "1-star Star Quartet must summon 2 clones");
+    for s in &eng_sq.summons {
+        let sb = s.borrow();
+        assert_eq!(sb.equipped_items.len(), 1, "clone must copy only combined item");
+        assert_eq!(sb.equipped_items[0].borrow().item_type, combined_ty);
+    }
+
+    // 5. Heavy Chord 3: spawns exactly 1 infernal_idol (teamLimit: 1).
+    let b_hc = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p_hc1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p_hc2 = Player::new(2, Team::TEAM_2, gp.clone());
+    p_hc1.borrow_mut().max_units_on_board = 6;
+    p_hc2.borrow_mut().max_units_on_board = 6;
+    b_hc.borrow_mut().players.insert(Team::TEAM_1, p_hc1.clone());
+    b_hc.borrow_mut().players.insert(Team::TEAM_2, p_hc2.clone());
+    for (i, k) in ["chord_archer", "devil_scholar", "hook_duelist"].iter().enumerate() {
+        let u = Unit::new(UnitType::new(k), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+        assert!(b_hc.borrow_mut().place_board_unit(&u, (i as i32, 0)));
+    }
+    let dummy_hc = Unit::new(UnitType::new("umbra"), UnitRarity::EPIC, Team::TEAM_2, gp.clone());
+    assert!(b_hc.borrow_mut().place_board_unit(&dummy_hc, (5, 0)));
+    let eng_hc = CombatEngine::new(b_hc, p_hc1, p_hc2, Some(13), None, Some(gp.clone()));
+    let idols = eng_hc
+        .summons
+        .iter()
+        .filter(|s| s.borrow().unit_type == UnitType::new("infernal_idol"))
+        .count();
+    assert_eq!(idols, 1, "Heavy Chord 3 must summon exactly 1 infernal_idol");
+
+    // 6. Star Idols 3 (MAX_MANA_PCT -8%) & Projectile Echo 2 (echo_scale 0.25).
+    let b_si = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p_si1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p_si2 = Player::new(2, Team::TEAM_2, gp.clone());
+    p_si1.borrow_mut().max_units_on_board = 6;
+    p_si2.borrow_mut().max_units_on_board = 6;
+    b_si.borrow_mut().players.insert(Team::TEAM_1, p_si1.clone());
+    b_si.borrow_mut().players.insert(Team::TEAM_2, p_si2.clone());
+    let cm = Unit::new(UnitType::new("confetti_mage"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    cm.borrow_mut().level = 3; // 3 total Star Idols stars!
+    let tg = Unit::new(UnitType::new("twin_gunner"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let dummy_si = Unit::new(UnitType::new("umbra"), UnitRarity::EPIC, Team::TEAM_2, gp.clone());
+    assert!(b_si.borrow_mut().place_board_unit(&cm, (0, 0)));
+    assert!(b_si.borrow_mut().place_board_unit(&tg, (1, 0)));
+    assert!(b_si.borrow_mut().place_board_unit(&dummy_si, (5, 0)));
+    let _eng_si = CombatEngine::new(b_si, p_si1, p_si2, Some(17), None, Some(gp.clone()));
+    let base_mm = gp.units[&UnitType::new("confetti_mage")].base_stats.max_mana;
+    assert!((cm.borrow().get_max_mana() - base_mm * 0.92).abs() < 1e-3);
+    assert!((cm.borrow().get_echo_spell_scale() - 0.25).abs() < 1e-3);
+
+    // 7. Neon Synth: healing_and_shielding_received accumulator + 40% shield below 35% HP.
+    let b_ns = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p_ns1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p_ns2 = Player::new(2, Team::TEAM_2, gp.clone());
+    p_ns1.borrow_mut().max_units_on_board = 4;
+    p_ns2.borrow_mut().max_units_on_board = 4;
+    b_ns.borrow_mut().players.insert(Team::TEAM_1, p_ns1.clone());
+    b_ns.borrow_mut().players.insert(Team::TEAM_2, p_ns2.clone());
+    let garen = Unit::new(UnitType::new("neon_paladin"), UnitRarity::UNCOMMON, Team::TEAM_1, gp.clone());
+    let dummy_ns = Unit::new(UnitType::new("umbra"), UnitRarity::EPIC, Team::TEAM_2, gp.clone());
+    assert!(b_ns.borrow_mut().place_board_unit(&garen, (0, 0)));
+    assert!(b_ns.borrow_mut().place_board_unit(&dummy_ns, (5, 0)));
+    let mut eng_ns = CombatEngine::new(b_ns, p_ns1, p_ns2, Some(19), None, Some(gp.clone()));
+    Unit::heal(
+        &garen,
+        Damage { value: 1000.0, heal: true, frame_number: 1, ..Damage::new(1000.0, 1) },
+        None,
+        "TestHeal",
+    );
+    assert!((garen.borrow().healing_and_shielding_received - 1000.0).abs() < 1e-3);
+    let g_mh = garen.borrow().get_max_health();
+    Unit::take_damage(
+        &garen,
+        Damage { value: g_mh * 0.70, frame_number: 1, dmg_type: Some(DamageType::TRUE), ..Damage::new(g_mh * 0.70, 1) },
+        Some(&dummy_ns),
+        "Chunk",
+    );
+    eng_ns.execute_delayed_frame();
+    let total_shield: f64 = garen
+        .borrow()
+        .active_status_effects
+        .iter()
+        .map(|e| e.shield_amount)
+        .sum();
+    assert!((total_shield - 400.0).abs() < 1.0, "expected ~400 shield (40% of 1000), got {total_shield}");
+
+    // 8. Iron Metal 3: ENEMY_BELOW_HP executes enemy below 10% HP and spawns iron_ghoul.
+    let b_im = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p_im1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p_im2 = Player::new(2, Team::TEAM_2, gp.clone());
+    p_im1.borrow_mut().max_units_on_board = 6;
+    p_im2.borrow_mut().max_units_on_board = 6;
+    b_im.borrow_mut().players.insert(Team::TEAM_1, p_im1.clone());
+    b_im.borrow_mut().players.insert(Team::TEAM_2, p_im2.clone());
+    for (i, k) in ["boulder_thrower", "dirge_bassist", "iron_overlord"].iter().enumerate() {
+        let u = Unit::new(UnitType::new(k), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+        assert!(b_im.borrow_mut().place_board_unit(&u, (i as i32, 0)));
+    }
+    let victim = Unit::new(UnitType::new("umbra"), UnitRarity::EPIC, Team::TEAM_2, gp.clone());
+    assert!(b_im.borrow_mut().place_board_unit(&victim, (5, 0)));
+    let mut eng_im = CombatEngine::new(b_im, p_im1, p_im2, Some(23), None, Some(gp));
+    let v_mh = victim.borrow().get_max_health();
+    Unit::take_damage(
+        &victim,
+        Damage { value: v_mh * 0.92, frame_number: 1, dmg_type: Some(DamageType::TRUE), ..Damage::new(v_mh * 0.92, 1) },
+        None,
+        "Nuke",
+    );
+    assert!(victim.borrow().is_alive());
+    eng_im.execute_delayed_frame();
+    assert!(!victim.borrow().is_alive(), "Iron Metal 3 must execute enemy below 10% HP");
+    assert!(
+        eng_im.summons.iter().any(|s| s.borrow().unit_type == UnitType::new("iron_ghoul")),
+        "Iron Metal 3 must summon an iron_ghoul"
+    );
 }

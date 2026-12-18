@@ -109,6 +109,10 @@ pub struct Unit {
     /// Monotonic placement order stamped when moved from bench onto the board
     /// (used for strongest-unit tiebreaker).
     pub placed_order: u64,
+    /// Cumulative healing and shielding received during the current combat (cleared in `round_reset`).
+    pub healing_and_shielding_received: f64,
+    /// Original star level prior to temporary combat ascension (`EffectKind::ASCEND_STAR`); restored in `round_reset`.
+    pub pre_ascend_level: Option<i32>,
     pub current_target: Option<Weak<RefCell<Unit>>>,
     pub buffs: HashMap<String, f64>,
     pub active_status_effects: Vec<StatusEffect>,
@@ -156,6 +160,8 @@ impl Unit {
             persistent_tags: BTreeSet::new(),
             active_player_flags: BTreeSet::new(),
             placed_order: 0,
+            healing_and_shielding_received: 0.0,
+            pre_ascend_level: None,
             current_target: None,
             buffs: HashMap::new(),
             active_status_effects: Vec::new(),
@@ -564,6 +570,61 @@ impl Unit {
                 .unwrap_or(0.0)
     }
 
+    pub fn get_max_mana(&self) -> f64 {
+        if self.base_stats.max_mana <= 0.0 {
+            0.0
+        } else {
+            let pct = self.stat_buff_additive(StatType::MAX_MANA_PCT)
+                + self.item_stat_additive(StatType::MAX_MANA_PCT);
+            (self.base_stats.max_mana * (1.0 + pct)).max(1.0)
+        }
+    }
+
+    pub fn get_ability_damage_reduction(&self) -> f64 {
+        (self.stat_buff_additive(StatType::ABILITY_DAMAGE_REDUCTION)
+            + self.item_stat_additive(StatType::ABILITY_DAMAGE_REDUCTION))
+        .clamp(0.0, 0.9)
+    }
+
+    pub fn get_damage_dealt_reduction(&self) -> f64 {
+        let stat_red = self
+            .active_status_effects
+            .iter()
+            .filter(|e| {
+                e.effect_type == StatusEffectType::STAT_BUFF
+                    && e.buff_stat == StatType::DAMAGE_DEALT_REDUCTION
+                    && !e.is_multiplicative
+                    && !e.is_expired()
+            })
+            .map(|e| e.buff_value)
+            .fold(0.0_f64, f64::max);
+        let mark_red: f64 = self
+            .active_status_effects
+            .iter()
+            .filter(|e| {
+                e.effect_type == StatusEffectType::MARK
+                    && !e.is_expired()
+                    && e.mark_damage_dealt_reduction > 0.0
+            })
+            .map(|e| e.mark_damage_dealt_reduction)
+            .fold(0.0_f64, f64::max);
+        stat_red.max(mark_red).clamp(0.0, 0.9)
+    }
+
+    pub fn get_echo_spell_scale(&self) -> f64 {
+        (self.stat_buff_additive(StatType::ECHO_SPELL_SCALE)
+            + self.item_stat_additive(StatType::ECHO_SPELL_SCALE))
+        .clamp(0.0, 2.0)
+    }
+
+    pub fn has_mark(&self, key: &str) -> bool {
+        self.active_status_effects.iter().any(|e| {
+            e.effect_type == StatusEffectType::MARK
+                && !e.is_expired()
+                && e.mark_key.as_deref() == Some(key)
+        })
+    }
+
     pub fn get_life_steal(&self) -> f64 {
         self.stat_buff_additive(StatType::LIFE_STEAL)
             + self.item_stat_additive(StatType::LIFE_STEAL)
@@ -728,7 +789,7 @@ impl Unit {
         let capped = if cap > 0.0 { raw_gain.min(cap) } else { raw_gain };
         if capped > 0.0 {
             let amp = 1.0 + self.get_mana_amp();
-            self.current_mana = (self.current_mana + capped * amp).min(self.base_stats.max_mana);
+            self.current_mana = (self.current_mana + capped * amp).min(self.get_max_mana());
         }
     }
 
@@ -752,6 +813,14 @@ impl Unit {
         self.recent_damage_taken.clear();
         self.active_trait_tiers.clear();
         self.active_player_flags.clear();
+        self.healing_and_shielding_received = 0.0;
+        if let Some(prev_lvl) = self.pre_ascend_level.take() {
+            self.level = prev_lvl;
+            if let Some(ref s) = self.base_stats.spell {
+                s.borrow_mut().update_level(prev_lvl);
+            }
+            self.current_health = self.get_max_health();
+        }
         if self.active_form.take().is_some() {
             if let Some(cfg) = self.params.units.get(&self.unit_type).map(|u| &u.base_stats) {
                 self.base_stats.range = cfg.range;
@@ -955,17 +1024,41 @@ impl Unit {
         }
     }
 
-    pub fn take_damage(target: &UnitRef, dmg: Damage, source: Option<&UnitRef>, spell_name: &str) -> f64 {
+    pub fn take_damage(target: &UnitRef, mut dmg: Damage, source: Option<&UnitRef>, spell_name: &str) -> f64 {
         debug_assert!(!dmg.heal, "healing must use heal()");
         // Untargetable only blocks targeting; damage such as DoTs/AoE still
         // applies. Only Invulnerable blocks incoming damage.
         if target.borrow().is_invulnerable() {
             return 0.0;
         }
+        // Soul-link damage redirection (single-hop only via `is_redirected`).
+        if !dmg.is_redirected && dmg.value > 0.0 {
+            let redirect_link: Option<(UnitRef, f64)> = {
+                let tb = target.borrow();
+                tb.active_status_effects.iter().find_map(|e| {
+                    if !e.is_expired() && e.redirect_pct > 0.0 {
+                        if let Some(partner) = e.redirect_target.as_ref().and_then(|w| w.upgrade()) {
+                            if !Rc::ptr_eq(&partner, target) && partner.borrow().is_alive() {
+                                return Some((partner, e.redirect_pct.clamp(0.0, 1.0)));
+                            }
+                        }
+                    }
+                    None
+                })
+            };
+            if let Some((partner, pct)) = redirect_link {
+                let diverted = dmg.value * pct;
+                dmg.value -= diverted;
+                let mut rdmg = dmg.clone();
+                rdmg.value = diverted;
+                rdmg.is_redirected = true;
+                Unit::take_damage(&partner, rdmg, source, spell_name);
+            }
+        }
         let origin = dmg.effective_origin(spell_name);
         let crit = dmg.crit && !matches!(origin, DamageOrigin::Item | DamageOrigin::Burn);
         // Snapshot source facts before borrowing target.
-        let (src_id, src_type_name, src_alive, src_lifesteal, src_is_self, src_amp, src_amp_vs_tank) = match source {
+        let (src_id, src_type_name, src_alive, src_lifesteal, src_is_self, src_amp, src_amp_vs_tank, src_dmg_red, src_heal_partners) = match source {
             Some(s) => {
                 let b = s.borrow();
                 let life_steal = if origin.allows_omnivamp() {
@@ -974,6 +1067,22 @@ impl Unit {
                     0.0
                 };
                 let is_self = Rc::ptr_eq(s, target);
+                let partners: Vec<(UnitRef, f64)> = if is_self {
+                    Vec::new()
+                } else {
+                    b.active_status_effects
+                        .iter()
+                        .filter_map(|e| {
+                            if !e.is_expired() && e.heal_partner_pct_dealt > 0.0 {
+                                let p = e.redirect_target.as_ref()?.upgrade()?;
+                                if !Rc::ptr_eq(&p, s) {
+                                    return Some((p, e.heal_partner_pct_dealt));
+                                }
+                            }
+                            None
+                        })
+                        .collect()
+                };
                 (
                     Some(b.id),
                     format!("{:?}", b.unit_type),
@@ -982,9 +1091,11 @@ impl Unit {
                     is_self,
                     if is_self { 0.0 } else { b.get_damage_amp() },
                     if is_self { 0.0 } else { b.get_damage_amp_vs_tank() },
+                    if is_self { 0.0 } else { b.get_damage_dealt_reduction() },
+                    partners,
                 )
             }
-            None => (None, "Unknown".to_string(), false, 0.0, false, 0.0, 0.0),
+            None => (None, "Unknown".to_string(), false, 0.0, false, 0.0, 0.0, 0.0, Vec::new()),
         };
         let _ = src_id;
 
@@ -1006,11 +1117,13 @@ impl Unit {
                 _ => 0.0,
             };
             let src_amp_total = src_amp + if vs_tank { src_amp_vs_tank } else { 0.0 } + mark_amp;
-            let raw = dmg.value * (1.0 + src_amp_total);
+            let raw = dmg.value * (1.0 + src_amp_total) * (1.0 - src_dmg_red);
             let armor_const = t.params.armor_constant;
             let min_dmg = t.params.min_mitigated_damage;
-            let dr = t.get_damage_reduction()
-                + if dmg.is_attack { t.get_attack_damage_reduction() } else { 0.0 };
+            let dr = (t.get_damage_reduction()
+                + if dmg.is_attack { t.get_attack_damage_reduction() } else { 0.0 }
+                + if origin == DamageOrigin::Spell { t.get_ability_damage_reduction() } else { 0.0 })
+                .clamp(0.0, 0.95);
             let eff_def = (t.get_defense() * (1.0 - dmg.armor_pen_pct.clamp(0.0, 1.0))).max(0.0);
             let eff_res = (t.get_resistance() * (1.0 - dmg.mr_pen_pct.clamp(0.0, 1.0))).max(0.0);
             let mut mitigated = (match dmg.dmg_type {
@@ -1086,6 +1199,22 @@ impl Unit {
                 };
                 Unit::heal(s, heal_dmg, Some(s), "Life Steal");
             }
+            if !src_is_self && actual_damage > 0.0 && !src_heal_partners.is_empty() {
+                for (partner, pct) in &src_heal_partners {
+                    if partner.borrow().is_alive() {
+                        let h_amt = actual_damage * *pct;
+                        let h_dmg = Damage {
+                            value: h_amt,
+                            heal: true,
+                            frame_number: dmg.frame_number,
+                            source_unit_id: src_id,
+                            spell_name: Some("Soul Link".into()),
+                            ..Damage::new(h_amt, dmg.frame_number)
+                        };
+                        Unit::heal(partner, h_dmg, Some(s), "Soul Link");
+                    }
+                }
+            }
         }
 
         if died {
@@ -1118,6 +1247,9 @@ impl Unit {
             let mh = t.get_max_health();
             let amount = dmg.value * (1.0 + t.get_heal_amp()) * (1.0 - t.get_wound_reduction());
             t.current_health = (t.current_health + amount).min(mh);
+            if amount > 0.0 {
+                t.healing_and_shielding_received += amount;
+            }
             (format!("{:?}", t.unit_type), t.position)
         };
         let ev = CombatEvent {
@@ -1195,6 +1327,8 @@ impl Unit {
                     um.persistent_tags = b.persistent_tags.clone();
                     um.active_player_flags = b.active_player_flags.clone();
                     um.placed_order = b.placed_order;
+                    um.healing_and_shielding_received = b.healing_and_shielding_received;
+                    um.pre_ascend_level = b.pre_ascend_level;
                     um.spell_crit = b.spell_crit;
                     um.overflow_pending = b.overflow_pending;
                     um.position = b.position;
@@ -1252,6 +1386,12 @@ impl Unit {
                     .and_then(|w| w.upgrade())
                     .and_then(|su| unit_map.get(&key(&su)).cloned())
                     .map(|su| Rc::downgrade(&su));
+                e.redirect_target = e
+                    .redirect_target
+                    .as_ref()
+                    .and_then(|w| w.upgrade())
+                    .and_then(|ru| unit_map.get(&key(&ru)).cloned())
+                    .map(|ru| Rc::downgrade(&ru));
             }
         }
         clones

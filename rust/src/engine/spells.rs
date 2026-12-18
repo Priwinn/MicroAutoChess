@@ -1555,7 +1555,7 @@ impl Spell {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn execute_with_scale(
+    pub fn execute_with_scale(
         &mut self,
         source: &UnitRef,
         board: &BoardRef,
@@ -1895,7 +1895,7 @@ impl Spell {
                         && effect.refund_mana_amount > 0.0
                     {
                         let mut sb = source.borrow_mut();
-                        let mm = sb.base_stats.max_mana;
+                        let mm = sb.get_max_mana();
                         if mm > 0.0 {
                             sb.current_mana = (sb.current_mana + effect.refund_mana_amount).min(mm);
                         }
@@ -2029,6 +2029,9 @@ impl Spell {
                     )
                     .with_tags(&tags);
                     crate::unit::Unit::apply_status_effect(&u, shield, frame_number);
+                    if per_target_amount > 0.0 {
+                        u.borrow_mut().healing_and_shielding_received += per_target_amount;
+                    }
                 }
             }
             SpellEffectKind::HEAL => {
@@ -2412,7 +2415,8 @@ impl Spell {
                     }
                     let mut tb = t.borrow_mut();
                     let amp = 1.0 + tb.get_mana_amp();
-                    tb.current_mana = (tb.current_mana + amount * amp).min(tb.base_stats.max_mana);
+                    let mm = tb.get_max_mana();
+                    tb.current_mana = (tb.current_mana + amount * amp).min(mm);
                 }
             }
             SpellEffectKind::REPOSITION_NEARBY => {

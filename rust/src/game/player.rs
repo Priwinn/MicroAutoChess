@@ -98,6 +98,8 @@ pub struct Player {
     pub unlocked_units: std::collections::BTreeSet<crate::types::UnitType>,
     /// Persistent per-player boolean flags toggled by reusable items or traits (e.g. `"record_side_b"`).
     pub flags: std::collections::BTreeSet<String>,
+    /// Persistent per-player numeric counters (e.g. `"collab_inspirations"`, shared reward tracks).
+    pub trait_counters: BTreeMap<String, f64>,
 }
 
 pub fn ptr_key_unit(u: &UnitRef) -> usize {
@@ -134,6 +136,7 @@ impl Player {
             component_bag,
             unlocked_units: std::collections::BTreeSet::new(),
             flags: std::collections::BTreeSet::new(),
+            trait_counters: BTreeMap::new(),
             params: params.clone(),
         };
         let max_units = p.max_units_on_board;
@@ -326,6 +329,7 @@ impl Player {
                     p.component_bag.clone(),
                     p.unlocked_units.clone(),
                     p.flags.clone(),
+                    p.trait_counters.clone(),
                     p.params.clone(),
                 ),
             )
@@ -346,6 +350,7 @@ impl Player {
             component_bag,
             unlocked_units,
             flags,
+            trait_counters,
             params,
         ) = scalars;
         let bench_size = params.bench_size;
@@ -373,6 +378,7 @@ impl Player {
             component_bag,
             unlocked_units,
             flags,
+            trait_counters,
         }));
         {
             let p = player.borrow();

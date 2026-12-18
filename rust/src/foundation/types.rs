@@ -295,6 +295,14 @@ pub enum StatType {
     FLAT_DAMAGE_REDUCTION,
     ATTACK_RANGE,
     MOVE_SPEED,
+    /// Fractional modifier to `max_mana` (e.g. `-0.08` = 8% less max mana).
+    MAX_MANA_PCT,
+    /// Fractional reduction to incoming ability (spell) damage (e.g. `0.06` = 6% less).
+    ABILITY_DAMAGE_REDUCTION,
+    /// Fractional reduction to all outgoing damage dealt (e.g. `0.10` = 10% less).
+    DAMAGE_DEALT_REDUCTION,
+    /// Scale of echoed projectile spell casts (e.g. `0.25` = 25% effectiveness extra cast).
+    ECHO_SPELL_SCALE,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]

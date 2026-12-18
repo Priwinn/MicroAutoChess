@@ -1191,6 +1191,7 @@ impl PvPGameManager {
                     let combined_name = combined.borrow().get_definition(Some(&self.params)).name;
                     unit.borrow_mut().equipped_items[i] = combined;
                     player.borrow_mut().item_inventory.retain(|x| !Rc::ptr_eq(x, item));
+                    traits::recalculate_trait_bonuses(&player);
                     self.action_log
                         .push(format!("[Round {}] {}", self.current_round, action_display(action)));
                     return PlayerActionResult::ok(&format!(
@@ -1211,9 +1212,7 @@ impl PvPGameManager {
         }
         player.borrow_mut().item_inventory.retain(|x| !Rc::ptr_eq(x, item));
         unit.borrow_mut().equipped_items.push(item.clone());
-        if item_def.grants_trait.is_some() {
-            traits::recalculate_trait_bonuses(&player);
-        }
+        traits::recalculate_trait_bonuses(&player);
         self.action_log.push(format!("[Round {}] {}", self.current_round, action_display(action)));
         PlayerActionResult::ok(&format!(
             "Equipped {} on {:?}",
@@ -1940,6 +1939,117 @@ impl PvPGameManager {
                         });
                         if let Some(tu) = target_unit {
                             *tu.borrow_mut().persistent_stacks.entry(key).or_insert(0.0) += delta;
+                        }
+                    }
+                }
+                crate::combat::CombatMetaEvent::SpawnBenchUnit {
+                    team,
+                    unit_type,
+                    trait_key,
+                    count,
+                } => {
+                    if let Some(pid) = owner_for_team(team) {
+                        for _ in 0..count.max(0) {
+                            let resolved_ut = unit_type.or_else(|| {
+                                let tk = trait_key.as_deref()?;
+                                let tt = traits::TraitType::new(tk);
+                                let mut cands: Vec<crate::types::UnitType> = self
+                                    .params
+                                    .units
+                                    .iter()
+                                    .filter(|(_, e)| e.rarity.is_some() && e.traits.contains(&tt))
+                                    .map(|(ut, _)| *ut)
+                                    .collect();
+                                cands.sort();
+                                if cands.is_empty() {
+                                    None
+                                } else {
+                                    let idx = self.rng.next_int(cands.len() as i32) as usize;
+                                    Some(cands[idx])
+                                }
+                            });
+                            let Some(ut) = resolved_ut else { continue };
+                            let rarity = self
+                                .params
+                                .units
+                                .get(&ut)
+                                .and_then(|e| e.rarity)
+                                .unwrap_or(crate::types::UnitRarity::COMMON);
+                            let p = self.get_player(pid);
+                            let pteam = p.borrow().team;
+                            let empty_slot = p
+                                .borrow()
+                                .bench
+                                .iter()
+                                .find(|(_, v)| v.is_none())
+                                .map(|(k, _)| *k);
+                            if let Some(slot) = empty_slot {
+                                let u = crate::unit::Unit::new(ut, rarity, pteam, self.params.clone());
+                                p.borrow_mut().add_unit_to_bench(&u, slot);
+                                let b = self.get_board(pid);
+                                b.borrow_mut().check_unit_level_up(&u);
+                            }
+                        }
+                    }
+                }
+                crate::combat::CombatMetaEvent::IncrementPlayerCounter {
+                    team,
+                    key,
+                    delta,
+                    threshold,
+                    on_threshold_trait_copy,
+                } => {
+                    if let Some(pid) = owner_for_team(team) {
+                        let p = self.get_player(pid);
+                        let mut spawns = 0i32;
+                        {
+                            let mut pb = p.borrow_mut();
+                            let entry = pb.trait_counters.entry(key).or_insert(0.0);
+                            *entry += delta;
+                            if threshold > 0.0 {
+                                while *entry >= threshold {
+                                    *entry -= threshold;
+                                    spawns += 1;
+                                }
+                            }
+                        }
+                        if spawns > 0 {
+                            if let Some(tk) = on_threshold_trait_copy.as_deref() {
+                                let tt = traits::TraitType::new(tk);
+                                let mut cands: Vec<crate::types::UnitType> = self
+                                    .params
+                                    .units
+                                    .iter()
+                                    .filter(|(_, e)| e.rarity.is_some() && e.traits.contains(&tt))
+                                    .map(|(ut, _)| *ut)
+                                    .collect();
+                                cands.sort();
+                                if !cands.is_empty() {
+                                    let pteam = p.borrow().team;
+                                    let b = self.get_board(pid);
+                                    for _ in 0..spawns {
+                                        let idx = self.rng.next_int(cands.len() as i32) as usize;
+                                        let ut = cands[idx];
+                                        let rarity = self
+                                            .params
+                                            .units
+                                            .get(&ut)
+                                            .and_then(|e| e.rarity)
+                                            .unwrap_or(crate::types::UnitRarity::COMMON);
+                                        let empty_slot = p
+                                            .borrow()
+                                            .bench
+                                            .iter()
+                                            .find(|(_, v)| v.is_none())
+                                            .map(|(k, _)| *k);
+                                        if let Some(slot) = empty_slot {
+                                            let u = crate::unit::Unit::new(ut, rarity, pteam, self.params.clone());
+                                            p.borrow_mut().add_unit_to_bench(&u, slot);
+                                            b.borrow_mut().check_unit_level_up(&u);
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

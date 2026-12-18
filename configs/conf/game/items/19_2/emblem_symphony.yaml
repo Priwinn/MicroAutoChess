@@ -1,8 +1,17 @@
 name: Symphony Emblem
 symbol: ESY
-description: Holder gains the Symphony trait.
+description: "Holder gains the Symphony trait. Abilities captivate enemies hit for 3s."
 isSpecial: true
+isCombined: true
+unique: true
 grantsTrait: symphony
+recipe:
+  - golden_turner
+  - huntsman_bow
 bonuses:
-  - stat: HEALTH
-    value: 150
+  - stat: DEFENSE
+    value: 20
+  - stat: RESISTANCE
+    value: 20
+  - stat: ATTACK_SPEED
+    value: 0.2

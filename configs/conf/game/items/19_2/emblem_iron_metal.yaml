@@ -1,8 +1,17 @@
 name: Iron Metal Emblem
 symbol: EIM
-description: Holder gains the Iron Metal trait.
+description: "Holder gains the Iron Metal trait."
 isSpecial: true
+isCombined: true
+unique: true
 grantsTrait: iron_metal
+recipe:
+  - golden_turner
+  - warriors_blade
 bonuses:
   - stat: HEALTH
-    value: 150
+    value: 250
+  - stat: AD
+    value: 15
+  - stat: SPELL_POWER
+    value: 15

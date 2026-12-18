@@ -1,0 +1,19 @@
+name: Commander Cloak
+symbol: CC
+description: "+1 max team size (even in inventory). While equipped in combat, 10% chance to drop 1 gold after 10s of combat."
+isCombined: true
+isSpecial: true
+teamSizeBonus: 1
+teamSizeAppliesInInventory: true
+recipe:
+  - golden_turner
+  - gilded_skillet
+specialEffects:
+  - cause:
+      kind: AT_SECONDS
+      atSecs: 10.0
+    effects:
+      - kind: EMIT_META
+        metaKind: gold
+        metaAmount: 1
+        metaChance: 0.1

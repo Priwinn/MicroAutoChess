@@ -1,8 +1,21 @@
 name: Strike Tempo Emblem
 symbol: EST
-description: Holder gains the Strike Tempo trait.
+description: "Holder gains the Strike Tempo trait. Attacks deal 12/22/33/42/50 (Stage 2/3/4/5/6+) bonus true damage."
 isSpecial: true
+isCombined: true
+unique: true
 grantsTrait: strike_tempo
+recipe:
+  - gilded_skillet
+  - huntsman_bow
 bonuses:
-  - stat: HEALTH
-    value: 150
+  - stat: ATTACK_SPEED
+    value: 0.2
+specialEffects:
+  - cause:
+      kind: BASIC_ATTACK_HIT
+    effects:
+      - kind: DAMAGE_TARGET
+        target: TARGET
+        value: 12
+        damageType: "TRUE"

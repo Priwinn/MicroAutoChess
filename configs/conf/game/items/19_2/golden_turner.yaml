@@ -1,0 +1,7 @@
+name: Golden Turner
+symbol: GT
+description: "Special crafting component. Combines with standard components to craft origin emblems, or with another special component to craft a command item."
+isCombined: false
+inComponentBag: false
+order: 8
+glyph: TURNER

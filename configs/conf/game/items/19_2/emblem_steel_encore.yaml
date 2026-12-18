@@ -1,8 +1,19 @@
 name: Steel Encore Emblem
 symbol: ESE
-description: Holder gains the Steel Encore trait.
+description: "Holder gains the Steel Encore trait. Bias effect: gain 125% of every Steel Encore bonus."
 isSpecial: true
+isCombined: true
+unique: true
 grantsTrait: steel_encore
+recipe:
+  - golden_turner
+  - linked_mail
 bonuses:
-  - stat: HEALTH
-    value: 150
+  - stat: DEFENSE
+    value: 20
+  - stat: RESISTANCE
+    value: 20
+  - stat: AD
+    value: 10
+  - stat: SPELL_POWER
+    value: 10

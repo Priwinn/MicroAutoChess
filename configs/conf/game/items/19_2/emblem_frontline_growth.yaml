@@ -1,8 +1,22 @@
 name: Frontline Growth Emblem
 symbol: EFG
-description: Holder gains the Frontline Growth trait.
+description: "Holder gains the Frontline Growth trait. Every 5s, deal 12% of holder's max Health as magic damage."
 isSpecial: true
+isCombined: true
+unique: true
 grantsTrait: frontline_growth
+recipe:
+  - gilded_skillet
+  - ogre_belt
 bonuses:
   - stat: HEALTH
-    value: 150
+    value: 200
+specialEffects:
+  - cause:
+      kind: EVERY_N_SECONDS
+      intervalSecs: 5.0
+    effects:
+      - kind: DAMAGE_TARGET
+        target: NEAREST_ENEMY
+        damageType: MAGICAL
+        maxHealthRatio: 0.12

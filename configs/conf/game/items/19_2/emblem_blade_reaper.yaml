@@ -1,8 +1,17 @@
 name: Blade Reaper Emblem
 symbol: EBR
-description: Holder gains the Blade Reaper trait.
+description: "Holder gains the Blade Reaper trait. Deal up to 40% more damage based on enemy missing Health."
 isSpecial: true
+isCombined: true
+unique: true
 grantsTrait: blade_reaper
+recipe:
+  - gilded_skillet
+  - warding_cloak
 bonuses:
-  - stat: HEALTH
-    value: 150
+  - stat: DEFENSE
+    value: 20
+  - stat: RESISTANCE
+    value: 20
+  - stat: ATTACK_SPEED
+    value: 0.15

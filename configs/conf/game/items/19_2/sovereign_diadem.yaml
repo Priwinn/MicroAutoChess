@@ -1,0 +1,19 @@
+name: Sovereign Diadem
+symbol: SD
+description: "+1 max team size (even in inventory). While equipped in player combat, 10% chance to drop 1 gold on winning."
+isCombined: true
+isSpecial: true
+teamSizeBonus: 1
+teamSizeAppliesInInventory: true
+recipe:
+  - golden_turner
+  - golden_turner
+specialEffects:
+  - cause:
+      kind: COMBAT_WON
+    effects:
+      - kind: EMIT_META
+        metaKind: gold
+        metaAmount: 1
+        metaChance: 0.1
+        metaRequirePvp: true

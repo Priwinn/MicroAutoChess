@@ -1,8 +1,17 @@
 name: Star Idols Emblem
 symbol: ESI
-description: Holder gains the Star Idols trait.
+description: "Holder gains the Star Idols trait."
 isSpecial: true
+isCombined: true
+unique: true
 grantsTrait: star_idols
+recipe:
+  - golden_turner
+  - archmage_rod
 bonuses:
   - stat: HEALTH
     value: 150
+  - stat: AD
+    value: 15
+  - stat: SPELL_POWER
+    value: 15

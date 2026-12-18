@@ -1,8 +1,17 @@
 name: Heavy Chord Emblem
 symbol: EHC
-description: Holder gains the Heavy Chord trait.
+description: "Holder gains the Heavy Chord trait."
 isSpecial: true
+isCombined: true
+unique: true
 grantsTrait: heavy_chord
+recipe:
+  - golden_turner
+  - keen_gloves
 bonuses:
   - stat: HEALTH
-    value: 150
+    value: 250
+  - stat: ATTACK_SPEED
+    value: 0.15
+  - stat: CRIT_RATE
+    value: 0.2

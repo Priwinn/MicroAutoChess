@@ -1,8 +1,11 @@
 name: Brass Groove Emblem
 symbol: EBG
-description: Holder gains the Brass Groove trait.
+description: "Holder gains the Brass Groove trait."
 isSpecial: true
+unique: true
 grantsTrait: brass_groove
 bonuses:
   - stat: HEALTH
-    value: 150
+    value: 100
+  - stat: ATTACK_SPEED
+    value: 0.1

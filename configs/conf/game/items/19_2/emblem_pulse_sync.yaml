@@ -2,6 +2,7 @@ name: Pulse Sync Emblem
 symbol: EPS
 description: Holder gains the Pulse Sync trait.
 isSpecial: true
+unique: true
 grantsTrait: pulse_sync
 bonuses:
   - stat: HEALTH

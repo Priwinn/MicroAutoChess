@@ -1,8 +1,13 @@
 name: Chart Topper Emblem
 symbol: ECT
-description: Holder gains the Chart Topper trait.
+description: "Holder gains the Chart Topper trait and counts as an additional heavy gunner."
 isSpecial: true
+isCombined: true
+unique: true
 grantsTrait: chart_topper
+recipe:
+  - gilded_skillet
+  - warriors_blade
 bonuses:
-  - stat: HEALTH
-    value: 150
+  - stat: AD
+    value: 10

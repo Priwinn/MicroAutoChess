@@ -2,6 +2,7 @@ name: Wind Scroll Emblem
 symbol: EWS
 description: Holder gains the Wind Scroll trait.
 isSpecial: true
+unique: true
 grantsTrait: wind_scroll
 bonuses:
   - stat: HEALTH

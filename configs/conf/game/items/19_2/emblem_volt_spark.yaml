@@ -1,8 +1,17 @@
 name: Volt Spark Emblem
 symbol: EVS
-description: Holder gains the Volt Spark trait.
+description: "Holder gains the Volt Spark trait."
 isSpecial: true
+isCombined: true
+unique: true
 grantsTrait: volt_spark
+recipe:
+  - golden_turner
+  - warding_cloak
 bonuses:
-  - stat: HEALTH
-    value: 150
+  - stat: DEFENSE
+    value: 20
+  - stat: RESISTANCE
+    value: 20
+  - stat: ATTACK_SPEED
+    value: 0.2

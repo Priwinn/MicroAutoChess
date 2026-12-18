@@ -1,8 +1,15 @@
 name: Virtuoso Emblem
 symbol: EVI
-description: Holder gains the Virtuoso trait.
+description: "Holder gains the Virtuoso trait. On cast, gain 1% max Health per 15 Mana spent."
 isSpecial: true
+isCombined: true
+unique: true
 grantsTrait: virtuoso
+recipe:
+  - gilded_skillet
+  - mana_spring
 bonuses:
   - stat: HEALTH
     value: 150
+  - stat: MANA_REGEN
+    value: 1

@@ -1,8 +1,27 @@
 name: Guard Core Emblem
 symbol: EGC
-description: Holder gains the Guard Core trait.
+description: "Holder gains the Guard Core trait. Gain AD equal to 20% of total Defense and SP equal to 20% of total Resistance."
 isSpecial: true
+isCombined: true
+unique: true
 grantsTrait: guard_core
+recipe:
+  - gilded_skillet
+  - linked_mail
 bonuses:
-  - stat: HEALTH
-    value: 150
+  - stat: DEFENSE
+    value: 30
+  - stat: RESISTANCE
+    value: 30
+specialEffects:
+  - cause:
+      kind: EVERY_FRAME
+    effects:
+      - kind: CONVERT_STAT
+        sourceStat: DEFENSE
+        stat: AD
+        value: 0.2
+      - kind: CONVERT_STAT
+        sourceStat: RESISTANCE
+        stat: SPELL_POWER
+        value: 0.2

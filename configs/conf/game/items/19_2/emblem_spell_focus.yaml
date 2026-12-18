@@ -1,8 +1,19 @@
 name: Spell Focus Emblem
 symbol: ESF
-description: Holder gains the Spell Focus trait.
+description: "Holder gains the Spell Focus trait. Gain 10 Mana on kill."
 isSpecial: true
+isCombined: true
+unique: true
 grantsTrait: spell_focus
+recipe:
+  - gilded_skillet
+  - archmage_rod
 bonuses:
-  - stat: HEALTH
-    value: 150
+  - stat: SPELL_POWER
+    value: 25
+specialEffects:
+  - cause:
+      kind: ON_KILL
+    effects:
+      - kind: GAIN_MANA
+        value: 10

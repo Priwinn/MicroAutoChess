@@ -1,8 +1,11 @@
 name: Stage Lead Emblem
 symbol: ESL
-description: Holder gains the Stage Lead trait.
+description: "Holder gains the Stage Lead trait. On cast, grant the ally on the spotlight hex 20% of Mana spent."
 isSpecial: true
+unique: true
 grantsTrait: stage_lead
 bonuses:
   - stat: HEALTH
-    value: 150
+    value: 250
+  - stat: MANA_REGEN
+    value: 2

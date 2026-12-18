@@ -1,8 +1,13 @@
 name: Spell Critical Emblem
 symbol: ESC
-description: Holder gains the Spell Critical trait.
+description: "Holder gains the Spell Critical trait. Critical strikes have a 50% chance to deal 40% bonus Crit Damage."
 isSpecial: true
+isCombined: true
+unique: true
 grantsTrait: spell_crit
+recipe:
+  - gilded_skillet
+  - keen_gloves
 bonuses:
-  - stat: HEALTH
-    value: 150
+  - stat: CRIT_RATE
+    value: 0.2

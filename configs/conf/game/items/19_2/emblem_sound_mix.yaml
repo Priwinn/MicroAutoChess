@@ -1,8 +1,15 @@
 name: Sound Mix Emblem
 symbol: ESM
-description: Holder gains the Sound Mix trait.
+description: "Holder gains the Sound Mix trait."
 isSpecial: true
+isCombined: true
+unique: true
 grantsTrait: sound_mix
+recipe:
+  - golden_turner
+  - ogre_belt
 bonuses:
   - stat: HEALTH
-    value: 150
+    value: 250
+  - stat: ATTACK_SPEED
+    value: 0.15

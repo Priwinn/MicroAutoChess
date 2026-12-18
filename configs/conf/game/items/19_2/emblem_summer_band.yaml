@@ -1,8 +1,15 @@
 name: Summer Band Emblem
 symbol: ESB
-description: Holder gains the Summer Band trait.
+description: "Holder gains the Summer Band trait."
 isSpecial: true
+isCombined: true
+unique: true
 grantsTrait: summer_band
+recipe:
+  - golden_turner
+  - mana_spring
 bonuses:
   - stat: HEALTH
-    value: 150
+    value: 250
+  - stat: MANA_REGEN
+    value: 2

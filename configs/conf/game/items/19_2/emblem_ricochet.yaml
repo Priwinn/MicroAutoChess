@@ -2,6 +2,7 @@ name: Ricochet Emblem
 symbol: ERI
 description: Holder gains the Ricochet trait.
 isSpecial: true
+unique: true
 grantsTrait: ricochet
 bonuses:
   - stat: HEALTH

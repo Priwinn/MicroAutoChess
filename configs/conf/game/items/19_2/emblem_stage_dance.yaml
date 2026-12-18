@@ -1,8 +1,11 @@
 name: Stage Dance Emblem
 symbol: ESD
-description: Holder gains the Stage Dance trait.
+description: "Holder gains the Stage Dance trait. Front 2 rows: +25% Healing and Shielding; Back 2 rows: +20% Attack Speed and Move Speed."
 isSpecial: true
+unique: true
 grantsTrait: stage_dance
 bonuses:
   - stat: HEALTH
-    value: 150
+    value: 200
+  - stat: MANA_REGEN
+    value: 1

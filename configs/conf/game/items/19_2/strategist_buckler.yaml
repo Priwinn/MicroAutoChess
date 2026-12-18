@@ -1,0 +1,18 @@
+name: Strategist Buckler
+symbol: StB
+description: "+1 max team size (even in inventory). While equipped in combat, 10% chance to drop 1 gold when the holder dies."
+isCombined: true
+isSpecial: true
+teamSizeBonus: 1
+teamSizeAppliesInInventory: true
+recipe:
+  - gilded_skillet
+  - gilded_skillet
+specialEffects:
+  - cause:
+      kind: DEATH
+    effects:
+      - kind: EMIT_META
+        metaKind: gold
+        metaAmount: 1
+        metaChance: 0.1

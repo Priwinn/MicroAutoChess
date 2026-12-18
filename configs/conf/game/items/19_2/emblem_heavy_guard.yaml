@@ -1,8 +1,14 @@
 name: Heavy Guard Emblem
 symbol: EHG
-description: Holder gains the Heavy Guard trait.
+description: "Holder gains the Heavy Guard trait, Unstoppable, and +5% Damage Amp per 1000 max Health."
 isSpecial: true
+unique: true
 grantsTrait: heavy_guard
 bonuses:
   - stat: HEALTH
-    value: 150
+    value: 250
+specialEffects:
+  - cause:
+      kind: COMBAT_START
+    effects:
+      - kind: CC_IMMUNE

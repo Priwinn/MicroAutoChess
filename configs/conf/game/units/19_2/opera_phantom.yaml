@@ -1,0 +1,24 @@
+name: Opera Phantom
+symbol: OP
+roles:
+  - fighter
+shopOrder: 62
+baseStats:
+  health: 1150
+  basicAD: 40
+  ad: 100
+  spellPower: 100
+  defense: 60
+  resistance: 60
+  range: 2
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 40
+  baseAttackSpeed: 0.75
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: chandelier_drop
+traits:
+  - symphony
+  - spell_focus
+rarity: LEGENDARY

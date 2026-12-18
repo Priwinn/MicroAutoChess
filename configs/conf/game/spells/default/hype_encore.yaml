@@ -1,0 +1,58 @@
+name: Hype Encore
+description: Alternates between granting an ally bonus Attack Speed plus {grant_1} magic damage on hit for 5 seconds, and granting an ally bonus max Health plus a 1-hex magic aura for 5 seconds.
+spellDelaySecs: 0.2
+range: 4
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: STAT_BUFF
+    target: N_NEAREST_ALLIES
+    maxTargets: 1
+    stat: ATTACK_SPEED
+    amount: 0.35
+    spellPowerBase: [0.45, 0.55, 0.65]
+    durationSecs: 5.0
+    castParity: 1
+  - kind: GRANT_CAUSE_EFFECTS
+    target: N_NEAREST_ALLIES
+    maxTargets: 1
+    durationSecs: 5.0
+    castParity: 1
+    specialEffects:
+      - cause:
+          kind: BASIC_ATTACK_HIT
+        effects:
+          - kind: DAMAGE_TARGET
+            target: TARGET
+            damageType: MAGICAL
+            spellPowerBase: [20, 30, 45]
+  - kind: STAT_BUFF
+    target: N_NEAREST_ALLIES
+    maxTargets: 1
+    stat: HEALTH
+    spellPowerBase: [175, 260, 395]
+    durationSecs: 5.0
+    castParity: 2
+  - kind: GRANT_CAUSE_EFFECTS
+    target: N_NEAREST_ALLIES
+    maxTargets: 1
+    durationSecs: 5.0
+    castParity: 2
+    specialEffects:
+      - cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 1.0
+        effects:
+          - kind: DAMAGE_TARGET
+            target: ENEMIES_IN_AURA
+            auraRange: 1.0
+            damageType: MAGICAL
+            spellPowerBase: [20, 30, 45]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.4
+  burstAlpha: 0.45
+  color: [255, 130, 230]

@@ -1,0 +1,32 @@
+name: Glitter Bomb
+passiveDescription: Attacks deal {passive_1} bonus magic damage.
+description: Throws a bomb at the target dealing {damage} magic damage and {damage_2} magic damage to adjacent enemies.
+passives:
+  - cause:
+      kind: BASIC_ATTACK_HIT
+    effects:
+      - kind: DAMAGE_TARGET
+        target: TARGET
+        damageType: MAGICAL
+        spellPowerBase: [40, 60, 90, 150]
+spellDelaySecs: 0.2
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [155, 235, 355, 600]
+  - kind: DAMAGE
+    target: ENEMIES_ADJACENT_TO_TARGET
+    damageType: MAGICAL
+    spellPowerBase: [70, 105, 160, 275]
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.0
+  burstAlpha: 0.5
+  color: [255, 140, 220]

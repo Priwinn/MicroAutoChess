@@ -1,0 +1,24 @@
+name: Pit Brawler
+symbol: PB
+roles:
+  - tank
+shopOrder: 12
+baseStats:
+  health: 700
+  basicAD: 45
+  ad: 100
+  spellPower: 100
+  defense: 30
+  resistance: 30
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 90
+  baseAttackSpeed: 0.6
+  baseMoveSpeed: 2.5
+  initialMana: 30
+  spellName: double_haymaker
+traits:
+  - steel_encore
+  - frontline_growth
+rarity: COMMON

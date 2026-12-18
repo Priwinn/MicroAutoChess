@@ -1,0 +1,24 @@
+name: Pinball Shot
+description: Fires a pinball dealing {damage} physical damage and bouncing up to 11 more times (12 hits total, -30% per hit, minimum 20%).
+spellDelaySecs: 0.2
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: PHYSICAL
+    attackDamageBase: [150, 225, 1337]
+    spellPowerBase: [15, 25, 908]
+    chainBounces: 11
+    chainDamageReduction: 0.30
+    minDamageRatio: 0.20
+    chainAllowRepeat: true
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.0
+  burstAlpha: 0.5
+  color: [255, 220, 80]

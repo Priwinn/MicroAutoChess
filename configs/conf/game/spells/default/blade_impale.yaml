@@ -1,0 +1,21 @@
+name: Blade Impale
+description: Summons {hit_count} swords around the target and impales them, each dealing {damage} physical damage.
+spellDelaySecs: 0.3
+range: 1
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: PHYSICAL
+    attackDamageBase: [26, 40, 63]
+    spellPowerBase: [3, 5, 7]
+    hitCount: 10
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.3
+  burstAlpha: 0.5
+  color: [90, 230, 180]

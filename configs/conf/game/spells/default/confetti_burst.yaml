@@ -1,0 +1,27 @@
+name: Confetti Burst
+description: Throws {hit_count} confetti streams at the target, each dealing {damage} magic damage; on kill, gains 1 Spell Power for the rest of combat.
+spellDelaySecs: 0.2
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [70, 105, 155, 275]
+    hitCount: 3
+    onKillEffects:
+      - kind: STAT_BUFF
+        target: CASTER
+        stat: SPELL_POWER
+        amount: 1.0
+        stacking: true
+        durationSecs: 0.0
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.0
+  burstAlpha: 0.45
+  color: [255, 160, 220]

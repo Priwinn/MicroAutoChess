@@ -1,0 +1,24 @@
+name: Disco Rider
+symbol: DiR
+roles:
+  - specialist
+shopOrder: 70
+baseStats:
+  health: 1200
+  basicAD: 15
+  ad: 100
+  spellPower: 100
+  defense: 60
+  resistance: 60
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 75
+  baseAttackSpeed: 0.5
+  baseMoveSpeed: 2.5
+  initialMana: 20
+  spellName: disco_roll
+traits:
+  - disco_ball
+  - frontline_growth
+rarity: LEGENDARY

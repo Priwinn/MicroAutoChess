@@ -1,0 +1,24 @@
+name: Barrel Fan
+symbol: BF
+roles:
+  - tank
+shopOrder: 52
+baseStats:
+  health: 950
+  basicAD: 50
+  ad: 100
+  spellPower: 100
+  defense: 45
+  resistance: 45
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 80
+  baseAttackSpeed: 0.55
+  baseMoveSpeed: 2.5
+  initialMana: 30
+  spellName: rowdy_brew
+traits:
+  - star_idols
+  - heavy_guard
+rarity: UNCOMMON

@@ -1,0 +1,24 @@
+name: Patron Hound
+symbol: PH
+roles:
+  - tank
+shopOrder: 56
+baseStats:
+  health: 950
+  basicAD: 50
+  ad: 100
+  spellPower: 100
+  defense: 45
+  resistance: 45
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 75
+  baseAttackSpeed: 0.6
+  baseMoveSpeed: 2.5
+  initialMana: 25
+  spellName: patron_field
+traits:
+  - symphony
+  - guard_core
+rarity: UNCOMMON

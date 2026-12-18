@@ -1,0 +1,51 @@
+name: String Quartet
+passiveDescription: Converts 1% bonus Attack Speed into 0.8% AD (fixed Attack Speed). Attacks summon violins dealing {passive_2} physical damage and Captivating for 4s. Every 4th attack deals {passive_3} physical damage; on the 4th quartet onward, gains infinite range.
+passives:
+  - cause:
+      kind: EVERY_FRAME
+    effects:
+      - kind: CONVERT_STAT
+        target: HOLDER
+        sourceStat: ATTACK_SPEED
+        stat: AD
+        value: 0.80
+  - cause:
+      kind: BASIC_ATTACK_HIT
+    effects:
+      - kind: DAMAGE_TARGET
+        target: TARGET
+        damageType: PHYSICAL
+        attackDamageBase: [25, 38, 124]
+      - kind: APPLY_STATUS
+        target: TARGET
+        status: mark
+        statusKey: captivated
+        value: 1.0
+        durationSecs: 4.0
+  - cause:
+      kind: BASIC_ATTACK
+      count: 4
+    effects:
+      - kind: DAMAGE_TARGET
+        target: TARGET
+        damageType: PHYSICAL
+        attackDamageBase: [80, 120, 744]
+        spellPowerBase: [14, 21, 104]
+  - cause:
+      kind: BASIC_ATTACK
+      count: 16
+    oncePerCombat: true
+    effects:
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: ATTACK_RANGE
+        value: 20.0
+spellDelaySecs: 0.0
+range: 5
+ranged: true
+target:
+  kind: SELF
+effects: []
+visual:
+  projectile: false
+  showBurst: false

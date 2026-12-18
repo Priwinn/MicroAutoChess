@@ -1,0 +1,23 @@
+name: Sky Monk
+symbol: SM
+roles:
+  - fighter
+shopOrder: 64
+baseStats:
+  health: 1300
+  basicAD: 60
+  ad: 100
+  spellPower: 100
+  defense: 70
+  resistance: 70
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 50
+  baseAttackSpeed: 0.85
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: sky_combo
+traits:
+  - wind_scroll
+rarity: LEGENDARY

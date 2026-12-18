@@ -1,0 +1,35 @@
+name: Rowdy Brew
+description: For 5 seconds, restores {grant_1} Health per second and deals bonus magic damage on attack.
+spellDelaySecs: 0.2
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: GRANT_CAUSE_EFFECTS
+    target: CASTER
+    durationSecs: 5.0
+    specialEffects:
+      - cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 1.0
+        effects:
+          - kind: HEAL_SELF
+            target: HOLDER
+            valuePct: 0.02
+            spellPowerBase: [60, 66, 74]
+      - cause:
+          kind: BASIC_ATTACK_HIT
+        effects:
+          - kind: DAMAGE_TARGET
+            target: TARGET
+            damageType: MAGICAL
+            maxHealthRatio: 0.06
+            spellPowerBase: [60, 66, 74]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.2
+  burstAlpha: 0.45
+  color: [220, 140, 255]

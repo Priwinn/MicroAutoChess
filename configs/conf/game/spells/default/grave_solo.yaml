@@ -1,0 +1,44 @@
+name: Grave Solo
+description: Restores {heal_amount} Health and creates a 2-hex zone for 4 seconds dealing {grant_1} magic damage per second, ending in a finale blast that slows enemies by 20% for 4 seconds.
+spellDelaySecs: 0.2
+range: 2
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: HEAL
+    target: CASTER
+    maxHealthRatio: 0.08
+    spellPowerBase: [475, 565, 2000]
+  - kind: GRANT_CAUSE_EFFECTS
+    target: CASTER
+    durationSecs: 4.0
+    specialEffects:
+      - cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 1.0
+        effects:
+          - kind: DAMAGE_TARGET
+            target: ENEMIES_IN_AURA
+            auraRange: 2.0
+            damageType: MAGICAL
+            spellPowerBase: [25, 40, 1250]
+        onExpiryEffects:
+          - kind: DAMAGE_TARGET
+            target: ENEMIES_IN_AURA
+            auraRange: 2.0
+            damageType: MAGICAL
+            spellPowerBase: [100, 150, 2400]
+          - kind: GAIN_STAT
+            target: ENEMIES_IN_AURA
+            auraRange: 2.0
+            stat: ATTACK_SPEED
+            value: -0.20
+            durationSecs: 4.0
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 2.0
+  burstAlpha: 0.5
+  color: [110, 210, 180]

@@ -1,0 +1,25 @@
+name: Twin Gunner
+symbol: TG
+roles:
+  - caster
+shopOrder: 44
+baseStats:
+  health: 550
+  basicAD: 30
+  ad: 100
+  spellPower: 100
+  defense: 30
+  resistance: 30
+  range: 4
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 20
+  baseAttackSpeed: 0.75
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: pursuit_shots
+traits:
+  - brass_groove
+  - chart_topper
+  - projectile_echo
+rarity: UNCOMMON

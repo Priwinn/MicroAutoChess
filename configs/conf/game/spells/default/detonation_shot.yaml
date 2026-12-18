@@ -1,0 +1,21 @@
+name: Detonation Shot
+description: Fires an explosive shot dealing {damage} physical damage to the target and {splash_damage} to adjacent enemies.
+spellDelaySecs: 0.2
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: PHYSICAL
+    attackDamageBase: [190, 285, 440]
+    spellPowerBase: [30, 45, 70]
+    splashRatio: 0.33
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.0
+  burstAlpha: 0.5
+  color: [255, 200, 90]

@@ -1,0 +1,33 @@
+name: Missile Cadence
+passiveDescription: Every 3 attacks, fires 3 missiles each dealing {passive_1} physical damage.
+description: Gains 15% Attack Speed for the rest of combat.
+passives:
+  - cause:
+      kind: BASIC_ATTACK
+      count: 3
+    effects:
+      - kind: DAMAGE_TARGET
+        target: TARGET
+        damageType: PHYSICAL
+        attackDamageBase: [35, 53, 85]
+        spellPowerBase: [6, 9, 15]
+        repeatCount: 3
+spellDelaySecs: 0.2
+range: 5
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: STAT_BUFF
+    target: CASTER
+    stat: ATTACK_SPEED
+    amount: 0.15
+    stacking: true
+    durationSecs: 0.0
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.0
+  burstAlpha: 0.4
+  color: [220, 110, 255]

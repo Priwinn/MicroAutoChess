@@ -1,0 +1,25 @@
+name: Solar Marshal
+symbol: SoM
+roles:
+  - tank
+shopOrder: 14
+baseStats:
+  health: 1300
+  basicAD: 60
+  ad: 100
+  spellPower: 100
+  defense: 60
+  resistance: 60
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 115
+  baseAttackSpeed: 0.65
+  baseMoveSpeed: 2.5
+  initialMana: 60
+  spellName: solar_beams
+traits:
+  - star_idols
+  - guard_core
+  - stage_lead
+rarity: EPIC

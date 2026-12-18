@@ -1,0 +1,25 @@
+name: Stage Luminary
+symbol: SL
+roles:
+  - caster
+shopOrder: 27
+baseStats:
+  health: 800
+  basicAD: 30
+  ad: 100
+  spellPower: 100
+  defense: 40
+  resistance: 40
+  range: 4
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 65
+  baseAttackSpeed: 0.75
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: lunar_spotlight
+traits:
+  - steel_encore
+  - stage_lead
+  - virtuoso
+rarity: EPIC

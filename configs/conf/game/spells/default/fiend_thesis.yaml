@@ -1,0 +1,54 @@
+name: Fiend Thesis
+description: First cast enters Demon Form, gaining {effect_1} max Health and dealing {grant_1} magic damage per second to adjacent enemies. Subsequent casts heal for {heal_amount} and increase aura damage.
+spellDelaySecs: 0.2
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: STAT_BUFF
+    target: CASTER
+    stat: HEALTH
+    spellPowerBase: [220, 275, 400]
+    durationSecs: 0.0
+    onlyFirstCast: true
+  - kind: GRANT_CAUSE_EFFECTS
+    target: CASTER
+    durationSecs: 0.0
+    onlyFirstCast: true
+    specialEffects:
+      - cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 1.0
+        effects:
+          - kind: DAMAGE_TARGET
+            target: ENEMIES_IN_AURA
+            auraRange: 1.0
+            damageType: MAGICAL
+            spellPowerBase: [20, 30, 48]
+  - kind: HEAL
+    target: CASTER
+    spellPowerBase: [275, 350, 475]
+    onlyAfterFirstCast: true
+  - kind: GRANT_CAUSE_EFFECTS
+    target: CASTER
+    stacking: true
+    durationSecs: 0.0
+    onlyAfterFirstCast: true
+    specialEffects:
+      - cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 1.0
+        effects:
+          - kind: DAMAGE_TARGET
+            target: ENEMIES_IN_AURA
+            auraRange: 1.0
+            damageType: MAGICAL
+            spellPowerBase: [5, 8, 12]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.4
+  burstAlpha: 0.5
+  color: [200, 60, 80]

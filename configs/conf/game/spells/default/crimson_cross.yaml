@@ -1,0 +1,29 @@
+name: Crimson Cross
+description: Strikes the target for {damage} physical damage and other enemies in an X shape for {damage_2} physical damage, executing low-Health enemies.
+spellDelaySecs: 0.2
+range: 2
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: PHYSICAL
+    attackDamageBase: [320, 515, 4000]
+    executeThresholdPct: 0.08
+    executeThresholdSpScale: [0.02, 0.02, 0.85]
+  - kind: DAMAGE
+    target: ENEMIES_IN_X_SHAPE
+    radius: 2
+    excludePrimary: true
+    damageType: PHYSICAL
+    attackDamageBase: [100, 150, 800]
+    executeThresholdPct: 0.08
+    executeThresholdSpScale: [0.02, 0.02, 0.85]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.6
+  burstAlpha: 0.55
+  color: [220, 40, 80]

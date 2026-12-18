@@ -1,0 +1,25 @@
+name: Pyro Fan
+symbol: PF
+roles:
+  - tank
+shopOrder: 35
+baseStats:
+  health: 900
+  basicAD: 50
+  ad: 100
+  spellPower: 100
+  defense: 45
+  resistance: 45
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 80
+  baseAttackSpeed: 0.6
+  baseMoveSpeed: 2.5
+  initialMana: 20
+  spellName: flame_cone
+traits:
+  - volt_spark
+  - spell_focus
+  - heavy_guard
+rarity: UNCOMMON

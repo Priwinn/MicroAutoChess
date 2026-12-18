@@ -1,0 +1,24 @@
+name: Domino Blade
+symbol: DoB
+roles:
+  - fighter
+shopOrder: 79
+baseStats:
+  health: 1200
+  basicAD: 50
+  ad: 100
+  spellPower: 100
+  defense: 65
+  resistance: 65
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 50
+  baseAttackSpeed: 0.9
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: domino_slash
+traits:
+  - prism_edge
+  - free_flow
+rarity: LEGENDARY

@@ -1,0 +1,49 @@
+name: Sword Ascension
+passiveDescription: Attacks deal {passive_1} bonus magic damage.
+description: For 4 seconds, gains 80% Attack Speed, infinite range, and summons a sword each attack. Afterwards, rains swords for AoE magic damage plus bonus damage per sword.
+passives:
+  - cause:
+      kind: BASIC_ATTACK_HIT
+    effects:
+      - kind: DAMAGE_TARGET
+        target: TARGET
+        damageType: MAGICAL
+        spellPowerBase: [40, 60, 500]
+spellDelaySecs: 0.2
+range: 4
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: STAT_BUFF
+    target: CASTER
+    stat: ATTACK_RANGE
+    amount: 20.0
+    durationSecs: 4.0
+  - kind: GRANT_CAUSE_EFFECTS
+    target: CASTER
+    durationSecs: 4.0
+    specialEffects:
+      - cause:
+          kind: BASIC_ATTACK
+        bonusStat: ATTACK_SPEED
+        bonusStatValue: 0.80
+        effects: []
+        onExpiryEffects:
+          - kind: DAMAGE_TARGET
+            target: ENEMIES_IN_AURA
+            auraRange: 2.0
+            damageType: MAGICAL
+            spellPowerBase: [180, 270, 2000]
+          - kind: DAMAGE_TARGET
+            target: TARGET
+            damageType: MAGICAL
+            spellPowerBase: [42, 63, 480]
+            scaleByTriggers: true
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.5
+  burstAlpha: 0.5
+  color: [255, 210, 90]

@@ -1,0 +1,25 @@
+name: Chrono Warden
+symbol: CW
+roles:
+  - tank
+shopOrder: 71
+baseStats:
+  health: 1100
+  basicAD: 50
+  ad: 100
+  spellPower: 100
+  defense: 50
+  resistance: 50
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 120
+  baseAttackSpeed: 0.65
+  baseMoveSpeed: 2.5
+  initialMana: 30
+  spellName: chrono_rewind
+traits:
+  - prism_edge
+  - heavy_guard
+  - virtuoso
+rarity: RARE

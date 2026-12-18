@@ -1,0 +1,44 @@
+name: Soul Nails
+passiveDescription: Attacks deal {passive_1} bonus magic damage. All damage to marked enemies is increased by 15% per Soul Nail mark.
+description: Hurls {hit_count} Soul Nails at the farthest enemy within 4 hexes for {damage} magic damage each, marking them, then teleports and deals {damage_2} magic damage.
+passives:
+  - cause:
+      kind: BASIC_ATTACK_HIT
+    effects:
+      - kind: DAMAGE_TARGET
+        target: TARGET
+        damageType: MAGICAL
+        spellPowerBase: [50, 75, 500]
+spellDelaySecs: 0.2
+range: 4
+ranged: true
+target:
+  kind: FARTHEST_ENEMY_IN_RANGE
+  initialRange: 4
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [15, 22, 400]
+    hitCount: 3
+    onHitEffects:
+      - kind: APPLY_MARK
+        target: TARGET
+        markKey: soul_nail
+        amount: 1.0
+        stacking: true
+        damageAmpPerMarkStacks: 0.15
+        durationSecs: 0.0
+  - kind: BLINK_TO_TARGET
+    target: TARGET
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [125, 185, 2500]
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.2
+  burstAlpha: 0.5
+  color: [140, 90, 255]

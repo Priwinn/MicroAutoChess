@@ -1,0 +1,32 @@
+name: Silk Cocoon
+description: First cast gains {effect_1} max Health; subsequent casts heal for {heal_amount}. Webs the highest-damage enemy for {damage} magic damage and stuns for {stun_duration} seconds.
+spellDelaySecs: 0.2
+range: 5
+ranged: true
+target:
+  kind: HIGHEST_DAMAGE_DEALT_ENEMY
+effects:
+  - kind: STAT_BUFF
+    target: CASTER
+    stat: HEALTH
+    spellPowerBase: [280, 330, 400, 470]
+    durationSecs: 0.0
+    onlyFirstCast: true
+  - kind: HEAL
+    target: CASTER
+    spellPowerBase: [230, 300, 350, 400]
+    onlyAfterFirstCast: true
+  - kind: STUN
+    target: TARGET
+    durationSecs: 1.5
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [90, 135, 200, 345]
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.2
+  burstAlpha: 0.5
+  color: [210, 230, 255]

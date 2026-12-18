@@ -1,0 +1,62 @@
+name: Chakram Nova
+passiveDescription: Gains a Chakram every 4 attacks (up to 15). Attacks deal {passive_2} bonus physical damage per Chakram. At 15 Chakrams, gains bonus AD and infinite range.
+description: Fires bolts at the 3 nearest enemies dealing {damage} physical damage, then splits into 16 bolts dealing {damage_2} physical damage across enemies, and gains 75% Attack Speed for 4 seconds.
+passives:
+  - cause:
+      kind: BASIC_ATTACK
+      count: 4
+    effects:
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: HEALTH
+        value: 0.0
+        stackKey: chakram
+        maxStacks: 15
+        fullStackEffects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: AD
+            valuesByStar: [30, 30, 500]
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: ATTACK_RANGE
+            value: 20.0
+  - cause:
+      kind: BASIC_ATTACK_HIT
+    effects:
+      - kind: DAMAGE_TARGET
+        target: TARGET
+        damageType: PHYSICAL
+        attackDamageBase: [9, 14, 200]
+        scaleByStackKey: chakram
+spellDelaySecs: 0.2
+range: 5
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: N_NEAREST_ENEMIES
+    maxTargets: 3
+    damageType: PHYSICAL
+    attackDamageBase: [315, 475, 3000]
+    spellPowerBase: [60, 90, 300]
+  - kind: DAMAGE
+    target: ALL_ENEMIES
+    damageType: PHYSICAL
+    attackDamageBase: [47, 71, 3000]
+    spellPowerBase: [9, 14, 300]
+    hitCount: 16
+    distributeAcrossTargets: true
+  - kind: STAT_BUFF
+    target: CASTER
+    stat: ATTACK_SPEED
+    amount: 0.75
+    durationSecs: 4.0
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.6
+  burstAlpha: 0.5
+  color: [160, 120, 255]

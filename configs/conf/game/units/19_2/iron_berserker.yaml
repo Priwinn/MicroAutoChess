@@ -1,0 +1,25 @@
+name: Iron Berserker
+symbol: IB
+roles:
+  - tank
+shopOrder: 11
+baseStats:
+  health: 650
+  basicAD: 60
+  ad: 100
+  spellPower: 100
+  defense: 40
+  resistance: 40
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 0
+  baseAttackSpeed: 0.6
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: undying_fury
+traits:
+  - iron_metal
+  - heavy_chord
+  - heavy_guard
+rarity: COMMON

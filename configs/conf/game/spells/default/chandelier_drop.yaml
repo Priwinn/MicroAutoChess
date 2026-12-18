@@ -1,0 +1,42 @@
+name: Chandelier Drop
+passiveDescription: Gains 30% Omnivamp.
+description: Deals {damage} magic damage to the 3 nearest enemies and Captivates them for 3 seconds. Every 5th cast drops a chandelier dealing {damage_2} magic damage to all enemies (-10% per hex).
+passives:
+  - cause:
+      kind: PASSIVE
+    effects:
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: LIFE_STEAL
+        value: 0.30
+spellDelaySecs: 0.2
+range: 2
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: N_NEAREST_ENEMIES
+    maxTargets: 3
+    damageType: MAGICAL
+    spellPowerBase: [120, 180, 999]
+    skipOnNthCast: 5
+    onHitEffects:
+      - kind: APPLY_MARK
+        target: TARGET
+        markKey: captivated
+        amount: 1.0
+        durationSecs: 3.0
+  - kind: DAMAGE
+    target: ALL_ENEMIES
+    damageType: MAGICAL
+    spellPowerBase: [400, 640, 9999]
+    damageFalloffPerHex: 0.10
+    everyNthCast: 5
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 2.2
+  burstAlpha: 0.55
+  color: [200, 40, 70]

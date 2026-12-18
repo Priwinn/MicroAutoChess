@@ -1,0 +1,26 @@
+name: Lunar Spotlight
+description: Deals {damage} magic damage to the target (spilling excess damage to 2 nearest enemies on kill) and splits {damage_2} magic damage among enemies within 2 hexes.
+spellDelaySecs: 0.2
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [315, 475, 2250]
+    excessDamageTargets: 2
+  - kind: DAMAGE
+    target: ENEMIES_IN_RANGE_OF_TARGET
+    radius: 2
+    damageType: MAGICAL
+    spellPowerBase: [340, 510, 2750]
+    splitDamage: true
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 2.0
+  burstAlpha: 0.5
+  color: [160, 190, 255]

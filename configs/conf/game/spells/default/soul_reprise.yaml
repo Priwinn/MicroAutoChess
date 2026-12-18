@@ -1,0 +1,42 @@
+name: Soul Reprise
+passiveDescription: Every 6 seconds, Captivates a nearby enemy for 12 seconds.
+description: Heals for {heal_amount}, gains 15% Durability for 3 seconds, and drains up to 3 nearby enemies for {dot_damage} magic damage per second over 3 seconds.
+passives:
+  - cause:
+      kind: EVERY_N_SECONDS
+      intervalSecs: 6.0
+    effects:
+      - kind: APPLY_STATUS
+        target: NEAREST_ENEMY
+        status: mark
+        statusKey: captivated
+        value: 1.0
+        durationSecs: 12.0
+spellDelaySecs: 0.2
+range: 2
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: HEAL
+    target: CASTER
+    spellPowerBase: [320, 440, 2000]
+  - kind: STAT_BUFF
+    target: CASTER
+    stat: DAMAGE_REDUCTION
+    amount: 0.15
+    durationSecs: 3.0
+  - kind: DOT
+    target: N_NEAREST_ENEMIES
+    maxTargets: 3
+    damageType: MAGICAL
+    spellPowerBase: [17, 25, 333]
+    tickIntervalSecs: 1.0
+    durationSecs: 3.0
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.8
+  burstAlpha: 0.5
+  color: [100, 220, 170]

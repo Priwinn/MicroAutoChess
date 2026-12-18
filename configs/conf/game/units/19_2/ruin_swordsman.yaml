@@ -1,0 +1,25 @@
+name: Ruin Swordsman
+symbol: RuS
+roles:
+  - fighter
+shopOrder: 65
+baseStats:
+  health: 850
+  basicAD: 55
+  ad: 100
+  spellPower: 100
+  defense: 55
+  resistance: 55
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 40
+  baseAttackSpeed: 0.8
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: blade_impale
+traits:
+  - iron_metal
+  - stage_dance
+  - blade_reaper
+rarity: RARE

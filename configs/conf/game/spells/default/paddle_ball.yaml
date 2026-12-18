@@ -1,0 +1,22 @@
+name: Paddle Ball
+description: Redirects a paddle ball at the farthest enemy, dealing {damage} magic damage and ricocheting excess overkill damage to the next enemy.
+spellDelaySecs: 0.3
+range: 4
+ranged: true
+target:
+  kind: FARTHEST_ENEMY_IN_RANGE
+  initialRange: 0
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [470, 705, 1200, 2000]
+    excessDamageTargets: 1
+    excessDamageChain: true
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.2
+  burstAlpha: 0.5
+  color: [100, 230, 255]

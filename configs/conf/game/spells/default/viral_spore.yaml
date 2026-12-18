@@ -1,0 +1,61 @@
+name: Viral Spore
+passiveDescription: Attacks apply Viral (15s). Infected enemies explode on death, dealing magic damage to adjacent allies and spreading Viral.
+description: Launches a mushroom dealing {damage} magic damage in a 3-hex radius (-20% per hex) and applying Viral.
+passives:
+  - cause:
+      kind: BASIC_ATTACK_HIT
+    effects:
+      - kind: APPLY_STATUS
+        target: TARGET
+        status: mark
+        statusKey: viral
+        value: 1.0
+        durationSecs: 15.0
+        onDeathExplodeEffects:
+          - kind: DAMAGE_TARGET
+            target: TARGET
+            damageType: MAGICAL
+            spellPowerBase: [70, 105, 800]
+          - kind: APPLY_STATUS
+            target: TARGET
+            status: mark
+            statusKey: viral
+            value: 1.0
+            durationSecs: 15.0
+spellDelaySecs: 0.2
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: ENEMIES_IN_RANGE_OF_TARGET
+    radius: 3
+    damageType: MAGICAL
+    spellPowerBase: [460, 725, 13337]
+    damageFalloffPerHex: 0.20
+  - kind: DOT
+    target: ENEMIES_IN_RANGE_OF_TARGET
+    radius: 3
+    damageType: MAGICAL
+    spellPowerBase: [6, 9, 89]
+    tickIntervalSecs: 1.0
+    durationSecs: 15.0
+  - kind: APPLY_MARK
+    target: ENEMIES_IN_RANGE_OF_TARGET
+    radius: 3
+    markKey: viral
+    amount: 1.0
+    durationSecs: 15.0
+    onDeathExplodeEffects:
+      - kind: DAMAGE_TARGET
+        target: TARGET
+        damageType: MAGICAL
+        spellPowerBase: [70, 105, 800]
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 2.5
+  burstAlpha: 0.55
+  color: [180, 90, 255]

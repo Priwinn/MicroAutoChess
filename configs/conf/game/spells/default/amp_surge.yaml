@@ -1,0 +1,27 @@
+name: Amp Surge
+description: Amps up for 8 seconds, healing for {grant_1} Health each second.
+spellDelaySecs: 0.2
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: GRANT_CAUSE_EFFECTS
+    target: CASTER
+    durationSecs: 8.0
+    specialEffects:
+      - cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 1.0
+        effects:
+          - kind: HEAL_SELF
+            target: HOLDER
+            valuePct: 0.01
+            spellPowerBase: [35, 45, 60, 85]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.2
+  burstAlpha: 0.45
+  color: [255, 160, 220]

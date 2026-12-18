@@ -1,0 +1,23 @@
+name: Gloom Mummy
+symbol: GM
+roles:
+  - tank
+shopOrder: 18
+baseStats:
+  health: 1200
+  basicAD: 50
+  ad: 100
+  spellPower: 100
+  defense: 60
+  resistance: 60
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 120
+  baseAttackSpeed: 0.5
+  baseMoveSpeed: 2.5
+  initialMana: 60
+  spellName: bandage_snare
+traits:
+  - gloom_wave
+rarity: RARE

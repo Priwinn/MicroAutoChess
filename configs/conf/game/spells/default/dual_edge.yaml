@@ -1,0 +1,37 @@
+name: Dual Edge
+passiveDescription: Basic attacks and ability damage scale with AD or SP (whichever is higher), dealing matching physical or magic damage.
+description: Rapidly strikes up to 3 nearby enemies {hit_count} times for {damage} adaptive damage each, then slashes the target for {damage_2} adaptive damage.
+passives:
+  - cause:
+      kind: PASSIVE
+    effects:
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: HEALTH
+        value: 0.0
+        tags:
+          - adaptive_attacks
+spellDelaySecs: 0.2
+range: 2
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: N_NEAREST_ENEMIES
+    maxTargets: 3
+    adaptiveHigherStat: true
+    adaptiveBase: [42, 63, 350]
+    hitCount: [10, 10, 30]
+    distributeAcrossTargets: true
+  - kind: DAMAGE
+    target: TARGET
+    adaptiveHigherStat: true
+    adaptiveBase: [235, 350, 1500]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.4
+  burstAlpha: 0.5
+  color: [220, 90, 140]

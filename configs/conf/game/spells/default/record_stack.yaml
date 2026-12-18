@@ -1,0 +1,44 @@
+name: Record Stack
+description: Throws a spinning disc dealing {damage} magic damage and stacking a disc (passes to another enemy on death). At 5 discs, topples to deal heavy magic damage to the target and split across 4 nearby enemies.
+spellDelaySecs: 0.2
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [195, 295, 1500]
+  - kind: STAT_BUFF
+    target: TARGET
+    stat: RESISTANCE
+    amount: -1.0
+    stacking: true
+    durationSecs: 0.0
+  - kind: APPLY_MARK
+    target: TARGET
+    markKey: record_disc
+    amount: 1.0
+    stacking: true
+    durationSecs: 0.0
+    transferOnDeath: true
+    markThresholdStacks: 5
+    onThresholdEffects:
+      - kind: DAMAGE
+        target: TARGET
+        damageType: MAGICAL
+        spellPowerBase: [390, 590, 3000]
+      - kind: DAMAGE
+        target: N_NEAREST_ENEMIES
+        maxTargets: 4
+        damageType: MAGICAL
+        spellPowerBase: [390, 590, 3000]
+        splitDamage: true
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.2
+  burstAlpha: 0.5
+  color: [255, 130, 220]

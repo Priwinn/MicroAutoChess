@@ -1,0 +1,24 @@
+name: Paddle Spark
+symbol: PaS
+roles:
+  - caster
+shopOrder: 67
+baseStats:
+  health: 500
+  basicAD: 30
+  ad: 100
+  spellPower: 100
+  defense: 25
+  resistance: 25
+  range: 4
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 90
+  baseAttackSpeed: 0.7
+  baseMoveSpeed: 2.5
+  initialMana: 15
+  spellName: paddle_ball
+traits:
+  - summer_band
+  - spell_focus
+rarity: COMMON

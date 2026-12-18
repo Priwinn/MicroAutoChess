@@ -1,0 +1,24 @@
+name: Veil Phantom
+symbol: VP
+roles:
+  - fighter
+shopOrder: 38
+baseStats:
+  health: 850
+  basicAD: 30
+  ad: 100
+  spellPower: 100
+  defense: 50
+  resistance: 50
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 40
+  baseAttackSpeed: 0.8
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: shroud_slash
+traits:
+  - star_idols
+  - spell_crit
+rarity: RARE

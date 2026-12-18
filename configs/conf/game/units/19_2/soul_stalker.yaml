@@ -1,0 +1,24 @@
+name: Soul Stalker
+symbol: SoS
+roles:
+  - reaper
+shopOrder: 46
+baseStats:
+  health: 1000
+  basicAD: 10
+  ad: 100
+  spellPower: 100
+  defense: 65
+  resistance: 65
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 25
+  baseAttackSpeed: 0.9
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: soul_nails
+traits:
+  - heavy_chord
+  - strike_tempo
+rarity: EPIC

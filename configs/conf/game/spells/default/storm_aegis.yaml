@@ -1,0 +1,27 @@
+name: Storm Aegis
+description: Gains a {shield_amount} shield for {shield_duration} seconds, then stuns for {stun_duration} second and deals {damage} magic damage to the enemy that has dealt the most damage this combat.
+spellDelaySecs: 0.2
+range: 5
+ranged: false
+target:
+  kind: HIGHEST_DAMAGE_DEALT_ENEMY
+effects:
+  - kind: SHIELD
+    target: CASTER
+    spellPowerBase: [300, 350, 550]
+    maxHealthRatio: 0.10
+    durationSecs: 4.0
+  - kind: STUN
+    target: TARGET
+    durationSecs: 1.0
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [120, 180, 300]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.2
+  burstAlpha: 0.5
+  color: [220, 195, 110]

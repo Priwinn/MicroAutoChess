@@ -1,0 +1,24 @@
+name: Brass Colossus
+symbol: BrC
+roles:
+  - tank
+shopOrder: 19
+baseStats:
+  health: 1100
+  basicAD: 50
+  ad: 100
+  spellPower: 100
+  defense: 50
+  resistance: 50
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 120
+  baseAttackSpeed: 0.65
+  baseMoveSpeed: 2.5
+  initialMana: 50
+  spellName: storm_aegis
+traits:
+  - brass_groove
+  - frontline_growth
+rarity: RARE

@@ -1,0 +1,24 @@
+name: Twin Blade
+symbol: TB
+roles:
+  - fighter
+shopOrder: 74
+baseStats:
+  health: 1150
+  basicAD: 58
+  ad: 100
+  spellPower: 100
+  defense: 70
+  resistance: 70
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 50
+  baseAttackSpeed: 0.85
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: dual_edge
+traits:
+  - steel_encore
+  - blade_reaper
+rarity: EPIC

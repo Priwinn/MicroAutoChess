@@ -1,0 +1,29 @@
+name: Static Surge
+passiveDescription: Reduces all incoming damage by {passive_1}. Every second, zaps adjacent enemies for {passive_2} magic damage.
+passives:
+  - cause:
+      kind: PASSIVE
+    effects:
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: FLAT_DAMAGE_REDUCTION
+        value: 7.0
+        spellPowerBase: [6, 9, 14, 17]
+  - cause:
+      kind: EVERY_N_SECONDS
+      intervalSecs: 1.0
+    effects:
+      - kind: DAMAGE_TARGET
+        target: ENEMIES_IN_AURA
+        auraRange: 1.0
+        damageType: MAGICAL
+        spellPowerBase: [12, 18, 30, 50]
+spellDelaySecs: 0.0
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects: []
+visual:
+  projectile: false
+  showBurst: false

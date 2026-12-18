@@ -1,0 +1,35 @@
+name: Blade Sonata
+description: Slashes adjacent enemies for {damage} magic damage, then eviscerates the target for {damage_2} magic damage, marking enemies hit as Captivated for 8 seconds.
+spellDelaySecs: 0.2
+range: 1
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: ENEMIES_ADJACENT_TO_CASTER
+    damageType: MAGICAL
+    spellPowerBase: [120, 180, 285, 485]
+    onHitEffects:
+      - kind: APPLY_MARK
+        target: TARGET
+        markKey: captivated
+        amount: 1.0
+        durationSecs: 8.0
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [240, 360, 610, 1040]
+    onHitEffects:
+      - kind: APPLY_MARK
+        target: TARGET
+        markKey: captivated
+        amount: 1.0
+        durationSecs: 8.0
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.2
+  burstAlpha: 0.5
+  color: [210, 60, 110]

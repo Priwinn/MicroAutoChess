@@ -1,0 +1,34 @@
+name: Domino Slash
+description: Gains 30% Durability briefly and slashes the target for {damage} magic damage (+50% vs Tanks). Then blinks and throws a bomb splitting {damage_2} magic damage among enemies within 2 hexes.
+spellDelaySecs: 0.2
+range: 2
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: STAT_BUFF
+    target: CASTER
+    stat: DAMAGE_REDUCTION
+    amount: 0.30
+    durationSecs: 1.0
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [550, 835, 9999]
+    vsRoleAmpRole: tank
+    vsRoleAmp: 0.50
+  - kind: BLINK_TO_TARGET
+    target: TARGET
+  - kind: DAMAGE
+    target: ENEMIES_IN_RANGE_OF_TARGET
+    radius: 2
+    damageType: MAGICAL
+    spellPowerBase: [560, 875, 9999]
+    splitDamage: true
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 2.0
+  burstAlpha: 0.55
+  color: [100, 230, 190]

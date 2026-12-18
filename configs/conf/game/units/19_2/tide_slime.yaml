@@ -1,0 +1,24 @@
+name: Tide Slime
+symbol: TS
+roles:
+  - tank
+shopOrder: 49
+baseStats:
+  health: 1300
+  basicAD: 65
+  ad: 100
+  spellPower: 100
+  defense: 60
+  resistance: 60
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 110
+  baseAttackSpeed: 0.6
+  baseMoveSpeed: 2.5
+  initialMana: 60
+  spellName: cannon_crash
+traits:
+  - summer_band
+  - heavy_guard
+rarity: EPIC

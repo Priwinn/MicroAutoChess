@@ -1,0 +1,36 @@
+name: Holo Beatdown
+description: Gains a {shield_amount} shield for {shield_duration} seconds and shields 2 nearby allies. Slams the target {hit_count} times for {damage} physical damage and {damage_2} physical damage to enemies within 2 hexes.
+spellDelaySecs: 0.2
+range: 2
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: SHIELD
+    target: CASTER
+    spellPowerBase: [300, 400, 500]
+    durationSecs: 2.0
+  - kind: SHIELD
+    target: N_NEAREST_ALLIES
+    maxTargets: 2
+    spellPowerBase: [125, 165, 215]
+    durationSecs: 2.0
+  - kind: DAMAGE
+    target: TARGET
+    damageType: PHYSICAL
+    attackDamageBase: [130, 200, 1000]
+    hitCount: 5
+  - kind: DAMAGE
+    target: ENEMIES_IN_RANGE_OF_TARGET
+    radius: 2
+    excludePrimary: true
+    damageType: PHYSICAL
+    attackDamageBase: [35, 55, 400]
+    hitCount: 5
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 2.0
+  burstAlpha: 0.5
+  color: [255, 120, 80]

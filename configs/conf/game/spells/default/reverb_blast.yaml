@@ -1,0 +1,29 @@
+name: Reverb Blast
+description: Blasts the target for {damage} physical damage and marks them; if already marked, detonates for 150% damage and gains 8% Damage Amp for the rest of combat.
+spellDelaySecs: 0.2
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: PHYSICAL
+    attackDamageBase: [175, 265, 450]
+    spellPowerBase: [25, 35, 60]
+    markKey: reverb_mark
+    markDetonateMultiplier: 1.5
+    onDetonateEffects:
+      - kind: STAT_BUFF
+        target: CASTER
+        stat: DAMAGE_AMP
+        amount: 0.08
+        stacking: true
+        durationSecs: 0.0
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.0
+  burstAlpha: 0.5
+  color: [140, 230, 200]

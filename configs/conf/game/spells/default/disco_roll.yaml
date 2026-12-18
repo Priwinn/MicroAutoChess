@@ -1,0 +1,47 @@
+name: Disco Roll
+passiveDescription: Gains {passive_1} Mana Regen and rolls a disco ball each second, dealing {passive_2_2} magic damage to nearby enemies.
+description: For the rest of combat, moves 20% faster and increases disco ball damage and reach.
+passives:
+  - cause:
+      kind: PASSIVE
+    effects:
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: MANA_REGEN
+        valuesByStar: [10, 10, 40]
+  - cause:
+      kind: EVERY_N_SECONDS
+      intervalSecs: 1.0
+    effects:
+      - kind: REPOSITION_NEARBY
+        target: HOLDER
+      - kind: DAMAGE_TARGET
+        target: ENEMIES_IN_AURA
+        auraRange: 1.5
+        damageType: MAGICAL
+        spellPowerBase: [120, 180, 1500]
+spellDelaySecs: 0.2
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: STAT_BUFF
+    target: CASTER
+    stat: MOVE_SPEED
+    amount: 0.20
+    stacking: true
+    durationSecs: 0.0
+  - kind: STAT_BUFF
+    target: CASTER
+    stat: DAMAGE_AMP
+    valuesByStar: [0.30, 0.30, 2.00]
+    stacking: true
+    durationSecs: 0.0
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.5
+  burstAlpha: 0.5
+  color: [255, 110, 240]

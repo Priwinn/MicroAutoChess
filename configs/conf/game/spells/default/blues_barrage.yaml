@@ -1,0 +1,32 @@
+name: Blues Barrage
+description: Fires {hit_count} missiles split across the 3 closest enemies, each dealing {damage} magic damage and stacking Blues (+5% damage per 3 stacks).
+spellDelaySecs: 0.2
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: N_NEAREST_ENEMIES
+    maxTargets: 3
+    damageType: MAGICAL
+    spellPowerBase: [19, 29, 200]
+    hitCount: [30, 30, 60]
+    distributeAcrossTargets: true
+    markKey: blues
+    damageAmpPerMarkStacks: 0.05
+    markStackStep: 3
+    onHitEffects:
+      - kind: APPLY_MARK
+        target: TARGET
+        markKey: blues
+        amount: 1.0
+        stacking: true
+        durationSecs: 0.0
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.5
+  burstAlpha: 0.5
+  color: [90, 120, 230]

@@ -1,0 +1,24 @@
+name: Gale Plume
+symbol: GP
+roles:
+  - caster
+shopOrder: 13
+baseStats:
+  health: 850
+  basicAD: 55
+  ad: 100
+  spellPower: 100
+  defense: 40
+  resistance: 40
+  range: 4
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 60
+  baseAttackSpeed: 0.8
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: feather_storm
+traits:
+  - wind_scroll
+  - chart_topper
+rarity: EPIC

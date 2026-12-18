@@ -1,0 +1,24 @@
+name: Record Cat
+symbol: RC
+roles:
+  - caster
+shopOrder: 76
+baseStats:
+  health: 850
+  basicAD: 30
+  ad: 100
+  spellPower: 100
+  defense: 40
+  resistance: 40
+  range: 4
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 20
+  baseAttackSpeed: 0.8
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: record_stack
+traits:
+  - sound_mix
+  - projectile_echo
+rarity: EPIC

@@ -1,0 +1,35 @@
+name: Undying Fury
+passiveDescription: Attacks heal for {passive_1}. On death, revives to full Health with 100% Attack Speed, losing 22% max Health per second.
+passives:
+  - cause:
+      kind: BASIC_ATTACK
+    effects:
+      - kind: HEAL_SELF
+        target: HOLDER
+        valuePct: 0.01
+        spellPowerBase: [12, 16, 25, 34]
+  - cause:
+      kind: DEATH
+    oncePerCombat: true
+    effects:
+      - kind: REVIVE
+        target: HOLDER
+        valuePct: 1.0
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: ATTACK_SPEED
+        value: 1.0
+      - kind: APPLY_STATUS
+        target: HOLDER
+        status: burn
+        valuePct: 0.22
+        durationSecs: 999.0
+spellDelaySecs: 0.0
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects: []
+visual:
+  projectile: false
+  showBurst: false

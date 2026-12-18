@@ -1,0 +1,56 @@
+name: Night Hunt
+passiveDescription: On cast or when struck, tumbles to an adjacent hex and gains Durability for 2 seconds (4s cooldown).
+description: Enhances the next 3 attacks to deal {grant_1} physical damage plus target max Health true damage.
+passives:
+  - cause:
+      kind: SPELL_CAST
+    cooldownSecs: 4.0
+    effects:
+      - kind: REPOSITION_NEARBY
+        target: HOLDER
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: DAMAGE_REDUCTION
+        spellPowerBase: 0.40
+        durationSecs: 2.0
+  - cause:
+      kind: STRUCK_BY_ATTACK
+    cooldownSecs: 4.0
+    effects:
+      - kind: REPOSITION_NEARBY
+        target: HOLDER
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: DAMAGE_REDUCTION
+        spellPowerBase: 0.40
+        durationSecs: 2.0
+spellDelaySecs: 0.2
+range: 5
+ranged: true
+target:
+  kind: SELF
+effects:
+  - kind: GRANT_CAUSE_EFFECTS
+    target: CASTER
+    durationSecs: 0.0
+    specialEffects:
+      - cause:
+          kind: BASIC_ATTACK
+        maxTriggers: 3
+        replaceBasicAttack: true
+        effects:
+          - kind: DAMAGE_TARGET
+            target: TARGET
+            damageType: PHYSICAL
+            attackDamageBase: [175, 265, 2400]
+          - kind: DAMAGE_TARGET
+            target: TARGET
+            damageType: "TRUE"
+            valuePctByStar: [0.015, 0.025, 0.20]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.0
+  burstAlpha: 0.45
+  color: [190, 60, 110]

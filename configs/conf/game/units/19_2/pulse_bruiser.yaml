@@ -1,0 +1,25 @@
+name: Pulse Bruiser
+symbol: PuB
+roles:
+  - fighter
+shopOrder: 16
+baseStats:
+  health: 750
+  basicAD: 15
+  ad: 100
+  spellPower: 100
+  defense: 50
+  resistance: 50
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 30
+  baseAttackSpeed: 0.75
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: crushing_strike
+traits:
+  - pulse_sync
+  - guard_core
+  - strike_tempo
+rarity: UNCOMMON

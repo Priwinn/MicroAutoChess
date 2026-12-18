@@ -1,0 +1,41 @@
+name: Frenzy Pounce
+description: Heals for {heal_amount} and dashes to the farthest enemy within 3 hexes, dealing {damage} physical damage in a 1-hex area. The next 3 attacks gain 200% Attack Speed and slash for {grant_1} physical damage.
+spellDelaySecs: 0.2
+range: 3
+ranged: false
+target:
+  kind: FARTHEST_ENEMY_IN_RANGE
+  initialRange: 3
+effects:
+  - kind: HEAL
+    target: CASTER
+    spellPowerBase: [80, 120, 160]
+  - kind: BLINK_TO_TARGET
+    target: TARGET
+  - kind: DAMAGE
+    target: ENEMIES_IN_RANGE_OF_TARGET
+    radius: 1
+    damageType: PHYSICAL
+    attackDamageBase: [95, 145, 230]
+  - kind: GRANT_CAUSE_EFFECTS
+    target: CASTER
+    durationSecs: 0.0
+    specialEffects:
+      - cause:
+          kind: BASIC_ATTACK
+        maxTriggers: 3
+        replaceBasicAttack: true
+        bonusStat: ATTACK_SPEED
+        bonusStatValue: 2.00
+        effects:
+          - kind: DAMAGE_TARGET
+            target: TARGET
+            damageType: PHYSICAL
+            attackDamageBase: [80, 120, 190]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.2
+  burstAlpha: 0.5
+  color: [230, 70, 90]

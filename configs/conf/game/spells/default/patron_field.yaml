@@ -1,0 +1,42 @@
+name: Patron Field
+description: Creates a 2-hex field for 5 seconds, healing self for {grant_1} and nearby allies for {grant_2} each second while dealing {grant_3} magic damage to enemies and Captivating them.
+spellDelaySecs: 0.2
+range: 2
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: GRANT_CAUSE_EFFECTS
+    target: CASTER
+    durationSecs: 5.0
+    specialEffects:
+      - cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 1.0
+        effects:
+          - kind: HEAL_SELF
+            target: HOLDER
+            spellPowerBase: [100, 130, 225]
+          - kind: HEAL_SELF
+            target: ALLIES_IN_AURA
+            auraRange: 2.0
+            spellPowerBase: [20, 30, 50]
+          - kind: DAMAGE_TARGET
+            target: ENEMIES_IN_AURA
+            auraRange: 2.0
+            damageType: MAGICAL
+            spellPowerBase: [30, 45, 70]
+          - kind: APPLY_STATUS
+            target: ENEMIES_IN_AURA
+            auraRange: 2.0
+            status: mark
+            statusKey: captivated
+            value: 1.0
+            durationSecs: 4.0
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 2.0
+  burstAlpha: 0.45
+  color: [230, 190, 100]

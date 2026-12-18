@@ -1,0 +1,26 @@
+name: Crushing Strike
+description: Bashes the target for {damage} magic damage, healing for 20% of damage dealt, and gains 15% Attack Speed for the rest of combat.
+spellDelaySecs: 0.2
+range: 1
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [200, 300, 480]
+    healPctOfDamage: 0.20
+  - kind: STAT_BUFF
+    target: CASTER
+    stat: ATTACK_SPEED
+    amount: 0.15
+    stacking: true
+    durationSecs: 0.0
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.0
+  burstAlpha: 0.5
+  color: [110, 210, 255]

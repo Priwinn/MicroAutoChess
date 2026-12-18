@@ -1,0 +1,24 @@
+name: Neon Paladin
+symbol: NP
+roles:
+  - tank
+shopOrder: 36
+baseStats:
+  health: 1300
+  basicAD: 60
+  ad: 100
+  spellPower: 100
+  defense: 70
+  resistance: 70
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 100
+  baseAttackSpeed: 0.65
+  baseMoveSpeed: 2.5
+  initialMana: 30
+  spellName: truth_wave
+traits:
+  - neon_synth
+  - stage_dance
+rarity: EPIC

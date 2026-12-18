@@ -1,0 +1,39 @@
+name: Stone Surf
+description: Throws {hit_count} rocks at the target for {damage} magic damage each. Every 3rd cast repositions and surfs in a line dealing {damage_2} plus max-Health magic damage and knocking up enemies.
+spellDelaySecs: 0.2
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [200, 300, 2000]
+    hitCount: 3
+    skipOnNthCast: 3
+  - kind: REPOSITION_NEARBY
+    target: CASTER
+    everyNthCast: 3
+  - kind: DAMAGE
+    target: ENEMIES_IN_LINE
+    radius: 6
+    lineWidth: 1.0
+    damageType: MAGICAL
+    spellPowerBase: [160, 240, 2000]
+    targetMaxHealthRatio: [0.03, 0.04, 0.50]
+    scaleTargetHpBySp: true
+    everyNthCast: 3
+  - kind: STUN
+    target: ENEMIES_IN_LINE
+    radius: 6
+    lineWidth: 1.0
+    durationSecs: 1.0
+    everyNthCast: 3
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.5
+  burstAlpha: 0.5
+  color: [90, 210, 240]

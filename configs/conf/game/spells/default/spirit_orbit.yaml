@@ -1,0 +1,28 @@
+name: Spirit Orbit
+description: For the rest of combat, attacks fire an additional orb dealing {grant_1} physical damage.
+spellDelaySecs: 0.2
+range: 4
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: GRANT_CAUSE_EFFECTS
+    target: CASTER
+    stacking: true
+    durationSecs: 0.0
+    specialEffects:
+      - cause:
+          kind: BASIC_ATTACK
+        effects:
+          - kind: DAMAGE_TARGET
+            target: TARGET
+            damageType: PHYSICAL
+            attackDamageBase: [13, 20, 30, 50]
+            spellPowerBase: [3, 5, 7, 12]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.0
+  burstAlpha: 0.45
+  color: [100, 220, 255]

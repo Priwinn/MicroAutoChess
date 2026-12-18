@@ -1,0 +1,33 @@
+name: Hookshot Sweep
+passiveDescription: On kill, dashes to the next nearest enemy and deals {passive_1} physical damage.
+description: Sweeps in a cone dealing {damage} physical damage.
+passives:
+  - cause:
+      kind: ON_KILL
+    effects:
+      - kind: DASH_TO_TARGET
+        target: HOLDER
+      - kind: DAMAGE_TARGET
+        target: NEAREST_ENEMY
+        damageType: PHYSICAL
+        attackDamageBase: [90, 135, 210]
+spellDelaySecs: 0.2
+range: 2
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: ENEMIES_IN_CONE
+    radius: 2
+    coneAngleDeg: 100.0
+    damageType: PHYSICAL
+    attackDamageBase: [180, 270, 450]
+    spellPowerBase: [60, 90, 135]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.5
+  burstAlpha: 0.5
+  color: [190, 220, 255]

@@ -1,0 +1,24 @@
+name: Bastion Bull
+symbol: BaB
+roles:
+  - tank
+shopOrder: 45
+baseStats:
+  health: 1100
+  basicAD: 50
+  ad: 100
+  spellPower: 100
+  defense: 50
+  resistance: 50
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 140
+  baseAttackSpeed: 0.65
+  baseMoveSpeed: 2.5
+  initialMana: 70
+  spellName: path_breaker
+traits:
+  - steel_encore
+  - guard_core
+rarity: RARE

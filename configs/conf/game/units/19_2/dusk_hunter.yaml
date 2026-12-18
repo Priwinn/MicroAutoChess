@@ -1,0 +1,24 @@
+name: Dusk Hunter
+symbol: DH
+roles:
+  - carry
+shopOrder: 31
+baseStats:
+  health: 850
+  basicAD: 62
+  ad: 100
+  spellPower: 100
+  defense: 40
+  resistance: 40
+  range: 5
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 50
+  baseAttackSpeed: 0.8
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: night_hunt
+traits:
+  - heavy_chord
+  - ricochet
+rarity: EPIC

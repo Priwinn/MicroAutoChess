@@ -1,0 +1,35 @@
+name: Path Breaker
+description: Gains a {shield_amount} shield for {shield_duration} seconds, pushes and stuns enemies in a line for {stun_duration} seconds, slams them for {damage} physical damage, and taunts nearby enemies.
+spellDelaySecs: 0.2
+range: 2
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: SHIELD
+    target: CASTER
+    spellPowerBase: [550, 650, 800]
+    durationSecs: 4.0
+  - kind: PUSH_TARGET
+    target: TARGET
+  - kind: STUN
+    target: ENEMIES_IN_LINE
+    radius: 2
+    lineWidth: 1.0
+    durationSecs: 1.25
+  - kind: DAMAGE
+    target: ENEMIES_IN_LINE
+    radius: 2
+    lineWidth: 1.0
+    damageType: PHYSICAL
+    attackDamageBase: [150, 225, 360]
+  - kind: TAUNT
+    target: ENEMIES_IN_RANGE_OF_CASTER
+    radius: 2
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.5
+  burstAlpha: 0.5
+  color: [255, 200, 110]

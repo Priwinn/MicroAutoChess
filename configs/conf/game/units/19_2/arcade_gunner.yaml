@@ -1,0 +1,24 @@
+name: Arcade Gunner
+symbol: AG
+roles:
+  - caster
+shopOrder: 66
+baseStats:
+  health: 900
+  basicAD: 80
+  ad: 100
+  spellPower: 100
+  defense: 45
+  resistance: 45
+  range: 4
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 50
+  baseAttackSpeed: 0.8
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: pinball_shot
+traits:
+  - retro_bit
+  - chart_topper
+rarity: LEGENDARY

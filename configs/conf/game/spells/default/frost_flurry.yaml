@@ -1,0 +1,32 @@
+name: Frost Flurry
+description: For the next 6 attacks, gains bonus Attack Speed and fires 3 arrows per attack, each dealing {grant_1} physical damage.
+spellDelaySecs: 0.2
+range: 5
+ranged: true
+target:
+  kind: SELF
+effects:
+  - kind: GRANT_CAUSE_EFFECTS
+    target: CASTER
+    durationSecs: 0.0
+    specialEffects:
+      - cause:
+          kind: BASIC_ATTACK
+        maxTriggers: 6
+        replaceBasicAttack: true
+        bonusStat: ATTACK_SPEED
+        bonusStatValue: 0.30
+        bonusStatSpellPowerBase: 0.20
+        effects:
+          - kind: DAMAGE_TARGET
+            target: TARGET
+            damageType: PHYSICAL
+            attackDamageBase: [35, 53, 80]
+            repeatCount: 3
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.0
+  burstAlpha: 0.45
+  color: [120, 220, 255]

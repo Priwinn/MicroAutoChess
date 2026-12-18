@@ -1,0 +1,32 @@
+name: Rose Fusillade
+passiveDescription: Critical strikes mark the target as Captivated for 7 seconds.
+description: Fires {hit_count} shots at the target, each dealing {damage} physical damage.
+passives:
+  - cause:
+      kind: BASIC_ATTACK_CRIT
+    effects:
+      - kind: APPLY_STATUS
+        target: TARGET
+        status: mark
+        statusKey: captivated
+        value: 1.0
+        durationSecs: 7.0
+spellDelaySecs: 0.2
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: PHYSICAL
+    attackDamageBase: [31, 47, 70]
+    spellPowerBase: [4, 6, 9]
+    hitCount: 10
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.0
+  burstAlpha: 0.45
+  color: [220, 70, 90]

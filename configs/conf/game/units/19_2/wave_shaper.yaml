@@ -1,0 +1,24 @@
+name: Wave Shaper
+symbol: WS
+roles:
+  - caster
+shopOrder: 47
+baseStats:
+  health: 950
+  basicAD: 30
+  ad: 100
+  spellPower: 100
+  defense: 50
+  resistance: 50
+  range: 4
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 40
+  baseAttackSpeed: 0.8
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: stone_surf
+traits:
+  - summer_band
+  - projectile_echo
+rarity: LEGENDARY

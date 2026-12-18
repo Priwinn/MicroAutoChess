@@ -1,0 +1,20 @@
+name: Death Requiem
+description: After a brief delay, deals {damage} magic damage to the target. If they die, recasts at 70% effectiveness.
+spellDelaySecs: 0.5
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [440, 660, 1000]
+    onKillRecastScale: 0.70
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.3
+  burstAlpha: 0.55
+  color: [110, 220, 170]

@@ -1,0 +1,25 @@
+name: Chrono Rewind
+passiveDescription: Tracks 30% of damage taken over the last 4 seconds for rewinding.
+description: Instantly heals for 30% of damage taken in the last 4 seconds plus {heal_amount}, then strikes the target for {damage} magic damage.
+spellDelaySecs: 0.2
+range: 1
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: HEAL
+    target: CASTER
+    spellPowerBase: [125, 150, 200]
+    recentDamageRatio: 0.30
+    recentDamageWindowSecs: 4.0
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [230, 345, 675]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.3
+  burstAlpha: 0.5
+  color: [100, 240, 210]

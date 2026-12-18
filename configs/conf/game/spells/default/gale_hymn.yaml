@@ -1,0 +1,27 @@
+name: Gale Hymn
+description: Fires celestial dragons at up to 3 nearby enemies for {damage} magic damage each. After 4 casts, envelops the arena in a storm dealing {dot_damage} magic damage per second to all enemies.
+spellDelaySecs: 0.2
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: N_NEAREST_ENEMIES
+    maxTargets: 3
+    damageType: MAGICAL
+    spellPowerBase: [155, 250, 9999]
+  - kind: DOT
+    target: ALL_ENEMIES
+    damageType: MAGICAL
+    spellPowerBase: [43, 67, 200]
+    tickIntervalSecs: 1.0
+    durationSecs: 45.0
+    minCastCount: 4
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.5
+  burstAlpha: 0.5
+  color: [140, 240, 230]

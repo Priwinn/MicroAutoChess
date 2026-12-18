@@ -1,0 +1,24 @@
+name: String Maestro
+symbol: StM
+roles:
+  - specialist
+shopOrder: 73
+baseStats:
+  health: 804
+  basicAD: 30
+  ad: 100
+  spellPower: 100
+  defense: 44
+  resistance: 44
+  range: 5
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 0
+  baseAttackSpeed: 0.84
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: string_quartet
+traits:
+  - symphony
+  - projectile_echo
+rarity: EPIC

@@ -1,0 +1,24 @@
+name: Prism Weaver
+symbol: PW
+roles:
+  - caster
+shopOrder: 26
+baseStats:
+  health: 550
+  basicAD: 30
+  ad: 100
+  spellPower: 100
+  defense: 30
+  resistance: 30
+  range: 4
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 40
+  baseAttackSpeed: 0.75
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: split_prism
+traits:
+  - volt_spark
+  - virtuoso
+rarity: UNCOMMON

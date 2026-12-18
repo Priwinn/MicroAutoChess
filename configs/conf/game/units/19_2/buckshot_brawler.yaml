@@ -1,0 +1,24 @@
+name: Buckshot Brawler
+symbol: BB
+roles:
+  - fighter
+shopOrder: 33
+baseStats:
+  health: 1100
+  basicAD: 85
+  ad: 100
+  spellPower: 100
+  defense: 60
+  resistance: 60
+  range: 2
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 30
+  baseAttackSpeed: 0.6
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: quickdraw_shells
+traits:
+  - summer_band
+  - spell_crit
+rarity: EPIC

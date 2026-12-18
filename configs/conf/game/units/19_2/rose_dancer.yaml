@@ -1,0 +1,24 @@
+name: Rose Dancer
+symbol: RD
+roles:
+  - fighter
+shopOrder: 21
+baseStats:
+  health: 650
+  basicAD: 30
+  ad: 100
+  spellPower: 100
+  defense: 35
+  resistance: 35
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 40
+  baseAttackSpeed: 0.75
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: blade_sonata
+traits:
+  - symphony
+  - blade_reaper
+rarity: COMMON

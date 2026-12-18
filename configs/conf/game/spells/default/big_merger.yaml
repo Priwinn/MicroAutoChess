@@ -1,0 +1,53 @@
+name: Big Merger
+passiveDescription: While at 3000+ max Health, gains 25% max Health and attacks deal {passive_2} bonus magic damage.
+description: Restores {grant_1} Health per second for 5 seconds and deals {grant_2} magic damage per second to enemies within 2 hexes.
+passives:
+  - cause:
+      kind: PASSIVE
+      minMaxHealth: 3000.0
+    effects:
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: HEALTH
+        value: 0.25
+        isMultiplicative: true
+  - cause:
+      kind: BASIC_ATTACK_HIT
+      minMaxHealth: 3000.0
+    effects:
+      - kind: DAMAGE_TARGET
+        target: TARGET
+        damageType: MAGICAL
+        maxHealthRatio: 0.03
+        valuesByStar: [50, 75, 1000]
+spellDelaySecs: 0.2
+range: 2
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: GRANT_CAUSE_EFFECTS
+    target: CASTER
+    durationSecs: 5.0
+    specialEffects:
+      - cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 1.0
+        effects:
+          - kind: HEAL_SELF
+            target: HOLDER
+            valuePct: 0.02
+            valuesByStar: [85, 95, 600]
+          - kind: DAMAGE_TARGET
+            target: ENEMIES_IN_AURA
+            auraRange: 2.0
+            damageType: MAGICAL
+            maxHealthRatio: 0.01
+            spellPowerBase: [12, 16, 50]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 2.0
+  burstAlpha: 0.5
+  color: [120, 220, 140]

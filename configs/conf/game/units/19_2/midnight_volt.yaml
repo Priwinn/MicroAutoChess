@@ -1,0 +1,24 @@
+name: Midnight Volt
+symbol: MV
+roles:
+  - caster
+shopOrder: 42
+baseStats:
+  health: 900
+  basicAD: 60
+  ad: 100
+  spellPower: 100
+  defense: 45
+  resistance: 45
+  range: 4
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 150
+  baseAttackSpeed: 0.8
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: laser_barrage
+traits:
+  - dark_choir
+  - strike_tempo
+rarity: LEGENDARY

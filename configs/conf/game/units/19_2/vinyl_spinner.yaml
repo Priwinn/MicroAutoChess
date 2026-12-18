@@ -1,0 +1,24 @@
+name: Vinyl Spinner
+symbol: VS
+roles:
+  - caster
+shopOrder: 53
+baseStats:
+  health: 650
+  basicAD: 45
+  ad: 100
+  spellPower: 100
+  defense: 35
+  resistance: 35
+  range: 4
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 60
+  baseAttackSpeed: 0.75
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: record_vortex
+traits:
+  - sound_mix
+  - ricochet
+rarity: RARE

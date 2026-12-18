@@ -1,0 +1,23 @@
+name: Chakram Ace
+symbol: CA
+roles:
+  - carry
+shopOrder: 69
+baseStats:
+  health: 900
+  basicAD: 60
+  ad: 100
+  spellPower: 100
+  defense: 45
+  resistance: 45
+  range: 5
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 180
+  baseAttackSpeed: 0.8
+  baseMoveSpeed: 2.5
+  initialMana: 50
+  spellName: chakram_nova
+traits:
+  - steel_encore
+rarity: LEGENDARY

@@ -1,0 +1,24 @@
+name: Hype Bear
+symbol: HyB
+roles:
+  - tank
+shopOrder: 50
+baseStats:
+  health: 700
+  basicAD: 65
+  ad: 100
+  spellPower: 100
+  defense: 40
+  resistance: 40
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 90
+  baseAttackSpeed: 0.6
+  baseMoveSpeed: 2.5
+  initialMana: 40
+  spellName: amp_surge
+traits:
+  - hype_surge
+  - frontline_growth
+rarity: COMMON

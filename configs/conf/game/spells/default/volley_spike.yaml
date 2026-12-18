@@ -1,0 +1,23 @@
+name: Volley Spike
+description: Spikes a ball at the target for {damage} magic damage, then bounces to an enemy behind them with the fewest items for {damage_2} magic damage.
+spellDelaySecs: 0.2
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    spellPowerBase: [350, 525, 850]
+  - kind: DAMAGE
+    target: ENEMY_BEHIND_LEAST_ITEMS
+    damageType: MAGICAL
+    spellPowerBase: [110, 165, 265]
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.1
+  burstAlpha: 0.5
+  color: [255, 190, 90]

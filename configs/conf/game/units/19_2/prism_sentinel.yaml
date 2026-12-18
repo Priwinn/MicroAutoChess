@@ -1,0 +1,24 @@
+name: Prism Sentinel
+symbol: PS
+roles:
+  - caster
+shopOrder: 23
+baseStats:
+  health: 650
+  basicAD: 55
+  ad: 100
+  spellPower: 100
+  defense: 35
+  resistance: 35
+  range: 4
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 20
+  baseAttackSpeed: 0.7
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: reverb_blast
+traits:
+  - prism_edge
+  - chart_topper
+rarity: RARE

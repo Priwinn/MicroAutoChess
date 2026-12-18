@@ -1,0 +1,23 @@
+name: Pursuit Shots
+description: Dashes to a nearby hex and fires {hit_count} shots at the target, each dealing {damage} physical damage.
+spellDelaySecs: 0.2
+range: 4
+ranged: true
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: REPOSITION_NEARBY
+    target: CASTER
+  - kind: DAMAGE
+    target: TARGET
+    damageType: PHYSICAL
+    attackDamageBase: [90, 135, 205]
+    spellPowerBase: [8, 12, 18]
+    hitCount: 2
+visual:
+  projectile: true
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 1.0
+  burstAlpha: 0.45
+  color: [255, 160, 190]

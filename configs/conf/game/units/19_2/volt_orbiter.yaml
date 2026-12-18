@@ -1,0 +1,24 @@
+name: Volt Orbiter
+symbol: VO
+roles:
+  - carry
+shopOrder: 9
+baseStats:
+  health: 500
+  basicAD: 50
+  ad: 100
+  spellPower: 100
+  defense: 25
+  resistance: 25
+  range: 4
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 80
+  baseAttackSpeed: 0.7
+  baseMoveSpeed: 2.5
+  initialMana: 50
+  spellName: spirit_orbit
+traits:
+  - volt_spark
+  - strike_tempo
+rarity: COMMON

@@ -1,0 +1,23 @@
+name: Skate Kunoichi
+symbol: SK
+roles:
+  - reaper
+shopOrder: 78
+baseStats:
+  health: 1200
+  basicAD: 60
+  ad: 100
+  spellPower: 100
+  defense: 60
+  resistance: 60
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 45
+  baseAttackSpeed: 0.85
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: paint_dash
+traits:
+  - star_idols
+rarity: LEGENDARY

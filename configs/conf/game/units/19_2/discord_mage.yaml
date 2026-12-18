@@ -1,0 +1,24 @@
+name: Discord Mage
+symbol: DM
+roles:
+  - caster
+shopOrder: 54
+baseStats:
+  health: 800
+  basicAD: 35
+  ad: 100
+  spellPower: 100
+  defense: 35
+  resistance: 35
+  range: 4
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 55
+  baseAttackSpeed: 0.8
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: dissonant_beam
+traits:
+  - maestro
+  - virtuoso
+rarity: RARE

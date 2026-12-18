@@ -1,0 +1,24 @@
+name: Hook Duelist
+symbol: HD
+roles:
+  - fighter
+shopOrder: 37
+baseStats:
+  health: 750
+  basicAD: 45
+  ad: 100
+  spellPower: 100
+  defense: 45
+  resistance: 45
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 40
+  baseAttackSpeed: 0.8
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: hookshot_sweep
+traits:
+  - heavy_chord
+  - blade_reaper
+rarity: UNCOMMON

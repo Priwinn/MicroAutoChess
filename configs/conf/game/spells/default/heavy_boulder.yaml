@@ -1,0 +1,26 @@
+name: Heavy Boulder
+passiveDescription: Every 3rd attack throws a boulder dealing {passive_1} physical damage and granting stacking Attack Speed.
+passives:
+  - cause:
+      kind: BASIC_ATTACK
+      count: 3
+    replaceBasicAttack: true
+    effects:
+      - kind: DAMAGE_TARGET
+        target: TARGET
+        damageType: PHYSICAL
+        attackDamageBase: [120, 180, 270, 460]
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: ATTACK_SPEED
+        spellPowerBase: 0.09
+        durationSecs: 0.0
+spellDelaySecs: 0.0
+range: 4
+ranged: true
+target:
+  kind: SELF
+effects: []
+visual:
+  projectile: false
+  showBurst: false

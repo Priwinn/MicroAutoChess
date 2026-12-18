@@ -86,6 +86,10 @@ pub struct Unit {
     pub movement_overflow: f64,
     /// Cumulative post-mitigation damage dealt by this unit during the current combat.
     pub damage_dealt_this_combat: f64,
+    /// Current continuous movement direction for `MovementMode::BounceLine` units (cleared in `round_reset`).
+    pub move_dir: Option<(f64, f64)>,
+    /// Per-target hit count dealt by this unit during the current combat (cleared in `round_reset`).
+    pub combat_hit_counts: BTreeMap<i32, i32>,
     /// Rolling buffer of `(frame_number, actual_damage)` taken for rewind/delayed-heal effects.
     pub recent_damage_taken: Vec<(i32, f64)>,
     /// Currently active alternate combat form key (`None` = base form).
@@ -156,6 +160,8 @@ impl Unit {
             basic_attack_overflow: 0.0,
             movement_overflow: 0.0,
             damage_dealt_this_combat: 0.0,
+            move_dir: None,
+            combat_hit_counts: BTreeMap::new(),
             recent_damage_taken: Vec::new(),
             active_form: None,
             is_summon: false,
@@ -838,6 +844,8 @@ impl Unit {
         self.basic_attack_overflow = 0.0;
         self.movement_overflow = 0.0;
         self.damage_dealt_this_combat = 0.0;
+        self.move_dir = None;
+        self.combat_hit_counts.clear();
         self.recent_damage_taken.clear();
         self.active_trait_tiers.clear();
         self.active_player_flags.clear();
@@ -1215,7 +1223,10 @@ impl Unit {
 
         if let Some(s) = source {
             if !src_is_self && actual_damage > 0.0 {
-                s.borrow_mut().damage_dealt_this_combat += actual_damage;
+                let target_id = target.borrow().id;
+                let mut sb = s.borrow_mut();
+                sb.damage_dealt_this_combat += actual_damage;
+                *sb.combat_hit_counts.entry(target_id).or_insert(0) += 1;
             }
             if !src_is_self && src_alive && actual_damage > 0.0 && src_lifesteal > 0.0 {
                 let heal_amt = actual_damage * src_lifesteal;
@@ -1345,6 +1356,8 @@ impl Unit {
                     um.basic_attack_overflow = b.basic_attack_overflow;
                     um.movement_overflow = b.movement_overflow;
                     um.damage_dealt_this_combat = b.damage_dealt_this_combat;
+                    um.move_dir = b.move_dir;
+                    um.combat_hit_counts = b.combat_hit_counts.clone();
                     um.recent_damage_taken = b.recent_damage_taken.clone();
                     um.active_form = b.active_form.clone();
                     um.is_summon = b.is_summon;

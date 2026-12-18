@@ -179,6 +179,28 @@ fn default_five() -> i32 {
     5
 }
 
+/// Movement strategy during combat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum MovementMode {
+    #[default]
+    Standard,
+    /// Move in a straight line ghosting through occupied cells, bouncing off board
+    /// walls toward the least-hit living enemy, and keep moving even in attack range.
+    BounceLine,
+}
+
+/// Destination strategy for dashes (`REPOSITION_NEARBY` / `DASH_TO_TARGET`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum DashMode {
+    #[default]
+    Auto,
+    FarthestFromEnemies,
+    AroundTarget,
+    MaximizeTargetsHit,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct UnitRegistryEntry {
@@ -229,6 +251,9 @@ pub struct UnitRegistryEntry {
     /// When true, at combat start if the player rerolled this round, draw 1 loot card per unit currently in their shop.
     #[serde(default)]
     pub shop_card_draw: bool,
+    /// Combat movement mode (default `STANDARD`; `BOUNCE_LINE` moves in straight lines ignoring cell occupancy and bouncing off walls).
+    #[serde(default)]
+    pub movement_mode: MovementMode,
     pub rarity: Option<UnitRarity>,
 }
 
@@ -272,6 +297,7 @@ impl Default for UnitRegistryEntry {
             is_placeable_token: false,
             movable: true,
             shop_card_draw: false,
+            movement_mode: MovementMode::Standard,
             rarity: None,
         }
     }
@@ -558,6 +584,9 @@ pub struct SpellEffectConfig {
     pub damage_falloff_per_hex: f64,
     /// Allow chain bounces to revisit previously hit enemies (preferring targets other than the immediately preceding one).
     pub chain_allow_repeat: bool,
+    /// Prioritize valid chain bounce targets with the fewest combat hits taken from the caster so far.
+    #[serde(default)]
+    pub chain_prioritize_least_hit: bool,
     /// Continue ricocheting excess overkill damage if a spillover hit also kills its target.
     pub excess_damage_chain: bool,
     /// For `HEAL`: add this fraction of actual damage taken by the caster within the last `recentDamageWindowSecs` seconds.
@@ -725,6 +754,15 @@ pub struct SpellEffectConfig {
     /// When true, prevents `ScalingValue` magnitude fields from extrapolating beyond their authored star table.
     #[serde(default)]
     pub no_star_extrapolate: bool,
+    /// Destination strategy for `REPOSITION_NEARBY` dashes.
+    #[serde(default)]
+    pub dash_mode: DashMode,
+    /// Fixed number of steps for dashes (default `1`).
+    #[serde(default = "default_one")]
+    pub dash_steps: i32,
+    /// Optional number of closest enemies used for the centroid when dashing away from enemies (`None` = all enemies).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dash_closest_enemies: Option<usize>,
 }
 
 impl Default for SpellEffectConfig {
@@ -780,6 +818,7 @@ impl Default for SpellEffectConfig {
             max_hit_count: 0,
             damage_falloff_per_hex: 0.0,
             chain_allow_repeat: false,
+            chain_prioritize_least_hit: false,
             excess_damage_chain: false,
             recent_damage_ratio: 0.0,
             recent_damage_window_secs: 0.0,
@@ -868,6 +907,9 @@ impl Default for SpellEffectConfig {
             meta_on_threshold_emblem: 0,
             meta_on_threshold_form: None,
             no_star_extrapolate: false,
+            dash_mode: DashMode::Auto,
+            dash_steps: 1,
+            dash_closest_enemies: None,
         }
     }
 }

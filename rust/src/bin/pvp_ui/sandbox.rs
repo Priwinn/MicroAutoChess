@@ -170,13 +170,28 @@ impl SandboxState {
         }
 
         let mut open = self.open;
+        let screen = ctx.screen_rect();
+        let max_w = (screen.width() - 16.0).max(240.0);
+        let max_h = (screen.height() - 16.0).max(240.0);
+        let def_w = 400.0f32.min(max_w);
+        let def_h = 620.0f32.min(max_h);
+        let min_w = 280.0f32.min(max_w);
+        let min_h = 240.0f32.min(max_h);
+        let def_x = 250.0f32
+            .min((screen.max.x - def_w - 8.0).max(screen.min.x + 8.0))
+            .max(screen.min.x + 8.0);
+        let def_y = 20.0f32
+            .min((screen.max.y - def_h - 8.0).max(screen.min.y + 8.0))
+            .max(screen.min.y + 8.0);
         let inner = egui::Window::new("Sandbox Dev Panel (F1)")
             .id(egui::Id::new("sandbox_dev_panel"))
             .open(&mut open)
-            .default_pos([250.0, 20.0])
-            .default_size([400.0, 620.0])
-            .min_width(320.0)
-            .min_height(320.0)
+            .constrain_to(screen)
+            .default_pos([def_x, def_y])
+            .default_size([def_w, def_h])
+            .min_width(min_w)
+            .min_height(min_h)
+            .max_size([max_w, max_h])
             .collapsible(true)
             .resizable(true)
             .show(ctx, |ui| {
@@ -520,11 +535,11 @@ impl SandboxState {
             ignore_pool: self.ignore_pool,
         };
 
-        let scroll_h = (ui.available_height() - 28.0).max(120.0);
+        let scroll_h = (ui.available_height() - 28.0).max(80.0);
         egui::ScrollArea::vertical()
             .id_salt("sandbox_units_scroll")
             .max_height(scroll_h)
-            .auto_shrink([false, false])
+            .auto_shrink([false, true])
             .show(ui, |ui| {
                 for (ut, name, sym, rar, cost, tkeys, unlockable, is_token) in filtered {
                     ui.horizontal(|ui| {
@@ -574,7 +589,10 @@ impl SandboxState {
                         }
                         if !tkeys.is_empty() {
                             let t_text = tkeys.join(", ");
-                            ui.label(egui::RichText::new(t_text).small().weak());
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(t_text).small().weak())
+                                    .truncate(),
+                            );
                         }
                     });
                 }
@@ -716,11 +734,11 @@ impl SandboxState {
                 .weak(),
         );
 
-        let scroll_h = (ui.available_height() - 28.0).max(120.0);
+        let scroll_h = (ui.available_height() - 28.0).max(80.0);
         egui::ScrollArea::vertical()
             .id_salt("sandbox_items_scroll")
             .max_height(scroll_h)
-            .auto_shrink([false, false])
+            .auto_shrink([false, true])
             .show(ui, |ui| {
                 for (it, name, sym, desc, cat) in filtered {
                     let tag = match cat {
@@ -802,6 +820,12 @@ impl SandboxState {
         } else {
             format!("Player {first_pid} ({})", if alive { "Alive" } else { "Eliminated" })
         };
+        let scroll_h = (ui.available_height() - 24.0).max(80.0);
+        egui::ScrollArea::vertical()
+            .id_salt("sandbox_player_scroll")
+            .max_height(scroll_h)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
         ui.label(egui::RichText::new(multi_note).strong());
         ui.add_space(4.0);
 
@@ -970,6 +994,7 @@ impl SandboxState {
                     }
                 }
             });
+        });
         });
     }
 }

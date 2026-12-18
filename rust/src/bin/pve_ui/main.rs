@@ -1319,7 +1319,7 @@ impl eframe::App for UiApp {
                         ui.label(
                             egui::RichText::new(&d.spell_name).color(egui::Color32::from_rgb(200, 200, 255)),
                         );
-                        ui.label(&d.spell_description);
+                        microautochess::rich_text::render_rich_description(ui, &d.spell_rich_description, 12.0);
                         if !d.items.is_empty() {
                             ui.add_space(4.0);
                             // Only the item icons (bigger, hoverable) — no
@@ -1597,27 +1597,16 @@ impl eframe::App for UiApp {
                             d.defense as i32, d.resistance as i32, d.crit_rate * 100.0, d.crit_dmg
                         ));
                         lines.push(d.spell_name.clone());
-                        for para in d.spell_description.lines() {
-                            let mut cur = String::new();
-                            for w in para.split(' ') {
-                                if cur.len() + w.len() + 1 > 44 && !cur.is_empty() {
-                                    lines.push(cur);
-                                    cur = w.to_string();
-                                } else {
-                                    if !cur.is_empty() {
-                                        cur.push(' ');
-                                    }
-                                    cur.push_str(w);
-                                }
-                            }
-                            if !cur.is_empty() {
-                                lines.push(cur);
-                            }
-                        }
                         let screen = ctx.input(|i| i.screen_rect);
-                        let box_w = 290.0f32;
+                        let box_w = 320.0f32;
                         let line_h = 15.0f32;
-                        let box_h = lines.len() as f32 * line_h + 16.0;
+                        let spell_galley = microautochess::rich_text::layout_rich_galley(
+                            ctx,
+                            &d.spell_rich_description,
+                            12.0,
+                            box_w - 16.0,
+                        );
+                        let box_h = lines.len() as f32 * line_h + spell_galley.size().y + 20.0;
                         let bx = (pointer.x + 16.0).min(screen.max.x - box_w - 4.0).max(screen.min.x + 4.0);
                         let by = (pointer.y + 16.0).min(screen.max.y - box_h - 4.0).max(screen.min.y + 4.0);
                         let fg = ctx.layer_painter(egui::LayerId::new(
@@ -1649,6 +1638,11 @@ impl eframe::App for UiApp {
                                 color,
                             );
                         }
+                        fg.galley(
+                            egui::pos2(bx + 8.0, by + 10.0 + lines.len() as f32 * line_h),
+                            spell_galley,
+                            egui::Color32::WHITE,
+                        );
                         }
                     }
                 }
@@ -1716,7 +1710,8 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "MicroAutoChess — PvE (Rust)",
         options,
-        Box::new(|_cc| {
+        Box::new(|cc| {
+            microautochess::rich_text::install_bold_font(&cc.egui_ctx);
             Ok(Box::new(UiApp {
                 game: PvEGame::new(),
                 cell_radius: 36.0,

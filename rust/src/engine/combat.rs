@@ -1545,10 +1545,26 @@ impl CombatEngine {
         if !unit.borrow().can_attack() {
             return Some(PlannedAction::new(unit.clone(), CombatAction::WAIT));
         }
-        let (urange, roffset) = {
+        let (urange, roffset, is_bounce_line) = {
             let b = unit.borrow();
-            (b.get_range(), self.board.borrow().range_offset)
+            let bl = b
+                .params
+                .units
+                .get(&b.unit_type)
+                .map(|u| u.movement_mode == crate::params::MovementMode::BounceLine)
+                .unwrap_or(false);
+            (b.get_range(), self.board.borrow().range_offset, bl)
         };
+        if is_bounce_line {
+            if let Some(next_pos) = self.plan_bounce_line_movement(unit, &enemies) {
+                if next_pos != upos.unwrap() {
+                    let mut pa = PlannedAction::new(unit.clone(), CombatAction::MOVE);
+                    pa.target_position = Some(next_pos);
+                    return Some(pa);
+                }
+            }
+            return Some(PlannedAction::new(unit.clone(), CombatAction::WAIT));
+        }
         let eff_range = urange + roffset * urange;
         if distance <= eff_range {
             let mut pa = PlannedAction::new(unit.clone(), CombatAction::ATTACK);
@@ -1711,6 +1727,164 @@ impl CombatEngine {
         } else {
             Some(upos)
         }
+    }
+
+    fn plan_bounce_line_movement(&self, unit: &UnitRef, enemies: &[UnitRef]) -> Option<Pos> {
+        let (upos, saved_dir, hit_counts) = {
+            let b = unit.borrow();
+            (b.position?, b.move_dir, b.combat_hit_counts.clone())
+        };
+        let board = self.board.borrow();
+        let (ux, uy) = board.pos_to_xy(upos);
+
+        let normalize = |dx: f64, dy: f64| -> (f64, f64) {
+            let len = (dx * dx + dy * dy).sqrt();
+            if len > 1e-9 {
+                (dx / len, dy / len)
+            } else {
+                (1.0, 0.0)
+            }
+        };
+
+        let pick_least_hit_dir = |from: Pos| -> Option<(f64, f64)> {
+            let (fx, fy) = board.pos_to_xy(from);
+            let mut best: Option<((i32, u64, i32), Pos)> = None;
+            for e in enemies {
+                let eb = e.borrow();
+                if !eb.is_alive() {
+                    continue;
+                }
+                let Some(ep) = eb.position else { continue };
+                if ep == from {
+                    continue;
+                }
+                let hits = hit_counts.get(&eb.id).copied().unwrap_or(0);
+                let dist = board.l2_distance(from, ep);
+                let key = (hits, dist.to_bits(), eb.id);
+                if best.map(|(bk, _)| key < bk).unwrap_or(true) {
+                    best = Some((key, ep));
+                }
+            }
+            let (_, ep) = best?;
+            let (ex, ey) = board.pos_to_xy(ep);
+            Some(normalize(ex - fx, ey - fy))
+        };
+
+        let has_forward_neighbor = |from: Pos, dir: (f64, f64)| -> bool {
+            let (fx, fy) = board.pos_to_xy(from);
+            board.adjacent_positions(from).into_iter().any(|cand| {
+                let (cx, cy) = board.pos_to_xy(cand);
+                (cx - fx) * dir.0 + (cy - fy) * dir.1 > 1e-6
+            })
+        };
+
+        // Scan forward along ray `dir`, ghosting through occupied/planned cells
+        // until finding the first empty, non-planned, in-bounds cell.
+        let scan_ray = |dir: (f64, f64)| -> (Option<Pos>, bool) {
+            let mut cur = upos;
+            let mut visited: std::collections::BTreeSet<Pos> = std::collections::BTreeSet::new();
+            visited.insert(cur);
+            loop {
+                let (cx, cy) = board.pos_to_xy(cur);
+                let mut best_next: Option<((u64, u64, Pos), Pos)> = None;
+                for cand in board.adjacent_positions(cur) {
+                    if visited.contains(&cand) {
+                        continue;
+                    }
+                    let (nx, ny) = board.pos_to_xy(cand);
+                    let dx = nx - cx;
+                    let dy = ny - cy;
+                    let step_len = (dx * dx + dy * dy).sqrt().max(1e-9);
+                    let fwd = dx * dir.0 + dy * dir.1;
+                    // Require forward progress within 45 degrees of the ray so a
+                    // straight move bounces off walls instead of sliding 60 degrees along them.
+                    if fwd / step_len <= std::f64::consts::FRAC_1_SQRT_2 {
+                        continue;
+                    }
+                    let rx = nx - ux;
+                    let ry = ny - uy;
+                    let proj = rx * dir.0 + ry * dir.1;
+                    let perp = (rx - proj * dir.0).powi(2) + (ry - proj * dir.1).powi(2);
+                    let key = (perp.to_bits(), (-proj).to_bits(), cand);
+                    if best_next.map(|(bk, _)| key < bk).unwrap_or(true) {
+                        best_next = Some((key, cand));
+                    }
+                }
+                let Some((_, next_cell)) = best_next else {
+                    return (None, true); // hit wall / board edge
+                };
+                if board.is_empty_cell(next_cell) && !board.is_planned_cell(next_cell) {
+                    return (Some(next_cell), false);
+                }
+                visited.insert(next_cell);
+                cur = next_cell;
+            }
+        };
+
+        let mut dir = saved_dir
+            .or_else(|| pick_least_hit_dir(upos))
+            .unwrap_or((1.0, 0.0));
+        dir = normalize(dir.0, dir.1);
+
+        let (mut dest, hit_wall) = scan_ray(dir);
+        if dest.is_none() || hit_wall {
+            // Bounce off board wall toward least-hit living enemy; if that points
+            // into the wall, reflect `dir` off the wall normal.
+            let bounced_to_enemy = pick_least_hit_dir(upos)
+                .filter(|&d| has_forward_neighbor(upos, d));
+            let reflected = {
+                let (w, h) = board.size;
+                let mut rx = dir.0;
+                let mut ry = dir.1;
+                if upos.0 <= 0 && rx < 0.0 {
+                    rx = -rx;
+                } else if upos.0 >= w - 1 && rx > 0.0 {
+                    rx = -rx;
+                }
+                if upos.1 <= 0 && ry < 0.0 {
+                    ry = -ry;
+                } else if upos.1 >= h - 1 && ry > 0.0 {
+                    ry = -ry;
+                }
+                if (rx - dir.0).abs() < 1e-9 && (ry - dir.1).abs() < 1e-9 {
+                    rx = -dir.0;
+                    ry = -dir.1;
+                }
+                normalize(rx, ry)
+            };
+            if let Some(ed) = bounced_to_enemy {
+                let (d_try, _) = scan_ray(ed);
+                if d_try.is_some() {
+                    dir = ed;
+                    dest = d_try;
+                } else {
+                    dir = reflected;
+                    dest = scan_ray(dir).0;
+                }
+            } else {
+                dir = reflected;
+                dest = scan_ray(dir).0;
+            }
+        }
+        if dest.is_none() {
+            // Fallback: open adjacent cell best aligned with `dir`.
+            let mut open: Vec<Pos> = board
+                .adjacent_positions(upos)
+                .into_iter()
+                .filter(|&p| board.is_empty_cell(p) && !board.is_planned_cell(p))
+                .collect();
+            open.sort_by(|&a, &b| {
+                let (ax, ay) = board.pos_to_xy(a);
+                let (bx, by) = board.pos_to_xy(b);
+                let da = (ax - ux) * dir.0 + (ay - uy) * dir.1;
+                let db = (bx - ux) * dir.0 + (by - uy) * dir.1;
+                db.total_cmp(&da).then_with(|| a.cmp(&b))
+            });
+            dest = open.first().copied();
+        }
+        drop(board);
+        unit.borrow_mut().move_dir = Some(dir);
+        dest
     }
 
     fn find_target(&mut self, unit: &UnitRef, enemies: &[UnitRef]) -> Option<UnitRef> {
@@ -3999,48 +4173,104 @@ impl CombatEngine {
                     t.spell_crit = true;
                 }
                 EffectKind::REPOSITION_NEARBY => {
-                    let sp_opt = target.borrow().position;
+                    let (sp_opt, t_team, t_range, is_ranged, target_pos) = {
+                        let tb = target.borrow();
+                        let tp = ctx
+                            .target
+                            .as_ref()
+                            .and_then(|t| t.borrow().position)
+                            .or_else(|| tb.current_target().and_then(|t| t.borrow().position));
+                        (tb.position, tb.team, tb.get_range(), tb.get_range() > 1.5, tp)
+                    };
                     if let Some(sp) = sp_opt {
-                        let mut empty: Vec<Pos> = self
+                        let enemies: Vec<(i32, Pos)> = self
                             .board
                             .borrow()
-                            .adjacent_positions(sp)
+                            .get_units()
                             .into_iter()
-                            .filter(|p| {
-                                let b = self.board.borrow();
-                                b.is_empty_cell(*p) && !b.is_planned_cell(*p)
+                            .filter_map(|u| {
+                                let b = u.borrow();
+                                if b.is_alive() && !b.is_untargetable() && b.team != t_team {
+                                    b.position.map(|p| (b.id, p))
+                                } else {
+                                    None
+                                }
                             })
                             .collect();
-                        empty.sort();
-                        if let Some(&dest) = empty.first() {
+                        let dest = {
+                            let bb = self.board.borrow();
+                            crate::board::find_dash_destination(
+                                &bb,
+                                &crate::board::DashQuery {
+                                    origin: sp,
+                                    target_pos,
+                                    attack_range: t_range,
+                                    is_ranged,
+                                    mode: spec.dash_mode,
+                                    steps: spec.dash_steps.max(1),
+                                    closest_enemies: spec.dash_closest_enemies,
+                                    aoe_radius: spec.aura_range,
+                                    allow_stay: false,
+                                    enemies: &enemies,
+                                },
+                            )
+                        };
+                        if let Some(dest) = dest {
                             self.board.borrow_mut().move_unit(sp, dest);
                         }
                     }
                 }
                 EffectKind::DASH_TO_TARGET => {
                     let dest_target = ctx.target.clone().or_else(|| target.borrow().current_target());
-                    let sp_opt = target.borrow().position;
+                    let (sp_opt, t_team, t_range, is_ranged) = {
+                        let tb = target.borrow();
+                        (tb.position, tb.team, tb.get_range(), tb.get_range() > 1.5)
+                    };
                     if let (Some(sp), Some(dt)) = (sp_opt, dest_target) {
                         let tp_opt = dt.borrow().position;
                         if let Some(tp) = tp_opt {
-                            let mut valid: Vec<Pos> = self
+                            let enemies: Vec<(i32, Pos)> = self
                                 .board
                                 .borrow()
-                                .adjacent_positions(tp)
+                                .get_units()
                                 .into_iter()
-                                .filter(|p| {
-                                    let b = self.board.borrow();
-                                    (b.is_empty_cell(*p) && !b.is_planned_cell(*p)) || *p == sp
+                                .filter_map(|u| {
+                                    let b = u.borrow();
+                                    if b.is_alive() && !b.is_untargetable() && b.team != t_team {
+                                        b.position.map(|p| (b.id, p))
+                                    } else {
+                                        None
+                                    }
                                 })
                                 .collect();
-                            valid.sort_by(|a, b| {
+                            let mode = if spec.dash_mode == crate::params::DashMode::Auto {
+                                if is_ranged {
+                                    crate::params::DashMode::FarthestFromEnemies
+                                } else {
+                                    crate::params::DashMode::AroundTarget
+                                }
+                            } else {
+                                spec.dash_mode
+                            };
+                            let dest = {
                                 let bb = self.board.borrow();
-                                bb.l1_distance(sp, *a)
-                                    .partial_cmp(&bb.l1_distance(sp, *b))
-                                    .unwrap_or(std::cmp::Ordering::Equal)
-                                    .then_with(|| a.cmp(b))
-                            });
-                            if let Some(&dest) = valid.first() {
+                                crate::board::find_dash_destination(
+                                    &bb,
+                                    &crate::board::DashQuery {
+                                        origin: sp,
+                                        target_pos: Some(tp),
+                                        attack_range: t_range,
+                                        is_ranged,
+                                        mode,
+                                        steps: spec.dash_steps.max(1),
+                                        closest_enemies: spec.dash_closest_enemies,
+                                        aoe_radius: spec.aura_range,
+                                        allow_stay: true,
+                                        enemies: &enemies,
+                                    },
+                                )
+                            };
+                            if let Some(dest) = dest {
                                 if dest != sp {
                                     self.board.borrow_mut().move_unit(sp, dest);
                                 }

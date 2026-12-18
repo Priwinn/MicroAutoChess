@@ -33,7 +33,7 @@ pub use config::{params, roles, yaml};
 pub use engine::{board, combat, items, spells, status, traits, unit};
 pub use foundation::{rng, types};
 pub use game::{agent_api, agents, bag, dto, headless, manager, player, pve, replay, sandbox};
-pub use ui::{icons, pve_game};
+pub use ui::{icons, pve_game, rich_text};
 
 pub type UnitRef = Rc<RefCell<unit::Unit>>;
 pub type PlayerRef = Rc<RefCell<player::Player>>;

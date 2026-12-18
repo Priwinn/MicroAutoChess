@@ -592,6 +592,17 @@ impl Board {
         }
     }
 
+    /// Continuous 2D coordinates matching `l2_distance` geometry.
+    pub fn pos_to_xy(&self, pos: Pos) -> (f64, f64) {
+        match self.kind {
+            BoardKind::Hex => {
+                let (ax, ay) = oddr_to_axial(pos);
+                (ax as f64 + ay as f64 / 2.0, ay as f64 * (3f64.sqrt() / 2.0))
+            }
+            _ => (pos.0 as f64, pos.1 as f64),
+        }
+    }
+
     pub fn l2_distance(&self, a: Pos, b: Pos) -> f64 {
         match self.kind {
             BoardKind::Hex => {
@@ -1094,6 +1105,204 @@ impl Board {
     // Silence unused warnings for sets kept for parity with C# helpers.
     #[allow(dead_code)]
     fn _unused(_: &HashSet<i32>) {}
+}
+
+/// Parameters for the shared deterministic dash destination resolver.
+pub struct DashQuery<'a> {
+    pub origin: Pos,
+    pub target_pos: Option<Pos>,
+    pub attack_range: f64,
+    pub is_ranged: bool,
+    pub mode: crate::params::DashMode,
+    pub steps: i32,
+    pub closest_enemies: Option<usize>,
+    pub aoe_radius: f64,
+    pub allow_stay: bool,
+    pub enemies: &'a [(i32, Pos)],
+}
+
+/// Shared deterministic dash destination selector for spells and combat effects.
+///
+/// For `DashMode::Auto`:
+/// - Ranged units dash `steps` cells to the farthest empty cell from enemies
+///   (centroid of all enemies, or the closest `x` enemies) while staying in
+///   attack range of `target_pos` when possible.
+/// - Melee units dash around the target (or to maximize targets hit by their
+///   ability when `aoe_radius > 0.0`).
+pub fn find_dash_destination(board: &Board, q: &DashQuery<'_>) -> Option<Pos> {
+    use crate::params::DashMode;
+
+    let steps = q.steps.max(1);
+    let eff_range = q.attack_range + board.range_offset * q.attack_range;
+    let effective_mode = match q.mode {
+        DashMode::Auto => {
+            if q.is_ranged {
+                DashMode::FarthestFromEnemies
+            } else if q.aoe_radius > 0.0 {
+                DashMode::MaximizeTargetsHit
+            } else {
+                DashMode::AroundTarget
+            }
+        }
+        other => other,
+    };
+
+    let is_open = |p: Pos| -> bool {
+        board.is_valid_position(p)
+            && ((board.is_empty_cell(p) && !board.is_planned_cell(p))
+                || (q.allow_stay && p == q.origin))
+    };
+
+    match effective_mode {
+        DashMode::FarthestFromEnemies => {
+            let mut candidates: Vec<Pos> = board
+                .positions_in_l1_range(q.origin, steps)
+                .into_iter()
+                .filter(|&p| is_open(p) && (q.allow_stay || p != q.origin))
+                .collect();
+            if candidates.is_empty() {
+                return None;
+            }
+            // Prefer exact step distance when possible (ranged fixed-N dash).
+            let non_origin: Vec<Pos> = candidates.iter().copied().filter(|&p| p != q.origin).collect();
+            if !non_origin.is_empty() {
+                candidates = non_origin;
+            }
+            // Stay within attack range of target if any candidate satisfies it.
+            if let Some(tp) = q.target_pos {
+                let in_range: Vec<Pos> = candidates
+                    .iter()
+                    .copied()
+                    .filter(|&p| board.l2_distance(p, tp) <= eff_range + 1e-9)
+                    .collect();
+                if !in_range.is_empty() {
+                    candidates = in_range;
+                }
+            }
+            let exact_step: Vec<Pos> = candidates
+                .iter()
+                .copied()
+                .filter(|&p| (board.l1_distance(q.origin, p) - steps as f64).abs() < 1e-9)
+                .collect();
+            if !exact_step.is_empty() {
+                candidates = exact_step;
+            }
+            if q.enemies.is_empty() {
+                candidates.sort();
+                return candidates.first().copied();
+            }
+            let mut ref_enemies: Vec<(i32, Pos)> = q.enemies.to_vec();
+            if let Some(k) = q.closest_enemies.filter(|&k| k > 0) {
+                ref_enemies.sort_by(|a, b| {
+                    board
+                        .l2_distance(q.origin, a.1)
+                        .total_cmp(&board.l2_distance(q.origin, b.1))
+                        .then_with(|| a.0.cmp(&b.0))
+                });
+                ref_enemies.truncate(k);
+            }
+            let (mut cx, mut cy) = (0.0f64, 0.0f64);
+            for &(_, ep) in &ref_enemies {
+                let (ex, ey) = board.pos_to_xy(ep);
+                cx += ex;
+                cy += ey;
+            }
+            let n = ref_enemies.len() as f64;
+            cx /= n;
+            cy /= n;
+            candidates.sort_by(|&a, &b| {
+                let (ax, ay) = board.pos_to_xy(a);
+                let (bx, by) = board.pos_to_xy(b);
+                let da = (ax - cx).powi(2) + (ay - cy).powi(2);
+                let db = (bx - cx).powi(2) + (by - cy).powi(2);
+                db.total_cmp(&da).then_with(|| a.cmp(&b))
+            });
+            candidates.first().copied()
+        }
+        DashMode::AroundTarget => {
+            if let Some(tp) = q.target_pos {
+                let mut adj: Vec<Pos> = board
+                    .adjacent_positions(tp)
+                    .into_iter()
+                    .filter(|&p| is_open(p))
+                    .collect();
+                adj.sort_by(|&a, &b| {
+                    board
+                        .l1_distance(q.origin, a)
+                        .total_cmp(&board.l1_distance(q.origin, b))
+                        .then_with(|| a.cmp(&b))
+                });
+                if let Some(&best) = adj.first() {
+                    return Some(best);
+                }
+            }
+            // Fallback: nearest open cell within `steps`.
+            let mut local: Vec<Pos> = board
+                .positions_in_l1_range(q.origin, steps)
+                .into_iter()
+                .filter(|&p| is_open(p) && (q.allow_stay || p != q.origin))
+                .collect();
+            local.sort();
+            local.first().copied()
+        }
+        DashMode::MaximizeTargetsHit => {
+            let hit_r = if q.aoe_radius > 0.0 {
+                q.aoe_radius
+            } else {
+                1.0
+            };
+            let mut candidates: Vec<Pos> = board
+                .positions_in_l1_range(q.origin, steps)
+                .into_iter()
+                .filter(|&p| is_open(p) && (q.allow_stay || p != q.origin))
+                .collect();
+            if let Some(tp) = q.target_pos {
+                for p in board.adjacent_positions(tp) {
+                    if is_open(p) && !candidates.contains(&p) {
+                        candidates.push(p);
+                    }
+                }
+            }
+            if candidates.is_empty() {
+                return None;
+            }
+            candidates.sort_by(|&a, &b| {
+                let hits_a = q
+                    .enemies
+                    .iter()
+                    .filter(|&&(_, ep)| board.l1_distance(a, ep) <= hit_r + 1e-9)
+                    .count();
+                let hits_b = q
+                    .enemies
+                    .iter()
+                    .filter(|&&(_, ep)| board.l1_distance(b, ep) <= hit_r + 1e-9)
+                    .count();
+                let in_range_a = q
+                    .target_pos
+                    .map(|tp| board.l2_distance(a, tp) <= eff_range + 1e-9)
+                    .unwrap_or(true);
+                let in_range_b = q
+                    .target_pos
+                    .map(|tp| board.l2_distance(b, tp) <= eff_range + 1e-9)
+                    .unwrap_or(true);
+                let dist_a = q
+                    .target_pos
+                    .map(|tp| board.l2_distance(a, tp))
+                    .unwrap_or_else(|| board.l2_distance(q.origin, a));
+                let dist_b = q
+                    .target_pos
+                    .map(|tp| board.l2_distance(b, tp))
+                    .unwrap_or_else(|| board.l2_distance(q.origin, b));
+                hits_b
+                    .cmp(&hits_a)
+                    .then_with(|| in_range_b.cmp(&in_range_a))
+                    .then_with(|| dist_a.total_cmp(&dist_b))
+                    .then_with(|| a.cmp(&b))
+            });
+            candidates.first().copied()
+        }
+        DashMode::Auto => unreachable!(),
+    }
 }
 
 #[cfg(test)]

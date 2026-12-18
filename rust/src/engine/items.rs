@@ -498,6 +498,19 @@ pub struct EffectSpec {
     pub scale_by_mark_secs: Option<String>,
     #[serde(default)]
     pub mark_secs_step: f64,
+    /// Destination strategy for `REPOSITION_NEARBY` / `DASH_TO_TARGET`.
+    #[serde(default)]
+    pub dash_mode: crate::params::DashMode,
+    /// Fixed number of steps for dashes (`0` defaults to `1`).
+    #[serde(default = "default_dash_steps")]
+    pub dash_steps: i32,
+    /// Optional number of closest enemies used for the centroid when dashing away from enemies (`None` = all enemies).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dash_closest_enemies: Option<usize>,
+}
+
+fn default_dash_steps() -> i32 {
+    1
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

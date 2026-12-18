@@ -61,6 +61,7 @@ pub struct UnitDetail {
     pub crit_dmg: f64,
     pub spell_name: String,
     pub spell_description: String,
+    pub spell_rich_description: Vec<crate::spells::RichSpan>,
     pub items: Vec<UnitItemDetail>,
 }
 
@@ -469,7 +470,7 @@ pub fn unit_detail_for(params: &Rc<GameParams>, unit: &crate::UnitRef) -> UnitDe
                 b.get_resistance(),
             )
         };
-        let (max_mana, spell_power, range_base, crit_rate, crit_dmg, spell_name, spell_desc) = {
+        let (max_mana, spell_power, range_base, crit_rate, crit_dmg, spell_name, spell_desc, spell_rich_desc) = {
             let b = unit.borrow();
             match &b.base_stats.spell {
                 Some(s) => {
@@ -482,6 +483,7 @@ pub fn unit_detail_for(params: &Rc<GameParams>, unit: &crate::UnitRef) -> UnitDe
                         b.get_crit_dmg(),
                         sb.name.clone(),
                         sb.description_for_unit(&b),
+                        sb.rich_description_for_unit(&b),
                     )
                 }
                 None => (
@@ -492,6 +494,11 @@ pub fn unit_detail_for(params: &Rc<GameParams>, unit: &crate::UnitRef) -> UnitDe
                     b.get_crit_dmg(),
                     "No Spell".to_string(),
                     "No description available.".to_string(),
+                    vec![crate::spells::RichSpan {
+                        text: "No description available.".to_string(),
+                        kind: crate::spells::SpanKind::Plain,
+                        bold: false,
+                    }],
                 ),
             }
         };
@@ -535,6 +542,7 @@ pub fn unit_detail_for(params: &Rc<GameParams>, unit: &crate::UnitRef) -> UnitDe
             crit_dmg,
             spell_name,
             spell_description: spell_desc,
+            spell_rich_description: spell_rich_desc,
             items,
         }
 }

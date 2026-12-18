@@ -10,6 +10,161 @@ use crate::status::{Damage, StatusEffect};
 use crate::types::{DamageOrigin, DamageType, StatType, StatusEffectType, StatusTag};
 use crate::{BoardRef, Pos, SpellRef, UnitRef};
 
+/// Semantic color category for rich spell description spans.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpanKind {
+    Plain,
+    Physical,
+    Magic,
+    True,
+    Heal,
+    Buff,
+}
+
+/// One styled run of text inside a rich spell description.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RichSpan {
+    pub text: String,
+    pub kind: SpanKind,
+    pub bold: bool,
+}
+
+fn is_pct_stat(stat: StatType) -> bool {
+    matches!(
+        stat,
+        StatType::ATTACK_SPEED
+            | StatType::CRIT_RATE
+            | StatType::CRIT_DMG
+            | StatType::DAMAGE_AMP
+            | StatType::DAMAGE_REDUCTION
+            | StatType::LIFE_STEAL
+            | StatType::HEAL_AMP
+            | StatType::MOVE_SPEED
+            | StatType::MAX_MANA_PCT
+            | StatType::ABILITY_DAMAGE_REDUCTION
+            | StatType::DAMAGE_DEALT_REDUCTION
+            | StatType::WOUND
+            | StatType::ATTACK_DAMAGE_REDUCTION
+            | StatType::DAMAGE_AMP_VS_TANK
+            | StatType::MANA_AMP
+            | StatType::ECHO_SPELL_SCALE
+    )
+}
+
+fn format_spec_template_value(spec: &crate::items::EffectSpec, v: f64) -> String {
+    if spec.kind == crate::items::EffectKind::GAIN_STAT
+        && (spec.is_multiplicative
+            || spec.pct_of_stat
+            || spec.stat.map(is_pct_stat).unwrap_or(false))
+    {
+        format!("{}%", (v * 100.0).round() as i32)
+    } else {
+        (v.round() as i32).to_string()
+    }
+}
+
+fn damage_type_span_kind(dt: Option<DamageType>) -> SpanKind {
+    match dt {
+        Some(DamageType::PHYSICAL) => SpanKind::Physical,
+        Some(DamageType::TRUE) => SpanKind::True,
+        Some(DamageType::MAGICAL) | None => SpanKind::Magic,
+    }
+}
+
+fn stat_label(stat: StatType) -> &'static str {
+    match stat {
+        StatType::AD => "AD",
+        StatType::DEFENSE => "Armor",
+        StatType::RESISTANCE => "Magic Resist",
+        StatType::ATTACK_SPEED => "Attack Speed",
+        StatType::SPELL_POWER => "Spell Power",
+        StatType::HEALTH => "Health",
+        StatType::MANA_REGEN => "Mana Regen",
+        StatType::LIFE_STEAL => "Omnivamp",
+        StatType::CRIT_RATE => "Crit Chance",
+        StatType::CRIT_DMG => "Crit Damage",
+        StatType::DAMAGE_REDUCTION => "Durability",
+        StatType::DAMAGE_AMP => "Damage Amp",
+        StatType::MANA_AMP => "Mana Amp",
+        StatType::HEAL_AMP => "Heal Amp",
+        StatType::WOUND => "Wound",
+        StatType::ATTACK_DAMAGE_REDUCTION => "AD Reduction",
+        StatType::DAMAGE_AMP_VS_TANK => "Damage Amp vs Tank",
+        StatType::FLAT_DAMAGE_REDUCTION => "Flat Damage Reduction",
+        StatType::ATTACK_RANGE => "Attack Range",
+        StatType::MOVE_SPEED => "Move Speed",
+        StatType::MAX_MANA_PCT => "Max Mana",
+        StatType::ABILITY_DAMAGE_REDUCTION => "Ability DR",
+        StatType::DAMAGE_DEALT_REDUCTION => "Damage Reduction",
+        StatType::ECHO_SPELL_SCALE => "Echo Scale",
+    }
+}
+
+fn scaling_has_value(sv: &crate::params::ScalingValue) -> bool {
+    sv.values().iter().any(|&v| v.abs() > 1e-9)
+}
+
+fn scaling_star_count(sv: &crate::params::ScalingValue, min_stars: usize) -> usize {
+    sv.values().len().max(min_stars)
+}
+
+fn push_plain_span(out: &mut Vec<RichSpan>, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    if let Some(last) = out.last_mut() {
+        if last.kind == SpanKind::Plain && !last.bold {
+            last.text.push_str(text);
+            return;
+        }
+    }
+    out.push(RichSpan {
+        text: text.to_string(),
+        kind: SpanKind::Plain,
+        bold: false,
+    });
+}
+
+fn format_compact_num(v: f64) -> String {
+    if (v - v.round()).abs() < 1e-6 {
+        format!("{}", v.round() as i32)
+    } else {
+        let s = format!("{v:.2}");
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
+fn push_star_breakdown_line(
+    out: &mut Vec<RichSpan>,
+    label: &str,
+    values: &[f64],
+    unit_suffix: &str,
+    kind: SpanKind,
+    current_star: usize,
+    as_percent: bool,
+) {
+    if values.is_empty() {
+        return;
+    }
+    push_plain_span(out, &format!("\n{label} = ("));
+    for (i, &val) in values.iter().enumerate() {
+        if i > 0 {
+            push_plain_span(out, "/");
+        }
+        let formatted = if as_percent {
+            format!("{}%", (val * 100.0).round() as i32)
+        } else {
+            format_compact_num(val)
+        };
+        out.push(RichSpan {
+            text: formatted,
+            kind,
+            bold: i + 1 == current_star,
+        });
+    }
+    push_plain_span(out, &format!("){unit_suffix}"));
+}
+
 /// Engine-level side effects requested during a spell cast and executed
 /// immediately afterward by `CombatEngine::execute_spells` (keeps `Spell`
 /// decoupled from `CombatEngine` summon/player ownership).
@@ -376,7 +531,7 @@ impl Spell {
                     .effects
                     .get(e_idx - 1)?;
                 let v = Self::spec_scaled_value_for_unit(spec, unit, level);
-                return Some((v.round() as i32).to_string());
+                return Some(format_spec_template_value(spec, v));
             }
         }
         if let Some(rest) = key.strip_prefix("grant_") {
@@ -385,7 +540,7 @@ impl Spell {
                     let grant = self.first_effect(SpellEffectKind::GRANT_CAUSE_EFFECTS)?;
                     let spec = grant.special_effects.first()?.effects.get(e_idx - 1)?;
                     let v = Self::spec_scaled_value_for_unit(spec, unit, level);
-                    return Some((v.round() as i32).to_string());
+                    return Some(format_spec_template_value(spec, v));
                 }
             }
         }
@@ -536,6 +691,324 @@ impl Spell {
     /// Armor, MR, bonus AS, star level) substituted into `{placeholder}` fields.
     pub fn description_for_unit(&self, unit: &crate::unit::Unit) -> String {
         self.render_description(Some(unit))
+    }
+
+    fn template_span_kind(&self, key: &str, unit: Option<&crate::unit::Unit>) -> SpanKind {
+        let adaptive_kind = |e: &SpellEffectConfig| -> SpanKind {
+            if e.adaptive_higher_stat {
+                if let Some(u) = unit {
+                    if u.get_spell_power() > u.get_ad() {
+                        return SpanKind::Magic;
+                    }
+                    return SpanKind::Physical;
+                }
+            }
+            damage_type_span_kind(e.damage_type)
+        };
+        if let Some(rest) = key.strip_prefix("damage_") {
+            if let Ok(n) = rest.parse::<usize>() {
+                if let Some(e) = self.nth_effect(SpellEffectKind::DAMAGE, n) {
+                    return adaptive_kind(e);
+                }
+            }
+        }
+        if let Some(rest) = key.strip_prefix("effect_") {
+            if let Ok(n) = rest.parse::<usize>() {
+                if n >= 1 {
+                    if let Some(e) = self.definition.effects.get(n - 1) {
+                        return match e.kind {
+                            SpellEffectKind::DAMAGE => adaptive_kind(e),
+                            SpellEffectKind::DOT => damage_type_span_kind(e.damage_type),
+                            SpellEffectKind::HEAL => SpanKind::Heal,
+                            SpellEffectKind::SHIELD
+                            | SpellEffectKind::STAT_BUFF
+                            | SpellEffectKind::GAIN_MANA => SpanKind::Buff,
+                            _ => SpanKind::Plain,
+                        };
+                    }
+                }
+            }
+        }
+        if let Some(rest) = key.strip_prefix("passive_") {
+            let parts: Vec<&str> = rest.split('_').collect();
+            if let Some(p_idx) = parts.first().and_then(|s| s.parse::<usize>().ok()) {
+                let e_idx = parts
+                    .get(1)
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or(1);
+                if p_idx >= 1 && e_idx >= 1 {
+                    if let Some(spec) = self
+                        .definition
+                        .passives
+                        .get(p_idx - 1)
+                        .and_then(|p| p.effects.get(e_idx - 1))
+                    {
+                        return match spec.kind {
+                            crate::items::EffectKind::DAMAGE_TARGET => {
+                                damage_type_span_kind(spec.damage_type)
+                            }
+                            crate::items::EffectKind::HEAL_SELF
+                            | crate::items::EffectKind::HEAL_LOWEST_ALLY_PCT_DAMAGE => SpanKind::Heal,
+                            crate::items::EffectKind::SHIELD_SELF
+                            | crate::items::EffectKind::GAIN_STAT
+                            | crate::items::EffectKind::GAIN_RANDOM_STAT
+                            | crate::items::EffectKind::GAIN_MANA
+                            | crate::items::EffectKind::GAIN_STAT_PER_ENEMY
+                            | crate::items::EffectKind::GAIN_STAT_PER_TARGETING_ENEMY => {
+                                SpanKind::Buff
+                            }
+                            _ => SpanKind::Plain,
+                        };
+                    }
+                }
+            }
+        }
+        if let Some(rest) = key.strip_prefix("grant_") {
+            if let Ok(e_idx) = rest.parse::<usize>() {
+                if e_idx >= 1 {
+                    if let Some(spec) = self
+                        .first_effect(SpellEffectKind::GRANT_CAUSE_EFFECTS)
+                        .and_then(|g| g.special_effects.first())
+                        .and_then(|fx| fx.effects.get(e_idx - 1))
+                    {
+                        return match spec.kind {
+                            crate::items::EffectKind::DAMAGE_TARGET => {
+                                damage_type_span_kind(spec.damage_type)
+                            }
+                            crate::items::EffectKind::HEAL_SELF
+                            | crate::items::EffectKind::HEAL_LOWEST_ALLY_PCT_DAMAGE => SpanKind::Heal,
+                            crate::items::EffectKind::SHIELD_SELF
+                            | crate::items::EffectKind::GAIN_STAT
+                            | crate::items::EffectKind::GAIN_RANDOM_STAT
+                            | crate::items::EffectKind::GAIN_MANA
+                            | crate::items::EffectKind::GAIN_STAT_PER_ENEMY
+                            | crate::items::EffectKind::GAIN_STAT_PER_TARGETING_ENEMY => {
+                                SpanKind::Buff
+                            }
+                            _ => SpanKind::Plain,
+                        };
+                    }
+                }
+            }
+        }
+        match key {
+            "damage" => self
+                .first_effect(SpellEffectKind::DAMAGE)
+                .map(adaptive_kind)
+                .unwrap_or(SpanKind::Magic),
+            "splash_damage" => self
+                .definition
+                .effects
+                .iter()
+                .find(|e| e.kind == SpellEffectKind::DAMAGE && e.splash_ratio > 0.0)
+                .map(adaptive_kind)
+                .unwrap_or(SpanKind::Magic),
+            "dot_damage" => self
+                .first_effect(SpellEffectKind::DOT)
+                .map(|e| damage_type_span_kind(e.damage_type))
+                .unwrap_or(SpanKind::Magic),
+            "heal_amount" => SpanKind::Heal,
+            "shield_amount" | "buff_pct" | "shield_duration" | "bounces" | "hit_count" => {
+                SpanKind::Buff
+            }
+            _ => SpanKind::Plain,
+        }
+    }
+
+    fn expand_template_spans(
+        &self,
+        template: &str,
+        unit: Option<&crate::unit::Unit>,
+        out: &mut Vec<RichSpan>,
+    ) {
+        let mut rest = template;
+        while let Some(start) = rest.find('{') {
+            push_plain_span(out, &rest[..start]);
+            let after = &rest[start + 1..];
+            let Some(end) = after.find('}') else {
+                push_plain_span(out, "{");
+                rest = after;
+                continue;
+            };
+            let key = &after[..end];
+            if let Some(v) = self.template_value(key, unit) {
+                let kind = self.template_span_kind(key, unit);
+                out.push(RichSpan {
+                    text: v,
+                    kind,
+                    bold: false,
+                });
+            } else {
+                push_plain_span(out, "{");
+                push_plain_span(out, key);
+                push_plain_span(out, "}");
+            }
+            rest = &after[end + 1..];
+        }
+        push_plain_span(out, rest);
+    }
+
+    fn append_star_breakdowns(&self, unit: &crate::unit::Unit, out: &mut Vec<RichSpan>) {
+        let cur_star = unit.level.max(1) as usize;
+        let base_stars = unit.params.max_star_level.max(3) as usize;
+        let fallback_mult = unit.params.star_spell_fallback_multiplier;
+
+        let sample_scaling = |sv: &crate::params::ScalingValue, no_ext: bool| -> Vec<f64> {
+            let n = scaling_star_count(sv, base_stars).max(cur_star);
+            (1..=n)
+                .map(|s| sv.at_level_with_fallback(s as i32, fallback_mult, no_ext))
+                .collect()
+        };
+
+        // Passive breakdowns
+        for p in &self.definition.passives {
+            for spec in &p.effects {
+                let (label, kind, as_pct_scalar) = match spec.kind {
+                    crate::items::EffectKind::DAMAGE_TARGET => (
+                        "Passive Damage".to_string(),
+                        damage_type_span_kind(spec.damage_type),
+                        false,
+                    ),
+                    crate::items::EffectKind::HEAL_SELF
+                    | crate::items::EffectKind::HEAL_LOWEST_ALLY_PCT_DAMAGE => {
+                        ("Passive Heal".to_string(), SpanKind::Heal, false)
+                    }
+                    crate::items::EffectKind::SHIELD_SELF => {
+                        ("Passive Shield".to_string(), SpanKind::Buff, false)
+                    }
+                    crate::items::EffectKind::GAIN_STAT => {
+                        let st = spec.stat.unwrap_or(StatType::AD);
+                        let is_pct = spec.is_multiplicative || spec.pct_of_stat || is_pct_stat(st);
+                        (format!("Passive {}", stat_label(st)), SpanKind::Buff, is_pct)
+                    }
+                    crate::items::EffectKind::GAIN_MANA => {
+                        ("Passive Mana".to_string(), SpanKind::Buff, false)
+                    }
+                    _ => continue,
+                };
+                if scaling_has_value(&spec.attack_damage_base) {
+                    let vals = sample_scaling(&spec.attack_damage_base, spec.no_star_extrapolate);
+                    push_star_breakdown_line(out, &label, &vals, " AD", kind, cur_star, as_pct_scalar);
+                }
+                if scaling_has_value(&spec.spell_power_base) {
+                    let vals = sample_scaling(&spec.spell_power_base, spec.no_star_extrapolate);
+                    push_star_breakdown_line(out, &label, &vals, " SP", kind, cur_star, as_pct_scalar);
+                }
+                if scaling_has_value(&spec.max_health_ratio) {
+                    let vals = sample_scaling(&spec.max_health_ratio, spec.no_star_extrapolate);
+                    push_star_breakdown_line(out, &label, &vals, " Max HP", kind, cur_star, true);
+                }
+                if scaling_has_value(&spec.defense_ratio) {
+                    let vals = sample_scaling(&spec.defense_ratio, spec.no_star_extrapolate);
+                    push_star_breakdown_line(out, &label, &vals, " Armor", kind, cur_star, true);
+                }
+                if scaling_has_value(&spec.resistance_ratio) {
+                    let vals = sample_scaling(&spec.resistance_ratio, spec.no_star_extrapolate);
+                    push_star_breakdown_line(out, &label, &vals, " MR", kind, cur_star, true);
+                }
+                if !spec.values_by_star.is_empty() {
+                    let n = spec.values_by_star.len().max(base_stars).max(cur_star);
+                    let vals: Vec<f64> = (1..=n)
+                        .map(|s| Self::scaled_value_at(&spec.values_by_star, spec.value, 0.0, s as i32))
+                        .collect();
+                    push_star_breakdown_line(out, &label, &vals, "", kind, cur_star, as_pct_scalar);
+                }
+            }
+        }
+
+        // Active spell effect breakdowns
+        for e in &self.definition.effects {
+            let (label, kind, as_pct_scalar) = match e.kind {
+                SpellEffectKind::DAMAGE => {
+                    let lbl = match e.target {
+                        SpellEffectTarget::TARGET => "Single Target Damage",
+                        _ => "Area Damage",
+                    };
+                    let k = if e.adaptive_higher_stat {
+                        if unit.get_spell_power() > unit.get_ad() {
+                            SpanKind::Magic
+                        } else {
+                            SpanKind::Physical
+                        }
+                    } else {
+                        damage_type_span_kind(e.damage_type)
+                    };
+                    (lbl.to_string(), k, false)
+                }
+                SpellEffectKind::DOT => (
+                    "Damage Over Time".to_string(),
+                    damage_type_span_kind(e.damage_type),
+                    false,
+                ),
+                SpellEffectKind::HEAL => ("Heal".to_string(), SpanKind::Heal, false),
+                SpellEffectKind::SHIELD => ("Shield".to_string(), SpanKind::Buff, false),
+                SpellEffectKind::STAT_BUFF => {
+                    let st = e.stat.unwrap_or(StatType::AD);
+                    let is_pct = e.is_multiplicative || is_pct_stat(st);
+                    (stat_label(st).to_string(), SpanKind::Buff, is_pct)
+                }
+                _ => continue,
+            };
+            if scaling_has_value(&e.attack_damage_base) {
+                let vals = sample_scaling(&e.attack_damage_base, e.no_star_extrapolate);
+                push_star_breakdown_line(out, &label, &vals, " AD", kind, cur_star, as_pct_scalar);
+            }
+            if scaling_has_value(&e.spell_power_base) {
+                let vals = sample_scaling(&e.spell_power_base, e.no_star_extrapolate);
+                push_star_breakdown_line(out, &label, &vals, " SP", kind, cur_star, as_pct_scalar);
+            }
+            if e.adaptive_higher_stat && scaling_has_value(&e.adaptive_base) {
+                let vals = sample_scaling(&e.adaptive_base, e.no_star_extrapolate);
+                push_star_breakdown_line(out, &label, &vals, " AD/SP", kind, cur_star, false);
+            }
+            if scaling_has_value(&e.max_health_ratio) {
+                let vals = sample_scaling(&e.max_health_ratio, e.no_star_extrapolate);
+                push_star_breakdown_line(out, &label, &vals, " Max HP", kind, cur_star, true);
+            }
+            if scaling_has_value(&e.defense_ratio) {
+                let vals = sample_scaling(&e.defense_ratio, e.no_star_extrapolate);
+                push_star_breakdown_line(out, &label, &vals, " Armor", kind, cur_star, true);
+            }
+            if scaling_has_value(&e.resistance_ratio) {
+                let vals = sample_scaling(&e.resistance_ratio, e.no_star_extrapolate);
+                push_star_breakdown_line(out, &label, &vals, " MR", kind, cur_star, true);
+            }
+            if scaling_has_value(&e.target_max_health_ratio) {
+                let vals = sample_scaling(&e.target_max_health_ratio, e.no_star_extrapolate);
+                push_star_breakdown_line(out, &label, &vals, " Target Max HP", kind, cur_star, true);
+            }
+            if !e.values_by_star.is_empty() {
+                let n = e.values_by_star.len().max(base_stars).max(cur_star);
+                let vals: Vec<f64> = (1..=n)
+                    .map(|s| Self::scaled_value_at(&e.values_by_star, 0.0, 0.0, s as i32))
+                    .collect();
+                push_star_breakdown_line(out, &label, &vals, "", kind, cur_star, as_pct_scalar);
+            }
+        }
+    }
+
+    /// Rich styled spell description with semantic colors on numeric values and
+    /// per-stat star-level breakdown lines below the description (current star bolded).
+    pub fn rich_description_for_unit(&self, unit: &crate::unit::Unit) -> Vec<RichSpan> {
+        let mut out = Vec::new();
+        let passive_tpl = self.definition.passive_description.trim();
+        let active_tpl = self.definition.description.trim();
+        match (passive_tpl.is_empty(), active_tpl.is_empty()) {
+            (true, true) => push_plain_span(&mut out, &format!("Casts {}.", self.name)),
+            (true, false) => self.expand_template_spans(active_tpl, Some(unit), &mut out),
+            (false, true) => {
+                push_plain_span(&mut out, "Passive: ");
+                self.expand_template_spans(passive_tpl, Some(unit), &mut out);
+            }
+            (false, false) => {
+                push_plain_span(&mut out, "Passive: ");
+                self.expand_template_spans(passive_tpl, Some(unit), &mut out);
+                push_plain_span(&mut out, "\nActive: ");
+                self.expand_template_spans(active_tpl, Some(unit), &mut out);
+            }
+        }
+        self.append_star_breakdowns(unit, &mut out);
+        out
     }
 
     fn render_description(&self, unit: Option<&crate::unit::Unit>) -> String {
@@ -1822,7 +2295,7 @@ impl Spell {
                         let enemies = board.borrow().get_units_by_team(tgt_team);
                         let last_id = last_hit.borrow().id;
                         let mut next: Option<UnitRef> = None;
-                        let mut best = f64::MAX;
+                        let mut best_key: Option<(i32, u64, i32)> = None;
                         for u in &enemies {
                             let (alive, id, pos) = {
                                 let b = u.borrow();
@@ -1840,8 +2313,19 @@ impl Spell {
                             }
                             let Some(pos) = pos else { continue };
                             let d = board.borrow().l1_distance(last_pos, pos);
-                            if d < best {
-                                best = d;
+                            let hits_so_far = if effect.chain_prioritize_least_hit {
+                                source
+                                    .borrow()
+                                    .combat_hit_counts
+                                    .get(&id)
+                                    .copied()
+                                    .unwrap_or(0)
+                            } else {
+                                0
+                            };
+                            let key = (hits_so_far, d.to_bits(), id);
+                            if best_key.map(|bk| key < bk).unwrap_or(true) {
+                                best_key = Some(key);
                                 next = Some(u.clone());
                             }
                         }
@@ -2433,17 +2917,55 @@ impl Spell {
             }
             SpellEffectKind::REPOSITION_NEARBY => {
                 if let Some(sp) = src_pos {
-                    let mut empty: Vec<Pos> = board
+                    let (src_team, attack_range, is_ranged) = {
+                        let sb = source.borrow();
+                        (sb.team, sb.get_range(), self.ranged || sb.get_range() > 1.5)
+                    };
+                    let enemies: Vec<(i32, Pos)> = board
                         .borrow()
-                        .adjacent_positions(sp)
+                        .get_units()
                         .into_iter()
-                        .filter(|p| {
-                            let b = board.borrow();
-                            b.is_empty_cell(*p) && !b.is_planned_cell(*p)
+                        .filter_map(|u| {
+                            let b = u.borrow();
+                            if b.is_alive() && !b.is_untargetable() && b.team != src_team {
+                                b.position.map(|p| (b.id, p))
+                            } else {
+                                None
+                            }
                         })
                         .collect();
-                    empty.sort();
-                    if let Some(&dest) = empty.first() {
+                    let target_pos = selected
+                        .and_then(|t| t.borrow().position)
+                        .or_else(|| source.borrow().current_target().and_then(|t| t.borrow().position));
+                    let aoe_radius = if effect.radius > 0 {
+                        effect.radius as f64
+                    } else {
+                        self.definition
+                            .effects
+                            .iter()
+                            .filter(|e| e.kind == SpellEffectKind::DAMAGE && e.radius > 0)
+                            .map(|e| e.radius as f64)
+                            .fold(0.0f64, f64::max)
+                    };
+                    let dest = {
+                        let bb = board.borrow();
+                        crate::board::find_dash_destination(
+                            &bb,
+                            &crate::board::DashQuery {
+                                origin: sp,
+                                target_pos,
+                                attack_range,
+                                is_ranged,
+                                mode: effect.dash_mode,
+                                steps: effect.dash_steps,
+                                closest_enemies: effect.dash_closest_enemies,
+                                aoe_radius,
+                                allow_stay: false,
+                                enemies: &enemies,
+                            },
+                        )
+                    };
+                    if let Some(dest) = dest {
                         board.borrow_mut().move_unit(sp, dest);
                     }
                 }

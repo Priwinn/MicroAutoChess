@@ -21,3 +21,10 @@ baseStats:
 traits:
   - frontier
 rarity: EPIC
+unlockable: true
+unlockConditions:
+  - kind: MIN_LEVEL
+    level: 7
+  - kind: FIELD_UNIT_WITH_ITEMS
+    roles: [caster, carry]
+    requireItemType: linked_mail

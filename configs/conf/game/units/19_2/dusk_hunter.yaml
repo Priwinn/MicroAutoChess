@@ -22,3 +22,11 @@ traits:
   - heavy_chord
   - ricochet
 rarity: EPIC
+unlockable: true
+unlockConditions:
+  - kind: MIN_LEVEL
+    level: 7
+  - kind: FIELD_TRAIT_COUNT
+    traits: [heavy_chord, ricochet]
+    minCount: 5
+    byStars: true

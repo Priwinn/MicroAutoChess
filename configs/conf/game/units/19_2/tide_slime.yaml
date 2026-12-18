@@ -22,3 +22,10 @@ traits:
   - summer_band
   - heavy_guard
 rarity: EPIC
+unlockable: true
+unlockConditions:
+  - kind: MIN_LEVEL
+    level: 7
+  - kind: FIELD_TRAIT_COUNT
+    traits: [summer_band, heavy_guard]
+    minCount: 5

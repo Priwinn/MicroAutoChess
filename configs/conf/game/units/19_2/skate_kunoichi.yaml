@@ -21,3 +21,11 @@ baseStats:
 traits:
   - star_idols
 rarity: LEGENDARY
+unlockable: true
+unlockConditions:
+  - kind: FIELD_TRAIT_COUNT
+    traits: [star_idols]
+    minCount: 12
+    byStars: true
+  - kind: NOT_UNLOCKED
+    unitType: domino_blade

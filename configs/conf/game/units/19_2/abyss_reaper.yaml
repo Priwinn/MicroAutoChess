@@ -22,3 +22,9 @@ traits:
   - heavy_chord
   - spell_crit
 rarity: LEGENDARY
+unlockable: true
+unlockConditions:
+  - kind: MIN_LEVEL
+    level: 7
+  - kind: MIN_END_COMBAT_GOLD
+    gold: 85

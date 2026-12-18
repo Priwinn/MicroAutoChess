@@ -22,3 +22,10 @@ traits:
   - symphony
   - spell_focus
 rarity: LEGENDARY
+unlockable: true
+unlockConditions:
+  - kind: MIN_LEVEL
+    level: 8
+  - kind: EXACT_FRONT_ROW_COUNT
+    rows: 2
+    count: 1

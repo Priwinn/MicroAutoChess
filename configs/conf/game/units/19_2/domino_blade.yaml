@@ -22,3 +22,10 @@ traits:
   - prism_edge
   - free_flow
 rarity: LEGENDARY
+unlockable: true
+unlockConditions:
+  - kind: PLAYER_COUNTER_AT_LEAST
+    key: bling
+    value: 320
+  - kind: NOT_UNLOCKED
+    unitType: skate_kunoichi

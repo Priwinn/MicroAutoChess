@@ -4,7 +4,6 @@ roles:
   - specialist
 shopOrder: 85
 costOverride: 7
-unlockable: true
 canAttack: false
 baseStats:
   health: 1000
@@ -25,3 +24,10 @@ traits:
   - sound_director
   - guest_feature
 rarity: LEGENDARY
+unlockable: true
+unlockConditions:
+  - kind: MIN_LEVEL
+    level: 10
+  - kind: PLAYER_COUNTER_AT_LEAST
+    key: total_collab_inspirations
+    value: 20

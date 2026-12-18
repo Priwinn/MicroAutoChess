@@ -23,3 +23,8 @@ traits:
   - spell_crit
   - ricochet
 rarity: UNCOMMON
+unlockable: true
+unlockConditions:
+  - kind: FIELD_UNIT_WITH_ITEMS
+    traits: [symphony, spell_crit, ricochet]
+    minItems: 2

@@ -22,3 +22,8 @@ traits:
   - hype_surge
   - chart_topper
 rarity: UNCOMMON
+unlockable: true
+unlockConditions:
+  - kind: PLAYER_COUNTER_AT_LEAST
+    key: trait_kills:hype_surge
+    value: 5

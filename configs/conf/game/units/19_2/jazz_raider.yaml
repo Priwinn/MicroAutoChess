@@ -4,7 +4,6 @@ roles:
   - specialist
 shopOrder: 93
 costOverride: 7
-unlockable: true
 baseStats:
   health: 1300
   basicAD: 70
@@ -24,3 +23,9 @@ traits:
   - brass_groove
   - blade_reaper
 rarity: LEGENDARY
+unlockable: true
+unlockConditions:
+  - kind: MIN_LEVEL
+    level: 9
+  - kind: MIN_NON_UNIQUE_TRAITS
+    count: 9

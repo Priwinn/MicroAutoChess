@@ -26,3 +26,9 @@ forms:
     healthBonus: 300
     adBonus: 100
 rarity: RARE
+unlockable: true
+unlockConditions:
+  - kind: FIELD_UNIT
+    unitTypes: [pyro_fan]
+    minStar: 2
+    minItems: 1

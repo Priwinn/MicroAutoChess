@@ -22,3 +22,8 @@ traits:
   - hype_surge
   - crowd_hype
 rarity: LEGENDARY
+unlockable: true
+unlockConditions:
+  - kind: PLAYER_COUNTER_AT_LEAST
+    key: hype
+    value: 900

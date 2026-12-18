@@ -2,6 +2,12 @@ name: Indie Pop
 isUnique: true
 tierOverrideCounterKey: three_star_count
 tierOverrideThresholds: [1, 4]
+rewardTrack:
+  counterKey: three_star_count
+  thresholds:
+    - value: 1
+      gold: 5
+      components: 1
 breakpoints:
   - requiredCount: 1
     specialEffects:

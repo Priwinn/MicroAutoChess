@@ -22,3 +22,10 @@ traits:
   - iron_metal
   - strike_tempo
 rarity: EPIC
+unlockable: true
+unlockConditions:
+  - kind: MIN_LEVEL
+    level: 7
+  - kind: FIELD_TRAIT_COUNT
+    traits: [iron_metal, strike_tempo]
+    minCount: 4

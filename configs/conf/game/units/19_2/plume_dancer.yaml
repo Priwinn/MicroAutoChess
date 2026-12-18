@@ -4,7 +4,6 @@ roles:
   - reaper
 shopOrder: 87
 costOverride: 7
-unlockable: true
 baseStats:
   health: 1450
   basicAD: 65
@@ -24,3 +23,10 @@ traits:
   - star_quartet
   - stage_dance
 rarity: LEGENDARY
+unlockable: true
+unlockConditions:
+  - kind: MIN_LEVEL
+    level: 8
+  - kind: STREAK
+    minWinStreak: 4
+    minLossStreak: 3

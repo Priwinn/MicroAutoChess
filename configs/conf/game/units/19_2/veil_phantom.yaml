@@ -22,3 +22,8 @@ traits:
   - star_idols
   - spell_crit
 rarity: RARE
+unlockable: true
+unlockConditions:
+  - kind: FIELD_TRAIT_COUNT
+    traits: [star_idols, spell_crit]
+    minCount: 3

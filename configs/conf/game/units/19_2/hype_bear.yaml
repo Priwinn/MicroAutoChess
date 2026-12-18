@@ -22,3 +22,9 @@ traits:
   - hype_surge
   - frontline_growth
 rarity: COMMON
+unlockable: true
+unlockConditions:
+  - kind: FIELD_UNIT
+    unitTypes: [spark_bomber]
+    minStar: 2
+    minItems: 1

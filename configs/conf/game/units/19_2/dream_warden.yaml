@@ -22,3 +22,8 @@ traits:
   - symphony
   - frontline_growth
 rarity: EPIC
+unlockable: true
+unlockConditions:
+  - kind: PLAYER_COUNTER_AT_LEAST
+    key: mark_secs:captivated
+    value: 275

@@ -22,3 +22,9 @@ traits:
   - summer_band
   - projectile_echo
 rarity: LEGENDARY
+unlockable: true
+unlockConditions:
+  - kind: EACH_COST_ADJACENT_TO_TOKEN
+    tokenUnitType: beach_instrument
+    minCost: 1
+    maxCost: 5

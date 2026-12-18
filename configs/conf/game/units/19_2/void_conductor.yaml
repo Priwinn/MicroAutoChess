@@ -5,7 +5,6 @@ roles:
 shopOrder: 86
 costOverride: 7
 boardSlots: 2
-unlockable: true
 baseStats:
   health: 2500
   basicAD: 140
@@ -24,3 +23,11 @@ baseStats:
 traits:
   - solo_colossus
 rarity: LEGENDARY
+unlockable: true
+unlockConditions:
+  - kind: PLAYER_COUNTER_AT_LEAST
+    key: composer_instruments
+    value: 5
+  - kind: PLAYER_COUNTER_AT_LEAST
+    key: unit_dmg:discord_mage
+    value: 60000

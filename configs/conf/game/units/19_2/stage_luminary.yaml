@@ -23,3 +23,10 @@ traits:
   - stage_lead
   - virtuoso
 rarity: EPIC
+unlockable: true
+unlockConditions:
+  - kind: MIN_LEVEL
+    level: 7
+  - kind: FIELD_TRAIT_COUNT
+    traits: [steel_encore, virtuoso]
+    minCount: 4

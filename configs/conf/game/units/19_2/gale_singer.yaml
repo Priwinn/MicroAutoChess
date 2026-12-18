@@ -23,3 +23,8 @@ traits:
   - virtuoso
   - gale_blessed
 rarity: LEGENDARY
+unlockable: true
+unlockConditions:
+  - kind: PLAYER_COUNTER_AT_LEAST
+    key: interest_with:gale_plume
+    value: 25

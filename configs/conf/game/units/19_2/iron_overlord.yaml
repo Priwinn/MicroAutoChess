@@ -40,3 +40,9 @@ forms:
             damageType: MAGICAL
             spellPowerBase: [70, 105, 1500]
 rarity: LEGENDARY
+unlockable: true
+unlockConditions:
+  - kind: FIELD_TRAIT_COUNT
+    traits: [iron_metal]
+    minCount: 9
+    byStars: true

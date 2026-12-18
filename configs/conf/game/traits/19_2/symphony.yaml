@@ -27,15 +27,15 @@ breakpoints:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
-          kind: EVERY_N_SECONDS
-          intervalSecs: 6.0
-          requireAnyMarkedEnemy: captivated
+          kind: EVERY_FRAME
         effects:
           - kind: GAIN_STAT
             target: HOLDER
             stat: DAMAGE_AMP
             value: 0.01
-            maxStacks: 0
+            scaleByMarkSecs: captivated
+            markSecsStep: 6.0
+            maxStacks: 1
             durationSecs: 0
   - requiredCount: 4
     specialEffects:
@@ -64,15 +64,15 @@ breakpoints:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
-          kind: EVERY_N_SECONDS
-          intervalSecs: 6.0
-          requireAnyMarkedEnemy: captivated
+          kind: EVERY_FRAME
         effects:
           - kind: GAIN_STAT
             target: HOLDER
             stat: DAMAGE_AMP
             value: 0.01
-            maxStacks: 0
+            scaleByMarkSecs: captivated
+            markSecsStep: 6.0
+            maxStacks: 1
             durationSecs: 0
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
@@ -111,15 +111,15 @@ breakpoints:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0
         cause:
-          kind: EVERY_N_SECONDS
-          intervalSecs: 6.0
-          requireAnyMarkedEnemy: captivated
+          kind: EVERY_FRAME
         effects:
           - kind: GAIN_STAT
             target: HOLDER
             stat: DAMAGE_AMP
             value: 0.01
-            maxStacks: 0
+            scaleByMarkSecs: captivated
+            markSecsStep: 6.0
+            maxStacks: 1
             durationSecs: 0
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0

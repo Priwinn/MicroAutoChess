@@ -21,3 +21,8 @@ baseStats:
 traits:
   - wind_scroll
 rarity: LEGENDARY
+unlockable: true
+unlockConditions:
+  - kind: PLAYER_COUNTER_AT_LEAST
+    key: player_dmg_with:gale_plume
+    value: 40

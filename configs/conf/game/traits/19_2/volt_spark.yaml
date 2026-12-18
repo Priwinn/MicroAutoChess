@@ -29,6 +29,11 @@ breakpoints:
             value: 0.07
             maxStacks: 10
             durationSecs: 0
+          - kind: EMIT_META
+            target: HOLDER
+            metaKind: player_counter
+            metaKey: volt_spark_cheers
+            metaAmount: 1
   - requiredCount: 5
     bonuses:
       - stat: HEALTH
@@ -51,6 +56,11 @@ breakpoints:
             value: 0.07
             maxStacks: 10
             durationSecs: 0
+          - kind: EMIT_META
+            target: HOLDER
+            metaKind: player_counter
+            metaKey: volt_spark_cheers
+            metaAmount: 1
           - kind: GAIN_STAT
             target: HOLDER
             stat: AD
@@ -85,6 +95,11 @@ breakpoints:
             value: 0.07
             maxStacks: 10
             durationSecs: 0
+          - kind: EMIT_META
+            target: HOLDER
+            metaKind: player_counter
+            metaKey: volt_spark_cheers
+            metaAmount: 1
           - kind: GAIN_STAT
             target: HOLDER
             stat: AD
@@ -133,6 +148,11 @@ breakpoints:
             value: 0.07
             maxStacks: 10
             durationSecs: 0
+          - kind: EMIT_META
+            target: HOLDER
+            metaKind: player_counter
+            metaKey: volt_spark_cheers
+            metaAmount: 1
           - kind: GAIN_STAT
             target: HOLDER
             stat: AD

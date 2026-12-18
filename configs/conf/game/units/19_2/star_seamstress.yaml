@@ -22,3 +22,8 @@ traits:
   - volt_spark
   - lyric_heart
 rarity: LEGENDARY
+unlockable: true
+unlockConditions:
+  - kind: PLAYER_COUNTER_AT_LEAST
+    key: volt_spark_cheers
+    value: 250

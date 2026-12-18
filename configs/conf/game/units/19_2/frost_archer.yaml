@@ -22,3 +22,8 @@ traits:
   - summer_band
   - strike_tempo
 rarity: UNCOMMON
+unlockable: true
+unlockConditions:
+  - kind: FIELD_UNIT_WITH_ITEMS
+    traits: [summer_band]
+    minItems: 2

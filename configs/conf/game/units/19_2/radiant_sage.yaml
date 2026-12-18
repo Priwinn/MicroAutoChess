@@ -21,3 +21,8 @@ baseStats:
 traits:
   - wind_scroll
 rarity: EPIC
+unlockable: true
+unlockConditions:
+  - kind: PLAYER_COUNTER_AT_LEAST
+    key: ally_dmg_with:gale_plume
+    value: 25000

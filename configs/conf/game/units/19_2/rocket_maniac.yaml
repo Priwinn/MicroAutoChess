@@ -22,3 +22,10 @@ traits:
   - volt_spark
   - chart_topper
 rarity: EPIC
+unlockable: true
+unlockConditions:
+  - kind: MIN_LEVEL
+    level: 7
+  - kind: FIELD_UNIT_WITH_ITEMS
+    traits: [volt_spark, chart_topper]
+    minItems: 3

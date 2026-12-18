@@ -28,6 +28,12 @@ breakpoints:
             metaRequirePvp: true
             metaThresholdValue: 7
             metaOnThresholdTraitCopy: guest_feature
+          - kind: EMIT_META
+            target: HOLDER
+            metaKind: player_counter
+            metaKey: total_collab_inspirations
+            metaAmount: 1
+            metaRequirePvp: true
   - requiredCount: 5
     specialEffects:
       - scope: TRAIT_OWNERS
@@ -56,3 +62,9 @@ breakpoints:
             metaRequirePvp: true
             metaThresholdValue: 7
             metaOnThresholdTraitCopy: guest_feature
+          - kind: EMIT_META
+            target: HOLDER
+            metaKind: player_counter
+            metaKey: total_collab_inspirations
+            metaAmount: 1
+            metaRequirePvp: true

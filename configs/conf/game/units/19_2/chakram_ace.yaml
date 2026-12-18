@@ -21,3 +21,8 @@ baseStats:
 traits:
   - steel_encore
 rarity: LEGENDARY
+unlockable: true
+unlockConditions:
+  - kind: FIELD_UNIT
+    unitTypes: [stage_luminary, twin_blade]
+    minStar: 2

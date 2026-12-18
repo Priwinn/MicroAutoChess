@@ -3,9 +3,9 @@ rewardTrack:
   counterKey: bling
   onWinDelta: 15
   winLossForbidFlag: record_side_b
-  altSideOnLossDelta: 20.0
+  altSideOnLossDelta: 22.0
   altSideLossStreakBonus: 4.0
-  altSideWinPctDecay: 0.20
+  altSideWinPctDecay: 0.0
   thresholds:
     - value: 50
       gold: 6

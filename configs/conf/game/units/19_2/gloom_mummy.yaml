@@ -14,7 +14,7 @@ baseStats:
   critRate: 0.25
   critDmg: 1.4
   maxMana: 120
-  baseAttackSpeed: 0.5
+  baseAttackSpeed: 0.65
   baseMoveSpeed: 2.5
   initialMana: 60
   spellName: bandage_snare

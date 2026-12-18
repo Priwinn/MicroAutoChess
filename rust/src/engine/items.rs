@@ -490,6 +490,11 @@ pub struct EffectSpec {
     /// For `DAMAGE_TARGET` with `useTraitDamageDealt`: reset the accumulated trait damage counter after firing.
     #[serde(default)]
     pub reset_trait_damage_dealt: bool,
+    /// For `GAIN_STAT`: multiply `value` by `floor(team_mark_secs[key] / markSecsStep)` (e.g. +1% per 6s enemy captivated).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_by_mark_secs: Option<String>,
+    #[serde(default)]
+    pub mark_secs_step: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

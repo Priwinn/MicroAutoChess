@@ -118,6 +118,67 @@ pub struct UnitFormConfig {
 /// One entry of the unified unit registry (`units.<UNIT_TYPE>.yaml`):
 /// base stats, traits, shop rarity, display name/symbol, gameplay roles, and
 /// optional shop ordering in a single per-unit config file.
+/// One declarative unlock predicate on a shoppable unit (`UnitRegistryEntry.unlock_conditions`).
+/// A unit with `unlockable: true` unlocks once ALL configured conditions hold for a player.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE", rename_all_fields = "camelCase")]
+pub enum UnlockCondition {
+    MinLevel { level: i32 },
+    FieldTraitCount {
+        traits: Vec<String>,
+        min_count: i32,
+        #[serde(default)]
+        by_stars: bool,
+    },
+    MinNonUniqueTraits { count: i32 },
+    FieldUnit {
+        unit_types: Vec<String>,
+        #[serde(default = "default_one")]
+        min_star: i32,
+        #[serde(default)]
+        min_items: i32,
+    },
+    FieldUnitWithItems {
+        #[serde(default)]
+        traits: Vec<String>,
+        #[serde(default)]
+        roles: Vec<String>,
+        #[serde(default)]
+        min_items: i32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        require_item_type: Option<String>,
+    },
+    MinEndCombatGold { gold: i32 },
+    Streak {
+        #[serde(default)]
+        min_win_streak: i32,
+        #[serde(default)]
+        min_loss_streak: i32,
+    },
+    PlayerCounterAtLeast { key: String, value: f64 },
+    NotUnlocked { unit_type: String },
+    ExactFrontRowCount {
+        #[serde(default = "default_two")]
+        rows: i32,
+        count: i32,
+    },
+    EachCostAdjacentToToken {
+        token_unit_type: String,
+        #[serde(default = "default_one")]
+        min_cost: i32,
+        #[serde(default = "default_five")]
+        max_cost: i32,
+    },
+}
+
+fn default_two() -> i32 {
+    2
+}
+
+fn default_five() -> i32 {
+    5
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct UnitRegistryEntry {
@@ -153,6 +214,9 @@ pub struct UnitRegistryEntry {
     /// Whether this unit requires unlocking before appearing in the shop (when `enforceUnitUnlocks` is true).
     #[serde(default)]
     pub unlockable: bool,
+    /// Declarative predicates that must ALL be satisfied to unlock this unit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unlock_conditions: Vec<UnlockCondition>,
     /// Board slots consumed by this unit (default `1`; e.g. `2` for colossus units, `0` for placeable tokens).
     #[serde(default = "default_one")]
     pub board_slots: i32,
@@ -203,6 +267,7 @@ impl Default for UnitRegistryEntry {
             forms: BTreeMap::new(),
             cost_override: None,
             unlockable: false,
+            unlock_conditions: Vec::new(),
             board_slots: 1,
             is_placeable_token: false,
             movable: true,

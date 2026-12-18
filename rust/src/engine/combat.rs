@@ -174,6 +174,12 @@ pub struct CombatEngine {
     pub team_total_damage_dealt: HashMap<Team, f64>,
     pub team_unit_damage_dealt: HashMap<(Team, crate::types::UnitType), f64>,
     pub team_trait_damage_dealt: HashMap<(Team, String), f64>,
+    /// Cumulative enemy-seconds spent carrying a named mark, credited to the opposing team.
+    pub team_mark_secs: HashMap<(Team, String), f64>,
+    /// Cumulative spell casts this combat by `(team, trait_key)` for units holding that active trait.
+    pub team_trait_casts: HashMap<(Team, String), i32>,
+    /// Cumulative kills this combat credited to `(team, trait_key)` while that trait is active on the killer's team.
+    pub team_trait_kills: HashMap<(Team, String), i32>,
     item_periodic_next: HashMap<(i32, i32, i32), i32>,
     item_event_cursor: usize,
     /// Temporary combat-only summoned units / placeables (placed on `board.cells`,
@@ -291,6 +297,9 @@ impl CombatEngine {
             team_total_damage_dealt: HashMap::new(),
             team_unit_damage_dealt: HashMap::new(),
             team_trait_damage_dealt: HashMap::new(),
+            team_mark_secs: HashMap::new(),
+            team_trait_casts: HashMap::new(),
+            team_trait_kills: HashMap::new(),
             item_periodic_next: HashMap::new(),
             item_event_cursor: 0,
             summons: Vec::new(),
@@ -1168,6 +1177,34 @@ impl CombatEngine {
         });
         self.execute_queued_actions();
         self.tick_status_effects(&all_units);
+        // Accumulate per-enemy mark-seconds (e.g. `captivated`) credited to the opposing team.
+        let dt = 1.0
+            / self
+                .params
+                .as_deref()
+                .map(|g| g.engine_fps)
+                .unwrap_or(crate::params::DEFAULT_ENGINE_FPS)
+                .max(1.0);
+        for u in &all_units {
+            let b = u.borrow();
+            if !b.is_alive() || b.is_placeable_token() {
+                continue;
+            }
+            let opp = b.team.opposite();
+            let mut seen_keys: Vec<&str> = Vec::new();
+            for e in &b.active_status_effects {
+                if e.effect_type == crate::types::StatusEffectType::MARK && !e.is_expired() {
+                    if let Some(mk) = e.mark_key.as_deref() {
+                        if !seen_keys.contains(&mk) {
+                            seen_keys.push(mk);
+                        }
+                    }
+                }
+            }
+            for mk in seen_keys {
+                *self.team_mark_secs.entry((opp, mk.to_string())).or_insert(0.0) += dt;
+            }
+        }
         self.tick_periodic_item_effects(&all_units);
         self.process_item_damage_events();
         self.plan_actions(&all_units);
@@ -1959,6 +1996,20 @@ impl CombatEngine {
                 CauseKind::SPELL_CAST,
                 &ItemEffectCtx { target: action.target.clone(), damage: mana_spent, mana_spent, ..Default::default() },
             );
+            {
+                let (cteam, tiers) = {
+                    let b = action.unit.borrow();
+                    (b.team, b.active_trait_tiers.clone())
+                };
+                for tt in crate::traits::unit_traits_with_items(&action.unit, self.params.as_deref()) {
+                    if tiers.get(tt.as_str()).copied().unwrap_or(0) > 0 {
+                        *self
+                            .team_trait_casts
+                            .entry((cteam, tt.as_str().to_string()))
+                            .or_insert(0) += 1;
+                    }
+                }
+            }
             // Enemy-held effects that react to casts (e.g. Storm Idol).
             let caster_team = action.unit.borrow().team;
             let enemies: Vec<UnitRef> = self
@@ -2925,6 +2976,15 @@ impl CombatEngine {
                             CauseKind::ON_KILL,
                             &ItemEffectCtx { target: Some(t.clone()), ..Default::default() },
                         );
+                        let (kteam, ktiers) = {
+                            let kb = k.borrow();
+                            (kb.team, kb.active_trait_tiers.clone())
+                        };
+                        for (tk, tier) in ktiers {
+                            if tier > 0 {
+                                *self.team_trait_kills.entry((kteam, tk)).or_insert(0) += 1;
+                            }
+                        }
                     }
                 }
             }
@@ -3464,6 +3524,15 @@ impl CombatEngine {
                             .unwrap_or(0.0);
                         value *= cv;
                     }
+                    if let Some(mk) = spec.scale_by_mark_secs.as_deref() {
+                        let secs = self
+                            .team_mark_secs
+                            .get(&(holder_team, mk.to_string()))
+                            .copied()
+                            .unwrap_or(0.0);
+                        let step = if spec.mark_secs_step > 0.0 { spec.mark_secs_step } else { 1.0 };
+                        value *= (secs / step).floor();
+                    }
                     if spec.scale_by_active_traits {
                         let gp_opt = self.params.as_deref();
                         let active_non_unique = self
@@ -3502,7 +3571,7 @@ impl CombatEngine {
                     }
                     let tags = source_tags(spec, &[], is_aura, source_tag);
                     let reached = self.gain_stat_buff(&target, holder_id, holder_team, &stack_name, stat, value, spec.is_multiplicative, spec.max_stacks, duration_secs, &tags);
-                    if spec.value_at_zero_hp != 0.0 || spec.scale_by_player_level || spec.scale_by_active_traits {
+                    if spec.value_at_zero_hp != 0.0 || spec.scale_by_player_level || spec.scale_by_active_traits || spec.scale_by_mark_secs.is_some() {
                         let mut tb = target.borrow_mut();
                         if let Some(ex) = tb.active_status_effects.iter_mut().find(|e| {
                             e.effect_type == crate::types::StatusEffectType::STAT_BUFF
@@ -4239,6 +4308,9 @@ impl CombatEngine {
             team_total_damage_dealt: self.team_total_damage_dealt.clone(),
             team_unit_damage_dealt: self.team_unit_damage_dealt.clone(),
             team_trait_damage_dealt: self.team_trait_damage_dealt.clone(),
+            team_mark_secs: self.team_mark_secs.clone(),
+            team_trait_casts: self.team_trait_casts.clone(),
+            team_trait_kills: self.team_trait_kills.clone(),
             item_periodic_next: self.item_periodic_next.clone(),
             item_event_cursor: self.item_event_cursor,
             summons: crate::unit::Unit::clone_set(&self.summons, &mut unit_map, &mut item_map),

@@ -1652,3 +1652,136 @@ fn wave_p4_tokens_four_star_tracks_and_followups_test() {
         || p1.borrow().bench.values().flatten().count() > bench_before;
     assert!(gained_anything, "card_barista must grant loot when shop was rerolled");
 }
+
+#[test]
+fn wave_p5_unlockables_engine_and_symphony_test() {
+    use microautochess::board::{Board, BoardKind};
+    use microautochess::combat::CombatEngine;
+    use microautochess::items::{Item, ItemType};
+    use microautochess::manager::PvPGameManager;
+    use microautochess::player::Player;
+    use microautochess::status::StatusEffect;
+    use microautochess::types::{PvPGamePhase, UnitRarity};
+    use microautochess::unit::Unit;
+    use std::cell::RefCell;
+
+    let mut gp_raw = GameParams::with_roster_overlay("19_2").unwrap();
+    gp_raw.validate().unwrap();
+    assert!(!gp_raw.enforce_unit_unlocks, "enforceUnitUnlocks should default to false");
+
+    // 1. Exactly 32 unlockable units, each with >= 1 unlock condition.
+    let unlockables: Vec<_> = gp_raw
+        .units
+        .iter()
+        .filter(|(_, e)| e.unlockable)
+        .collect();
+    assert_eq!(unlockables.len(), 32, "expected 32 unlockable 19_2 units");
+    for (ut, e) in &unlockables {
+        assert!(!e.unlock_conditions.is_empty(), "{ut:?} missing unlockConditions");
+    }
+
+    // 2. When enforce_unit_unlocks = true, starting shop excludes locked units.
+    gp_raw.enforce_unit_unlocks = true;
+    let gp = Rc::new(gp_raw);
+    let mut mgr = PvPGameManager::new(2, Some(gp.clone()), Some(77));
+    mgr.start_game();
+    mgr.phase = PvPGamePhase::PREPARATION;
+    let p1 = mgr.get_player(1);
+    let b1 = mgr.get_board(1);
+    for slot in p1.borrow().shop_units.iter().flatten() {
+        let ut = slot.borrow().unit_type;
+        assert!(
+            !gp.units[&ut].unlockable,
+            "locked unlockable {ut:?} appeared in initial shop"
+        );
+    }
+
+    // 3. FieldUnit (ember_bear): 2-star pyro_fan with 1 item.
+    p1.borrow_mut().max_units_on_board = 10;
+    let annie = Unit::new(UnitType::new("pyro_fan"), UnitRarity::UNCOMMON, Team::TEAM_1, gp.clone());
+    annie.borrow_mut().level = 2;
+    annie.borrow_mut().equipped_items.push(Rc::new(RefCell::new(Item::new(ItemType::new("linked_mail")))));
+    assert!(b1.borrow_mut().place_board_unit(&annie, (0, 2)));
+    mgr.evaluate_unlocks(1, false);
+    assert!(p1.borrow().unlocked_units.contains(&UnitType::new("ember_bear")));
+
+    // 4. FieldUnitWithItems (frontier_lariat): level 7 + linked_mail on a caster (echo_marksman in back row).
+    let caster = Unit::new(UnitType::new("echo_marksman"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    caster.borrow_mut().equipped_items.push(Rc::new(RefCell::new(Item::new(ItemType::new("linked_mail")))));
+    assert!(b1.borrow_mut().place_board_unit(&caster, (0, 0)));
+    p1.borrow_mut().level = 7;
+    mgr.evaluate_unlocks(1, false);
+    assert!(p1.borrow().unlocked_units.contains(&UnitType::new("frontier_lariat")));
+
+    // 5. MinEndCombatGold (abyss_reaper): level 7 + 85 gold only unlocks at end of combat.
+    p1.borrow_mut().gold = 85;
+    mgr.evaluate_unlocks(1, false);
+    assert!(!p1.borrow().unlocked_units.contains(&UnitType::new("abyss_reaper")));
+    mgr.evaluate_unlocks(1, true);
+    assert!(p1.borrow().unlocked_units.contains(&UnitType::new("abyss_reaper")));
+
+    // 6. Streak (plume_dancer): level 8 + 3-loss streak.
+    p1.borrow_mut().level = 8;
+    p1.borrow_mut().loss_streak = 3;
+    mgr.evaluate_unlocks(1, true);
+    assert!(p1.borrow().unlocked_units.contains(&UnitType::new("plume_dancer")));
+
+    // 7. ExactFrontRowCount (opera_phantom): level 8 + exactly 1 unit in front 2 rows (annie at y=2).
+    assert!(p1.borrow().unlocked_units.contains(&UnitType::new("opera_phantom")));
+
+    // 8. NotUnlocked mutual exclusion: domino_blade blocks skate_kunoichi.
+    p1.borrow_mut().trait_counters.insert("bling".into(), 320.0);
+    mgr.evaluate_unlocks(1, false);
+    assert!(p1.borrow().unlocked_units.contains(&UnitType::new("domino_blade")));
+    // Now add 4x 3-star star_idols (= 12 stars) -> skate_kunoichi must stay locked.
+    for (i, k) in ["fawn_guard", "confetti_mage", "solar_marshal", "fox_star"].iter().enumerate() {
+        let u = Unit::new(UnitType::new(k), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+        u.borrow_mut().level = 3;
+        assert!(b1.borrow_mut().place_board_unit(&u, (i as i32 + 1, 0)));
+    }
+    mgr.evaluate_unlocks(1, false);
+    assert!(!p1.borrow().unlocked_units.contains(&UnitType::new("skate_kunoichi")));
+
+    // 9. EachCostAdjacentToToken (wave_shaper) + early_rerolls (indie_singer).
+    for c in 1..=5 {
+        p1.borrow_mut().trait_counters.insert(format!("__token_cost:beach_instrument:{c}"), 1.0);
+    }
+    p1.borrow_mut().trait_counters.insert("early_rerolls".into(), 4.0);
+    mgr.evaluate_unlocks(1, false);
+    assert!(p1.borrow().unlocked_units.contains(&UnitType::new("wave_shaper")));
+    assert!(p1.borrow().unlocked_units.contains(&UnitType::new("indie_singer")));
+
+    // 10. Symphony per-enemy captivated-seconds: 2 enemies x 3s = 6s -> +1% bonus Damage Amp.
+    let b_sy = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p_sy1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p_sy2 = Player::new(2, Team::TEAM_2, gp.clone());
+    p_sy1.borrow_mut().max_units_on_board = 4;
+    p_sy2.borrow_mut().max_units_on_board = 4;
+    b_sy.borrow_mut().players.insert(Team::TEAM_1, p_sy1.clone());
+    b_sy.borrow_mut().players.insert(Team::TEAM_2, p_sy2.clone());
+    let s1 = Unit::new(UnitType::new("rose_dancer"), UnitRarity::COMMON, Team::TEAM_1, gp.clone());
+    let s2 = Unit::new(UnitType::new("crimson_duelist"), UnitRarity::UNCOMMON, Team::TEAM_1, gp.clone());
+    let e1 = Unit::new(UnitType::new("umbra"), UnitRarity::EPIC, Team::TEAM_2, gp.clone());
+    let e2 = Unit::new(UnitType::new("umbra"), UnitRarity::EPIC, Team::TEAM_2, gp.clone());
+    assert!(b_sy.borrow_mut().place_board_unit(&s1, (0, 0)));
+    assert!(b_sy.borrow_mut().place_board_unit(&s2, (1, 0)));
+    assert!(b_sy.borrow_mut().place_board_unit(&e1, (5, 7)));
+    assert!(b_sy.borrow_mut().place_board_unit(&e2, (6, 7)));
+    let mut eng = CombatEngine::new(b_sy, p_sy1, p_sy2, Some(31), None, Some(gp.clone()));
+    let dur = eng.seconds_to_frames(10.0);
+    let m1 = StatusEffect::create_mark("TestCap", "captivated", s1.borrow().id, Team::TEAM_1, dur, 1);
+    let m2 = StatusEffect::create_mark("TestCap", "captivated", s1.borrow().id, Team::TEAM_1, dur, 1);
+    e1.borrow_mut().active_status_effects.push(m1);
+    e2.borrow_mut().active_status_effects.push(m2);
+    let frames_3s = eng.seconds_to_frames(3.0) + 1;
+    for _ in 0..frames_3s {
+        eng.execute_delayed_frame();
+    }
+    let secs = eng.team_mark_secs.get(&(Team::TEAM_1, "captivated".into())).copied().unwrap_or(0.0);
+    assert!(secs >= 6.0, "expected >= 6 enemy-seconds captivated, got {secs}");
+    assert!(
+        s1.borrow().get_damage_amp() >= 0.09 - 1e-6,
+        "expected >= 0.09 Damage Amp (0.08 base + 0.01 per 6s), got {}",
+        s1.borrow().get_damage_amp()
+    );
+}

@@ -1,0 +1,28 @@
+name: Fiesta Hunter
+symbol: FH
+roles:
+  - fighter
+shopOrder: 82
+baseStats:
+  health: 1200
+  basicAD: 50
+  ad: 100
+  spellPower: 100
+  defense: 65
+  resistance: 65
+  range: 6
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 45
+  baseAttackSpeed: 0.80
+  baseMoveSpeed: 2.5
+  initialMana: 20
+  spellName: dance_of_life
+traits:
+  - fiesta_brass
+  - stage_dance
+forms:
+  cougar:
+    range: 1
+    spellName: pounce_party
+rarity: LEGENDARY

@@ -1,0 +1,55 @@
+name: Sonic Encore
+passiveDescription: Cannot attack and is Unstoppable. Every 3 seconds, gains {passive_2_1} Mana, deals {passive_2_2} magic damage to the nearest enemies, and shields 2 nearest allies for {passive_2_3}.
+description: Unleashes a sonic wave splitting {damage} magic damage among all enemies and Stunning them for {stun_duration} seconds. Grants a {shield_amount} Shield split among all allies for {shield_duration} seconds.
+spellDelaySecs: 0.3
+range: 8
+ranged: false
+target:
+  kind: SELF
+passives:
+  - cause:
+      kind: COMBAT_START
+    effects:
+      - kind: CC_IMMUNE
+        target: HOLDER
+        durationSecs: 0.0
+  - cause:
+      kind: EVERY_N_SECONDS
+      intervalSecs: 3.0
+    effects:
+      - kind: GAIN_MANA
+        target: HOLDER
+        valuesByStar: [30, 30, 100]
+      - kind: DAMAGE_TARGET
+        target: N_NEAREST_ENEMIES
+        maxTargetsByStar: [3, 3, 10]
+        damageType: MAGICAL
+        spellPowerBase: [120, 180, 1000]
+      - kind: SHIELD_SELF
+        target: N_NEAREST_ALLIES
+        maxTargets: 2
+        includeCaster: true
+        spellPowerBase: [40, 65, 9999]
+        durationByStar: [3.0, 3.0, 10.0]
+effects:
+  - kind: DAMAGE
+    target: ALL_ENEMIES
+    splitDamage: true
+    damageType: MAGICAL
+    spellPowerBase: [1650, 2600, 99999]
+  - kind: STUN
+    target: ALL_ENEMIES
+    durationSecs: 2.0
+  - kind: SHIELD
+    target: ALL_ALLIES
+    includeCaster: true
+    splitDamage: true
+    spellPowerBase: [250, 500, 99999]
+    durationSecs: 5.0
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 4.0
+  burstAlpha: 0.60
+  color: [80, 200, 255]

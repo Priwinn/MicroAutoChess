@@ -1,0 +1,47 @@
+name: Night Snip
+passiveDescription: Attacks deal {passive_1_1} bonus magic damage to the target and {passive_1_2} magic damage to other enemies in a cone. Dashes to a new target on kill.
+description: After a short delay, snips a horizontal row across the target, dealing {damage} magic damage to every enemy hit plus {damage_2} magic damage split between them. Refunds 50 Mana if 1 or fewer enemies are hit.
+spellDelaySecs: 0.4
+range: 3
+ranged: false
+target:
+  kind: CURRENT_TARGET
+passives:
+  - cause:
+      kind: BASIC_ATTACK_HIT
+    effects:
+      - kind: DAMAGE_TARGET
+        target: TARGET
+        damageType: MAGICAL
+        spellPowerBase: [60, 90, 1000]
+      - kind: DAMAGE_TARGET
+        target: ENEMIES_IN_CONE
+        auraRange: 2.5
+        coneAngleDeg: 90.0
+        excludePrimary: true
+        damageType: MAGICAL
+        spellPowerBase: [22, 35, 500]
+  - cause:
+      kind: ON_KILL
+    effects:
+      - kind: DASH_TO_TARGET
+        target: HOLDER
+effects:
+  - kind: DAMAGE
+    target: ENEMIES_IN_ROW
+    damageType: MAGICAL
+    spellPowerBase: [90, 135, 4000]
+    refundManaIfHitsLte: 1
+    refundManaAmount: 50.0
+  - kind: DAMAGE
+    target: ENEMIES_IN_ROW
+    splitDamage: true
+    damageType: MAGICAL
+    spellPowerBase: [870, 1375, 8000]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 2.5
+  burstAlpha: 0.60
+  color: [110, 170, 255]

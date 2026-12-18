@@ -1,0 +1,23 @@
+name: Void Conductor
+symbol: VC
+roles:
+  - fighter
+shopOrder: 86
+baseStats:
+  health: 2500
+  basicAD: 140
+  ad: 100
+  spellPower: 100
+  defense: 80
+  resistance: 80
+  range: 2
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 120
+  baseAttackSpeed: 0.55
+  baseMoveSpeed: 2.5
+  initialMana: 80
+  spellName: grand_ensemble
+traits:
+  - solo_colossus
+rarity: LEGENDARY

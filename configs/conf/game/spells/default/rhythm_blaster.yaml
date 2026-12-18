@@ -1,0 +1,28 @@
+name: Rhythm Blaster
+description: Gains a {shield_amount} Shield for {shield_duration} seconds and summons 3 untargetable Sound Speakers that pulse magic damage scaling with Armor and Magic Resist each second. Mounts up for the next cast.
+spellDelaySecs: 0.25
+range: 1
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: SHIELD
+    target: CASTER
+    spellPowerBase: [650, 800, 2000]
+    durationSecs: 4.0
+  - kind: SUMMON_UNIT
+    target: CASTER
+    summonUnitType: sound_speaker
+    summonCount: 3
+    summonDurationSecs: 4.0
+    summonInheritOwnerStats: true
+  - kind: SWITCH_FORM
+    target: CASTER
+    formKey: mounted
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 2.0
+  burstAlpha: 0.55
+  color: [170, 90, 240]

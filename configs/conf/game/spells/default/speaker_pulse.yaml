@@ -1,0 +1,27 @@
+name: Speaker Pulse
+passiveDescription: Every second, blasts enemies within 2 hexes for {passive_1_1} magic damage.
+description: Passive-only placeable speaker that pulses sound waves each second.
+spellDelaySecs: 0.0
+range: 2
+ranged: false
+target:
+  kind: SELF
+passives:
+  - cause:
+      kind: EVERY_N_SECONDS
+      intervalSecs: 1.0
+    effects:
+      - kind: DAMAGE_TARGET
+        target: ENEMIES_IN_AURA
+        auraRange: 2.0
+        damageType: MAGICAL
+        defenseRatio: [0.80, 1.20, 15.0]
+        resistanceRatio: [0.80, 1.20, 15.0]
+effects: []
+visual:
+  projectile: false
+  showBurst: false
+  burstAnchor: SOURCE
+  burstRadius: 2.0
+  burstAlpha: 0.35
+  color: [190, 100, 255]

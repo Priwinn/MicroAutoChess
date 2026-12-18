@@ -1,0 +1,24 @@
+name: Star Seamstress
+symbol: StS
+roles:
+  - fighter
+shopOrder: 88
+baseStats:
+  health: 1200
+  basicAD: 10
+  ad: 100
+  spellPower: 100
+  defense: 60
+  resistance: 60
+  range: 2
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 100
+  baseAttackSpeed: 0.80
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: night_snip
+traits:
+  - volt_spark
+  - lyric_heart
+rarity: LEGENDARY

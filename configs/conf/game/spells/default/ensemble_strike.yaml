@@ -1,0 +1,15 @@
+name: Ensemble Strike
+description: Attacks nearby enemies up to 4 times before vanishing.
+spellDelaySecs: 0.0
+range: 2
+ranged: false
+target:
+  kind: SELF
+effects: []
+visual:
+  projectile: false
+  showBurst: false
+  burstAnchor: SOURCE
+  burstRadius: 1.0
+  burstAlpha: 0.25
+  color: [150, 90, 210]

@@ -1,0 +1,39 @@
+name: Doom Grasp
+description: Briefly gains 40% Durability and drags a claw in a line for {damage} magic damage. The 4 closest enemies take {damage_2} bonus magic damage and are pulled inward. On first cast, ascends for the rest of combat with +20% Omnivamp, +1 Attack Range, and slamming AoE basic attacks.
+spellDelaySecs: 0.3
+range: 4
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: STAT_BUFF
+    target: CASTER
+    stat: DAMAGE_REDUCTION
+    amount: 0.40
+    durationSecs: 1.5
+  - kind: DAMAGE
+    target: ENEMIES_IN_LINE
+    radius: 6
+    lineWidth: 1.5
+    damageType: MAGICAL
+    spellPowerBase: [100, 150, 800]
+  - kind: DAMAGE
+    target: N_NEAREST_ENEMIES
+    maxTargets: 4
+    damageType: MAGICAL
+    spellPowerBase: [25, 37.5, 200]
+  - kind: PUSH_TARGET
+    target: N_NEAREST_ENEMIES
+    maxTargets: 4
+    pullTowardCaster: true
+  - kind: SWITCH_FORM
+    target: CASTER
+    onlyFirstCast: true
+    formKey: ascended
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 2.4
+  burstAlpha: 0.60
+  color: [80, 220, 170]

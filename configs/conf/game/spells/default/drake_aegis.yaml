@@ -1,0 +1,32 @@
+name: Drake Aegis
+passiveDescription: At 70% Health, transforms into Dragon Form, gaining 250 max Health, 150% Attack Speed, and every 3rd attack deals bonus magic damage in a 1-hex area.
+description: Gains a {shield_amount} Shield for {shield_duration} seconds.
+spellDelaySecs: 0.2
+range: 1
+ranged: false
+target:
+  kind: SELF
+passives:
+  - cause:
+      kind: TAKE_DAMAGE
+      below:
+        stat: HEALTH
+        pct: 0.70
+    oncePerCombat: true
+    effects:
+      - kind: SWITCH_FORM
+        target: HOLDER
+        formKey: dragon
+effects:
+  - kind: SHIELD
+    target: CASTER
+    maxHealthRatio: 0.10
+    spellPowerBase: [350, 400, 1000]
+    durationSecs: 4.0
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.5
+  burstAlpha: 0.55
+  color: [255, 110, 60]

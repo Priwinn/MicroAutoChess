@@ -1,0 +1,22 @@
+name: Sound Speaker
+symbol: Spk
+roles: []
+canAttack: false
+untargetable: true
+baseStats:
+  health: 1
+  basicAD: 0
+  ad: 100
+  spellPower: 100
+  defense: 0
+  resistance: 0
+  range: 1
+  critRate: 0.0
+  critDmg: 1.4
+  maxMana: 0
+  baseAttackSpeed: 0.50
+  baseMoveSpeed: 1.0
+  initialMana: 0
+  spellName: speaker_pulse
+traits: []
+rarity: null

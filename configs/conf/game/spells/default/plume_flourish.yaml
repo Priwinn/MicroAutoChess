@@ -1,0 +1,38 @@
+name: Plume Flourish
+description: Dashes to the target and flings {hit_count} feathers split among enemies within 2 hexes (1 hex for clones), each dealing {damage} magic damage. The main caster also briefly knocks up enemies within 2 hexes for {stun_duration} seconds.
+spellDelaySecs: 0.2
+range: 2
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: BLINK_TO_TARGET
+    target: TARGET
+  - kind: DAMAGE
+    target: ENEMIES_IN_RANGE_OF_CASTER
+    requireNotSummon: true
+    radius: 2
+    hitCount: 8
+    distributeAcrossTargets: true
+    damageType: MAGICAL
+    spellPowerBase: [115, 190, 2400]
+  - kind: STUN
+    target: ENEMIES_IN_RANGE_OF_CASTER
+    requireNotSummon: true
+    radius: 2
+    durationSecs: 0.75
+  - kind: DAMAGE
+    target: ENEMIES_IN_RANGE_OF_CASTER
+    requireSummon: true
+    radius: 1
+    hitCount: 8
+    distributeAcrossTargets: true
+    damageType: MAGICAL
+    spellPowerBase: [115, 190, 2400]
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 2.0
+  burstAlpha: 0.55
+  color: [255, 200, 90]

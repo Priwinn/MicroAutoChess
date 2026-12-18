@@ -1,0 +1,27 @@
+name: Bass Lancer
+symbol: BL
+roles:
+  - tank
+shopOrder: 83
+baseStats:
+  health: 1400
+  basicAD: 50
+  ad: 100
+  spellPower: 100
+  defense: 65
+  resistance: 65
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 100
+  baseAttackSpeed: 0.70
+  baseMoveSpeed: 2.5
+  initialMana: 40
+  spellName: rhythm_blaster
+traits:
+  - velvet_blues
+  - rhythm_keeper
+forms:
+  mounted:
+    spellName: brass_stampede
+rarity: LEGENDARY

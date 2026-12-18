@@ -1,0 +1,38 @@
+name: Volt Drake
+symbol: VD
+roles:
+  - tank
+shopOrder: 80
+baseStats:
+  health: 1000
+  basicAD: 55
+  ad: 100
+  spellPower: 100
+  defense: 60
+  resistance: 60
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 100
+  baseAttackSpeed: 0.65
+  baseMoveSpeed: 2.5
+  initialMana: 40
+  spellName: drake_aegis
+traits:
+  - volt_spark
+  - frontline_growth
+forms:
+  dragon:
+    healthBonus: 250
+    attackSpeedBonus: 1.50
+    extraPassives:
+      - cause:
+          kind: BASIC_ATTACK_HIT
+          count: 3
+        effects:
+          - kind: DAMAGE_TARGET
+            target: ENEMIES_IN_AURA
+            auraRange: 1.5
+            damageType: MAGICAL
+            spellPowerBase: [100, 150, 3000]
+rarity: EPIC

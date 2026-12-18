@@ -1,0 +1,28 @@
+name: Ember Bear
+symbol: EB
+roles:
+  - tank
+shopOrder: 81
+baseStats:
+  health: 1000
+  basicAD: 50
+  ad: 100
+  spellPower: 100
+  defense: 50
+  resistance: 50
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 100
+  baseAttackSpeed: 0.65
+  baseMoveSpeed: 2.5
+  initialMana: 40
+  spellName: loyal_guard
+traits:
+  - volt_spark
+  - guard_core
+forms:
+  enraged:
+    healthBonus: 300
+    adBonus: 100
+rarity: RARE

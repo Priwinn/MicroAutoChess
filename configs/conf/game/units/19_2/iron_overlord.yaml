@@ -1,0 +1,42 @@
+name: Iron Overlord
+symbol: IO
+roles:
+  - fighter
+shopOrder: 84
+baseStats:
+  health: 1250
+  basicAD: 75
+  ad: 100
+  spellPower: 100
+  defense: 65
+  resistance: 65
+  range: 1
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 60
+  baseAttackSpeed: 0.50
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: doom_grasp
+traits:
+  - iron_metal
+forms:
+  ascended:
+    range: 2
+    omnivampBonus: 0.20
+    extraPassives:
+      - cause:
+          kind: BASIC_ATTACK
+        replaceBasicAttack: true
+        effects:
+          - kind: DAMAGE_TARGET
+            target: TARGET
+            damageType: MAGICAL
+            spellPowerBase: [315, 500, 3000]
+          - kind: DAMAGE_TARGET
+            target: ENEMIES_IN_AURA
+            auraRange: 2.0
+            excludePrimary: true
+            damageType: MAGICAL
+            spellPowerBase: [70, 105, 1500]
+rarity: LEGENDARY

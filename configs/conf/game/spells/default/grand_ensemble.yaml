@@ -1,0 +1,36 @@
+name: Grand Ensemble
+description: Summons 9 ensemble minions (each attacking 4 times) and knocks up all enemies for {stun_duration} seconds, splitting {damage} physical damage and {damage_2} magic damage among all enemies.
+spellDelaySecs: 0.35
+range: 4
+ranged: false
+target:
+  kind: SELF
+effects:
+  - kind: STUN
+    target: ALL_ENEMIES
+    durationSecs: 1.0
+  - kind: DAMAGE
+    target: ALL_ENEMIES
+    splitDamage: true
+    damageType: PHYSICAL
+    attackDamageBase: [550, 825, 2475]
+  - kind: DAMAGE
+    target: ALL_ENEMIES
+    splitDamage: true
+    damageType: MAGICAL
+    spellPowerBase: [650, 1000, 3000]
+  - kind: SUMMON_UNIT
+    target: CASTER
+    summonUnitType: ensemble_minion
+    summonCount: 9
+    summonMaxAttacks: 4
+    summonInheritOwnerStats: true
+    summonAdScale: [0.35, 0.55, 2.50]
+    summonNearTarget: true
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 3.5
+  burstAlpha: 0.60
+  color: [160, 80, 230]

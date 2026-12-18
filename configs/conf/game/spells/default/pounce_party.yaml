@@ -1,0 +1,28 @@
+name: Pounce Party
+description: Pounces 4 times across nearby enemies, dealing {damage} magic damage per pounce, increased by 40% each pounce. Shifts back to ranged form.
+spellDelaySecs: 0.2
+range: 2
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: BLINK_TO_TARGET
+    target: TARGET
+  - kind: DAMAGE
+    target: N_NEAREST_ENEMIES
+    maxTargets: 4
+    hitCount: 4
+    distributeAcrossTargets: true
+    damageIncreasePerHit: 0.40
+    damageType: MAGICAL
+    spellPowerBase: [140, 210, 2000]
+  - kind: SWITCH_FORM
+    target: CASTER
+    formKey: base
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: SOURCE
+  burstRadius: 1.6
+  burstAlpha: 0.55
+  color: [255, 130, 80]

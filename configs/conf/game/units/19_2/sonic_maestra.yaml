@@ -1,0 +1,25 @@
+name: Sonic Maestra
+symbol: SnM
+roles:
+  - specialist
+shopOrder: 85
+canAttack: false
+baseStats:
+  health: 1000
+  basicAD: 0
+  ad: 100
+  spellPower: 100
+  defense: 50
+  resistance: 50
+  range: 4
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 240
+  baseAttackSpeed: 0.80
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: sonic_encore
+traits:
+  - sound_director
+  - guest_feature
+rarity: LEGENDARY

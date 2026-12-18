@@ -1,0 +1,24 @@
+name: Plume Dancer
+symbol: PD
+roles:
+  - reaper
+shopOrder: 87
+baseStats:
+  health: 1450
+  basicAD: 65
+  ad: 100
+  spellPower: 100
+  defense: 80
+  resistance: 80
+  range: 2
+  critRate: 0.25
+  critDmg: 1.4
+  maxMana: 55
+  baseAttackSpeed: 0.90
+  baseMoveSpeed: 2.5
+  initialMana: 0
+  spellName: plume_flourish
+traits:
+  - star_quartet
+  - stage_dance
+rarity: LEGENDARY

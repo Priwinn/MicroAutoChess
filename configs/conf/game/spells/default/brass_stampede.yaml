@@ -1,0 +1,32 @@
+name: Brass Stampede
+description: Slams into the target for {damage} magic damage and splits {damage_2} magic damage among enemies within 2 hexes. Dismounts after slamming.
+spellDelaySecs: 0.25
+range: 2
+ranged: false
+target:
+  kind: CURRENT_TARGET
+effects:
+  - kind: BLINK_TO_TARGET
+    target: TARGET
+  - kind: DAMAGE
+    target: TARGET
+    damageType: MAGICAL
+    defenseRatio: [0.96, 1.44, 300.0]
+    resistanceRatio: [0.96, 1.44, 300.0]
+  - kind: DAMAGE
+    target: ENEMIES_IN_RANGE_OF_TARGET
+    radius: 2
+    splitDamage: true
+    damageType: MAGICAL
+    defenseRatio: [1.44, 2.16, 300.0]
+    resistanceRatio: [1.44, 2.16, 300.0]
+  - kind: SWITCH_FORM
+    target: CASTER
+    formKey: base
+visual:
+  projectile: false
+  showBurst: true
+  burstAnchor: TARGET
+  burstRadius: 2.2
+  burstAlpha: 0.60
+  color: [210, 120, 255]

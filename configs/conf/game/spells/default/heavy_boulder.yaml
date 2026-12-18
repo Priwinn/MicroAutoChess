@@ -1,5 +1,5 @@
 name: Heavy Boulder
-passiveDescription: Every 3rd attack throws a boulder dealing {passive_1} physical damage and granting stacking Attack Speed.
+passiveDescription: Every 3rd attack throws a boulder dealing {passive_1} physical damage and granting {passive_1_2} stacking Attack Speed.
 passives:
   - cause:
       kind: BASIC_ATTACK

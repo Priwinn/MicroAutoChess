@@ -15,6 +15,7 @@ effects:
     chainDamageReduction: 0.30
     minDamageRatio: 0.20
     chainAllowRepeat: true
+    chainPrioritizeLeastHit: true
 visual:
   projectile: true
   showBurst: true

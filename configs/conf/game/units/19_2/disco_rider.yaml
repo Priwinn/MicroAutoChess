@@ -21,4 +21,5 @@ baseStats:
 traits:
   - disco_ball
   - frontline_growth
+movementMode: BOUNCE_LINE
 rarity: LEGENDARY

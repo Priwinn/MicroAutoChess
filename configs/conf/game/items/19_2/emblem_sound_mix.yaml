@@ -1,0 +1,8 @@
+name: Sound Mix Emblem
+symbol: ESM
+description: Holder gains the Sound Mix trait.
+isSpecial: true
+grantsTrait: sound_mix
+bonuses:
+  - stat: HEALTH
+    value: 150

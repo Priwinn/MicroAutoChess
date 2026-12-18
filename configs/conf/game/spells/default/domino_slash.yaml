@@ -1,5 +1,5 @@
 name: Domino Slash
-passiveDescription: Every 4 takedowns, grants 2/2/20 gold.
+passiveDescription: A-Side: Every 4 takedowns, grants 2/2/20 gold. B-Side: Every 4 takedowns, grants 1/1/10 Player Health.
 description: Gains 30% Durability briefly and slashes the target for {damage} magic damage (+50% vs Tanks). Then blinks and throws a bomb splitting {damage_2} magic damage among enemies within 2 hexes.
 spellDelaySecs: 0.2
 range: 2
@@ -10,11 +10,21 @@ passives:
   - cause:
       kind: ON_KILL
       count: 4
+      forbidPlayerFlag: record_side_b
     effects:
       - kind: EMIT_META
         target: HOLDER
         metaKind: gold
         metaAmountByStar: [2, 2, 20]
+  - cause:
+      kind: ON_KILL
+      count: 4
+      requirePlayerFlag: record_side_b
+    effects:
+      - kind: EMIT_META
+        target: HOLDER
+        metaKind: player_hp
+        metaAmountByStar: [1, 1, 10]
 effects:
   - kind: STAT_BUFF
     target: CASTER

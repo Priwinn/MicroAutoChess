@@ -1,0 +1,8 @@
+name: Prism Edge Emblem
+symbol: EPE
+description: Holder gains the Prism Edge trait.
+isSpecial: true
+grantsTrait: prism_edge
+bonuses:
+  - stat: HEALTH
+    value: 150

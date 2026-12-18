@@ -1,0 +1,25 @@
+name: Record Contract
+symbol: RCt
+description: Consumable. Apply to an ally to grant +5% Damage Amp; their kills grant your Exec Titan +25 permanent Health.
+isConsumable: true
+consumeGrantTag: record_contract
+consumeForbidTag: record_contract
+consumeGrantEffects:
+  - cause:
+      kind: PASSIVE
+    effects:
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: DAMAGE_AMP
+        value: 0.05
+        maxStacks: 1
+        durationSecs: 0
+  - cause:
+      kind: ON_KILL
+    effects:
+      - kind: EMIT_META
+        target: HOLDER
+        metaKind: unit_stack
+        metaKey: "stat:health"
+        metaAmount: 25.0
+        metaTargetUnitType: exec_titan

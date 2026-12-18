@@ -1,0 +1,6 @@
+name: Record Flipper
+symbol: RFp
+description: Reusable toggle. Drag onto any ally to flip between A-Side (gold) and B-Side (player Health).
+isConsumable: true
+consumeKeepInInventory: true
+consumeToggleFlag: record_side_b

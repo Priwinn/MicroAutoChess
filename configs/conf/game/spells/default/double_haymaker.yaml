@@ -1,5 +1,5 @@
 name: Double Haymaker
-passiveDescription: Gains 30% bonus max Health from all sources.
+passiveDescription: Gains 30% bonus max Health from all sources. Bias Upgrade: Every 4 seconds, heals 4% max Health, increased by up to 100% based on missing Health.
 description: Heals self for {heal_amount}, then strikes the target twice for {damage} physical damage each.
 passives:
   - cause:
@@ -10,6 +10,18 @@ passives:
         stat: HEALTH
         value: 0.30
         isMultiplicative: true
+  - cause:
+      kind: EVERY_N_SECONDS
+      intervalSecs: 4.0
+      requireUnitTag: bias
+    effects:
+      - kind: HEAL_SELF
+        target: HOLDER
+        valuePct: 0.04
+      - kind: HEAL_SELF
+        target: HOLDER
+        valuePct: 0.04
+        useMissingHp: true
 spellDelaySecs: 0.2
 range: 1
 ranged: false

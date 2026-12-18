@@ -1,0 +1,8 @@
+name: Summer Band Emblem
+symbol: ESB
+description: Holder gains the Summer Band trait.
+isSpecial: true
+grantsTrait: summer_band
+bonuses:
+  - stat: HEALTH
+    value: 150

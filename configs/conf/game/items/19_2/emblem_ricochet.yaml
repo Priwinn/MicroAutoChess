@@ -1,0 +1,8 @@
+name: Ricochet Emblem
+symbol: ERI
+description: Holder gains the Ricochet trait.
+isSpecial: true
+grantsTrait: ricochet
+bonuses:
+  - stat: HEALTH
+    value: 150

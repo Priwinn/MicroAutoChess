@@ -1,0 +1,8 @@
+name: Stage Dance Emblem
+symbol: ESD
+description: Holder gains the Stage Dance trait.
+isSpecial: true
+grantsTrait: stage_dance
+bonuses:
+  - stat: HEALTH
+    value: 150

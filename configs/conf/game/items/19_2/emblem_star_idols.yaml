@@ -1,0 +1,8 @@
+name: Star Idols Emblem
+symbol: ESI
+description: Holder gains the Star Idols trait.
+isSpecial: true
+grantsTrait: star_idols
+bonuses:
+  - stat: HEALTH
+    value: 150

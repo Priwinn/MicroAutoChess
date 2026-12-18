@@ -1,140 +1,60 @@
 name: Steel Encore
+perMemberBonuses:
+  pit_brawler:
+    - stat: HEALTH
+      value: 75
+      scope: ALL_TEAM
+  reaper_shade:
+    - stat: AD
+      value: 7
+      scope: ALL_TEAM
+  echo_marksman:
+    - stat: CRIT_RATE
+      value: 0.10
+      scope: ALL_TEAM
+  bastion_bull:
+    - stat: DEFENSE
+      value: 8
+      scope: ALL_TEAM
+    - stat: RESISTANCE
+      value: 8
+      scope: ALL_TEAM
+  stage_luminary:
+    - stat: SPELL_POWER
+      value: 7
+      scope: ALL_TEAM
+  twin_blade:
+    - stat: LIFE_STEAL
+      value: 0.05
+      scope: ALL_TEAM
+  chakram_ace:
+    - stat: ATTACK_SPEED
+      value: 0.06
+      scope: ALL_TEAM
+  sonic_maestra:
+    - stat: HEAL_AMP
+      value: 0.05
+      scope: ALL_TEAM
+emblemBonuses:
+  - stat: DAMAGE_REDUCTION
+    value: 0.03
+    scope: ALL_TEAM
 breakpoints:
   - requiredCount: 1
-    bonuses:
-      - stat: HEALTH
-        value: 75
-        isMultiplicative: false
-        scope: ALL_TEAM
+    perMemberBonusMult: 1.0
   - requiredCount: 3
-    bonuses:
-      - stat: HEALTH
-        value: 100
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: AD
-        value: 7
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: SPELL_POWER
-        value: 7
-        isMultiplicative: false
-        scope: ALL_TEAM
-    specialEffects:
-      - scope: ALL_TEAM
-        grantDurationSecs: 0
-        cause:
-          kind: PASSIVE
-        effects:
-          - kind: GAIN_STAT
-            target: HOLDER
-            stat: CRIT_RATE
-            value: 0.1
-            maxStacks: 1
-            durationSecs: 0
+    perMemberBonusMult: 1.0
+    grantedSelectors:
+      - itemType: steel_bias
+        count: 1
   - requiredCount: 5
-    bonuses:
-      - stat: HEALTH
-        value: 125
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: AD
-        value: 12
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: SPELL_POWER
-        value: 12
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: DEFENSE
-        value: 8
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: RESISTANCE
-        value: 8
-        isMultiplicative: false
-        scope: ALL_TEAM
-    specialEffects:
-      - scope: ALL_TEAM
-        grantDurationSecs: 0
-        cause:
-          kind: PASSIVE
-        effects:
-          - kind: GAIN_STAT
-            target: HOLDER
-            stat: CRIT_RATE
-            value: 0.1
-            maxStacks: 1
-            durationSecs: 0
-      - scope: ALL_TEAM
-        grantDurationSecs: 0
-        cause:
-          kind: PASSIVE
-        effects:
-          - kind: GAIN_STAT
-            target: HOLDER
-            stat: LIFE_STEAL
-            value: 0.05
-            maxStacks: 1
-            durationSecs: 0
+    perMemberBonusMult: 1.0
+    grantedSelectors:
+      - itemType: steel_bias
+        count: 2
   - requiredCount: 7
-    bonuses:
-      - stat: HEALTH
-        value: 125
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: AD
-        value: 12
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: SPELL_POWER
-        value: 12
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: DEFENSE
-        value: 8
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: RESISTANCE
-        value: 8
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: HEALTH
-        value: 180
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
-      - stat: AD
-        value: 18
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
-      - stat: SPELL_POWER
-        value: 18
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
-      - stat: ATTACK_SPEED
-        value: 0.15
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
-    specialEffects:
-      - scope: TRAIT_OWNERS
-        grantDurationSecs: 0
-        cause:
-          kind: PASSIVE
-        effects:
-          - kind: GAIN_STAT
-            target: HOLDER
-            stat: CRIT_RATE
-            value: 0.15
-            maxStacks: 1
-            durationSecs: 0
-      - scope: TRAIT_OWNERS
-        grantDurationSecs: 0
-        cause:
-          kind: PASSIVE
-        effects:
-          - kind: GAIN_STAT
-            target: HOLDER
-            stat: LIFE_STEAL
-            value: 0.1
-            maxStacks: 1
-            durationSecs: 0
+    perMemberBonusMult: 1.0
+    perMemberOwnerExtraMult: 1.5
+    grantedSelectors:
+      - itemType: steel_bias
+        count: 2

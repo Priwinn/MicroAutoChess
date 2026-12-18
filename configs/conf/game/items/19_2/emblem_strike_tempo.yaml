@@ -1,0 +1,8 @@
+name: Strike Tempo Emblem
+symbol: EST
+description: Holder gains the Strike Tempo trait.
+isSpecial: true
+grantsTrait: strike_tempo
+bonuses:
+  - stat: HEALTH
+    value: 150

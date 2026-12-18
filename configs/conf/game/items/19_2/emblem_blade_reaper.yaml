@@ -1,0 +1,8 @@
+name: Blade Reaper Emblem
+symbol: EBR
+description: Holder gains the Blade Reaper trait.
+isSpecial: true
+grantsTrait: blade_reaper
+bonuses:
+  - stat: HEALTH
+    value: 150

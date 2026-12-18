@@ -1,0 +1,8 @@
+name: Heavy Chord Emblem
+symbol: EHC
+description: Holder gains the Heavy Chord trait.
+isSpecial: true
+grantsTrait: heavy_chord
+bonuses:
+  - stat: HEALTH
+    value: 150

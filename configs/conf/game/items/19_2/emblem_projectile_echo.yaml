@@ -1,0 +1,8 @@
+name: Projectile Echo Emblem
+symbol: EP1
+description: Holder gains the Projectile Echo trait.
+isSpecial: true
+grantsTrait: projectile_echo
+bonuses:
+  - stat: HEALTH
+    value: 150

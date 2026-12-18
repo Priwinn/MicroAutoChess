@@ -1,0 +1,8 @@
+name: Frontline Growth Emblem
+symbol: EFG
+description: Holder gains the Frontline Growth trait.
+isSpecial: true
+grantsTrait: frontline_growth
+bonuses:
+  - stat: HEALTH
+    value: 150

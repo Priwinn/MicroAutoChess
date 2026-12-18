@@ -1,0 +1,8 @@
+name: Virtuoso Emblem
+symbol: EVI
+description: Holder gains the Virtuoso trait.
+isSpecial: true
+grantsTrait: virtuoso
+bonuses:
+  - stat: HEALTH
+    value: 150

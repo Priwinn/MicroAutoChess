@@ -1,0 +1,8 @@
+name: Stage Lead Emblem
+symbol: ESL
+description: Holder gains the Stage Lead trait.
+isSpecial: true
+grantsTrait: stage_lead
+bonuses:
+  - stat: HEALTH
+    value: 150

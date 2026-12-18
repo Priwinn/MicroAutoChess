@@ -1,5 +1,5 @@
 name: Holo Beatdown
-description: Gains a {shield_amount} shield for {shield_duration} seconds and shields 2 nearby allies. Slams the target {hit_count} times for {damage} physical damage and {damage_2} physical damage to enemies within 2 hexes.
+description: Gains a {shield_amount} shield for {shield_duration} seconds and shields 2 nearby allies. Slams the target {hit_count} times for {damage} physical damage and {damage_2} physical damage to enemies within 2 hexes. Pulse Sync Upgrade: Slams 1 extra time and heals for 15% of damage dealt.
 spellDelaySecs: 0.2
 range: 2
 ranged: false
@@ -17,6 +17,7 @@ effects:
     durationSecs: 2.0
   - kind: DAMAGE
     target: TARGET
+    forbidTrait: pulse_sync
     damageType: PHYSICAL
     attackDamageBase: [130, 200, 1000]
     hitCount: 5
@@ -24,9 +25,26 @@ effects:
     target: ENEMIES_IN_RANGE_OF_TARGET
     radius: 2
     excludePrimary: true
+    forbidTrait: pulse_sync
     damageType: PHYSICAL
     attackDamageBase: [35, 55, 400]
     hitCount: 5
+  - kind: DAMAGE
+    target: TARGET
+    requireTrait: pulse_sync
+    damageType: PHYSICAL
+    attackDamageBase: [130, 200, 1000]
+    hitCount: 6
+    healPctOfDamage: 0.15
+  - kind: DAMAGE
+    target: ENEMIES_IN_RANGE_OF_TARGET
+    radius: 2
+    excludePrimary: true
+    requireTrait: pulse_sync
+    damageType: PHYSICAL
+    attackDamageBase: [35, 55, 400]
+    hitCount: 6
+    healPctOfDamage: 0.15
 visual:
   projectile: false
   showBurst: true

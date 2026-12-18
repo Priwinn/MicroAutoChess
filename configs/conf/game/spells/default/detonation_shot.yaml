@@ -1,5 +1,5 @@
 name: Detonation Shot
-description: Fires an explosive shot dealing {damage} physical damage to the target and {splash_damage} to adjacent enemies.
+description: Fires an explosive shot dealing {damage} physical damage to the target and {splash_damage} to adjacent enemies. Bias Upgrade: Detonation deals 25% bonus damage, and every 3rd cast also splashes enemies within 2 hexes.
 spellDelaySecs: 0.2
 range: 4
 ranged: true
@@ -12,6 +12,22 @@ effects:
     attackDamageBase: [190, 285, 440]
     spellPowerBase: [30, 45, 70]
     splashRatio: 0.33
+  - kind: DAMAGE
+    target: TARGET
+    requireUnitTag: bias
+    damageType: PHYSICAL
+    attackDamageBase: [47.5, 71.25, 110]
+    spellPowerBase: [7.5, 11.25, 17.5]
+    splashRatio: 0.33
+  - kind: DAMAGE
+    target: ENEMIES_IN_RANGE_OF_TARGET
+    radius: 2
+    excludePrimary: true
+    everyNthCast: 3
+    requireUnitTag: bias
+    damageType: PHYSICAL
+    attackDamageBase: [63, 94, 145]
+    spellPowerBase: [10, 15, 23]
 visual:
   projectile: true
   showBurst: true

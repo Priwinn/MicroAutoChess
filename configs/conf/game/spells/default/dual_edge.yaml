@@ -1,6 +1,6 @@
 name: Dual Edge
 passiveDescription: Basic attacks and ability damage scale with AD or SP (whichever is higher), dealing matching physical or magic damage.
-description: Rapidly strikes up to 3 nearby enemies {hit_count} times for {damage} adaptive damage each, then slashes the target for {damage_2} adaptive damage.
+description: Rapidly strikes up to 3 nearby enemies {hit_count} times for {damage} adaptive damage each, then slashes the target for {damage_2} adaptive damage. Bias Upgrade: Strikes 2 more times and ignores 30% of Armor and Magic Resist.
 passives:
   - cause:
       kind: PASSIVE
@@ -20,14 +20,33 @@ effects:
   - kind: DAMAGE
     target: N_NEAREST_ENEMIES
     maxTargets: 3
+    forbidUnitTag: bias
     adaptiveHigherStat: true
     adaptiveBase: [42, 63, 350]
     hitCount: [10, 10, 30]
     distributeAcrossTargets: true
   - kind: DAMAGE
     target: TARGET
+    forbidUnitTag: bias
     adaptiveHigherStat: true
     adaptiveBase: [235, 350, 1500]
+  - kind: DAMAGE
+    target: N_NEAREST_ENEMIES
+    maxTargets: 3
+    requireUnitTag: bias
+    adaptiveHigherStat: true
+    adaptiveBase: [42, 63, 350]
+    hitCount: [12, 12, 32]
+    distributeAcrossTargets: true
+    armorPenPct: 0.30
+    mrPenPct: 0.30
+  - kind: DAMAGE
+    target: TARGET
+    requireUnitTag: bias
+    adaptiveHigherStat: true
+    adaptiveBase: [235, 350, 1500]
+    armorPenPct: 0.30
+    mrPenPct: 0.30
 visual:
   projectile: false
   showBurst: true

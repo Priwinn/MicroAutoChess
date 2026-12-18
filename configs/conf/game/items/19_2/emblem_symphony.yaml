@@ -1,0 +1,8 @@
+name: Symphony Emblem
+symbol: ESY
+description: Holder gains the Symphony trait.
+isSpecial: true
+grantsTrait: symphony
+bonuses:
+  - stat: HEALTH
+    value: 150

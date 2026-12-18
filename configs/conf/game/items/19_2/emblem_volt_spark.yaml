@@ -1,0 +1,8 @@
+name: Volt Spark Emblem
+symbol: EVS
+description: Holder gains the Volt Spark trait.
+isSpecial: true
+grantsTrait: volt_spark
+bonuses:
+  - stat: HEALTH
+    value: 150

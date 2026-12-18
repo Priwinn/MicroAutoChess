@@ -1,0 +1,8 @@
+name: Chart Topper Emblem
+symbol: ECT
+description: Holder gains the Chart Topper trait.
+isSpecial: true
+grantsTrait: chart_topper
+bonuses:
+  - stat: HEALTH
+    value: 150

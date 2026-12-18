@@ -1,0 +1,8 @@
+name: Steel Encore Emblem
+symbol: ESE
+description: Holder gains the Steel Encore trait.
+isSpecial: true
+grantsTrait: steel_encore
+bonuses:
+  - stat: HEALTH
+    value: 150

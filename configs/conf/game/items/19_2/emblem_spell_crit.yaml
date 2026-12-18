@@ -1,0 +1,8 @@
+name: Spell Critical Emblem
+symbol: ESC
+description: Holder gains the Spell Critical trait.
+isSpecial: true
+grantsTrait: spell_crit
+bonuses:
+  - stat: HEALTH
+    value: 150

@@ -1,0 +1,9 @@
+name: Steel Bias
+symbol: BiS
+description: Reusable selector. Drag onto a Steel Encore ally to empower their ability. Re-assign anytime; removed if the breakpoint is lost.
+isConsumable: true
+consumeKeepInInventory: true
+consumeRequireTrait: steel_encore
+selectorGroup: bias
+consumeGrantTag: bias
+consumeForbidTag: bias

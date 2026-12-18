@@ -1,0 +1,8 @@
+name: Spell Focus Emblem
+symbol: ESF
+description: Holder gains the Spell Focus trait.
+isSpecial: true
+grantsTrait: spell_focus
+bonuses:
+  - stat: HEALTH
+    value: 150

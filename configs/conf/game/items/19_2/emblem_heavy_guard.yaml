@@ -1,0 +1,8 @@
+name: Heavy Guard Emblem
+symbol: EHG
+description: Holder gains the Heavy Guard trait.
+isSpecial: true
+grantsTrait: heavy_guard
+bonuses:
+  - stat: HEALTH
+    value: 150

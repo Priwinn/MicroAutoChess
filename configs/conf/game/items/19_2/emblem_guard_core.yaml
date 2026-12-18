@@ -1,0 +1,8 @@
+name: Guard Core Emblem
+symbol: EGC
+description: Holder gains the Guard Core trait.
+isSpecial: true
+grantsTrait: guard_core
+bonuses:
+  - stat: HEALTH
+    value: 150

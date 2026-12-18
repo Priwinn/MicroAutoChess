@@ -1,5 +1,5 @@
 name: Rowdy Brew
-description: For 5 seconds, restores {grant_1} Health per second and deals bonus magic damage on attack.
+description: For 5 seconds, restores {grant_1} Health per second and deals bonus magic damage on attack. At 3+ Star Idols, increases both effects by 12%.
 spellDelaySecs: 0.2
 range: 1
 ranged: false
@@ -26,6 +26,28 @@ effects:
             damageType: MAGICAL
             maxHealthRatio: 0.06
             spellPowerBase: [60, 66, 74]
+  - kind: GRANT_CAUSE_EFFECTS
+    target: CASTER
+    requireTrait: star_idols
+    requireTraitTier: 3
+    durationSecs: 5.0
+    specialEffects:
+      - cause:
+          kind: EVERY_N_SECONDS
+          intervalSecs: 1.0
+        effects:
+          - kind: HEAL_SELF
+            target: HOLDER
+            valuePct: 0.0024
+            spellPowerBase: [7, 8, 9]
+      - cause:
+          kind: BASIC_ATTACK_HIT
+        effects:
+          - kind: DAMAGE_TARGET
+            target: TARGET
+            damageType: MAGICAL
+            maxHealthRatio: 0.0072
+            spellPowerBase: [7, 8, 9]
 visual:
   projectile: false
   showBurst: true

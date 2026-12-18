@@ -1,0 +1,8 @@
+name: Guest Feature Emblem
+symbol: EGF
+description: Holder gains the Guest Feature trait.
+isSpecial: true
+grantsTrait: guest_feature
+bonuses:
+  - stat: HEALTH
+    value: 150

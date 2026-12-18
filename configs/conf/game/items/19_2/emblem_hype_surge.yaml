@@ -1,0 +1,8 @@
+name: Hype Surge Emblem
+symbol: EHS
+description: Holder gains the Hype Surge trait.
+isSpecial: true
+grantsTrait: hype_surge
+bonuses:
+  - stat: HEALTH
+    value: 150

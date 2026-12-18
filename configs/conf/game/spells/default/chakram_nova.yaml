@@ -1,5 +1,5 @@
 name: Chakram Nova
-passiveDescription: Gains a Chakram every 4 attacks (up to 15). Attacks deal {passive_2} bonus physical damage per Chakram. At 15 Chakrams, gains bonus AD and infinite range.
+passiveDescription: Gains a Chakram every 4 attacks (up to 15). Attacks deal {passive_2} bonus physical damage per Chakram. At 15 Chakrams, gains bonus AD and infinite range. Bias Upgrade: Starts combat with 5 Chakrams.
 description: Fires bolts at the 3 nearest enemies dealing {damage} physical damage, then splits into 16 bolts dealing {damage_2} physical damage across enemies, and gains 75% Attack Speed for 4 seconds.
 passives:
   - cause:
@@ -29,6 +29,41 @@ passives:
         damageType: PHYSICAL
         attackDamageBase: [9, 14, 200]
         scaleByStackKey: chakram
+  - cause:
+      kind: COMBAT_START
+      requireUnitTag: bias
+    oncePerCombat: true
+    effects:
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: HEALTH
+        value: 0.0
+        stackKey: chakram
+        maxStacks: 15
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: HEALTH
+        value: 0.0
+        stackKey: chakram
+        maxStacks: 15
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: HEALTH
+        value: 0.0
+        stackKey: chakram
+        maxStacks: 15
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: HEALTH
+        value: 0.0
+        stackKey: chakram
+        maxStacks: 15
+      - kind: GAIN_STAT
+        target: HOLDER
+        stat: HEALTH
+        value: 0.0
+        stackKey: chakram
+        maxStacks: 15
 spellDelaySecs: 0.2
 range: 5
 ranged: true

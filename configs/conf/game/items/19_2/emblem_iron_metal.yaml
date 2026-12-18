@@ -1,0 +1,8 @@
+name: Iron Metal Emblem
+symbol: EIM
+description: Holder gains the Iron Metal trait.
+isSpecial: true
+grantsTrait: iron_metal
+bonuses:
+  - stat: HEALTH
+    value: 150

@@ -1,0 +1,8 @@
+name: Velvet Blues Emblem
+symbol: EVB
+description: Holder gains the Velvet Blues trait.
+isSpecial: true
+grantsTrait: velvet_blues
+bonuses:
+  - stat: HEALTH
+    value: 150

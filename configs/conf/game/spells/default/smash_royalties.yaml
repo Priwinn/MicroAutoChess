@@ -19,6 +19,7 @@ effects:
     target: CASTER
     metaKind: unit_stack
     metaKey: fame
+    metaRequirePvp: true
     metaAmount: 3.0
     metaPerGoldStep: 10
     metaMaxGoldSteps: 7

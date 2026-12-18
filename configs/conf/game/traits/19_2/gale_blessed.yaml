@@ -7,6 +7,7 @@ breakpoints:
         grantDurationSecs: 0
         cause:
           kind: COMBAT_START
+          requireHolderStrongest: true
         effects:
           - kind: APPLY_STATUS
             target: ENEMIES_IN_LINE

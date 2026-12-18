@@ -28,6 +28,7 @@ passives:
   - cause:
       kind: ALLY_DIED
       unitType: pyro_fan
+      requireStrongestTarget: true
     oncePerCombat: true
     effects:
       - kind: SWITCH_FORM

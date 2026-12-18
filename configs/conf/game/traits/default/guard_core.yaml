@@ -1,4 +1,5 @@
 name: Guard Core
+requireLivingOwner: true
 breakpoints:
   - requiredCount: 2
     bonuses:

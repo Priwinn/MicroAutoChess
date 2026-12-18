@@ -21,6 +21,7 @@ effects:
     spellPowerBase: [80, 120, 500]
   - kind: SWITCH_FORM
     target: CASTER
+    requireHpAbovePct: 0.75
     formKey: cougar
 visual:
   projectile: true

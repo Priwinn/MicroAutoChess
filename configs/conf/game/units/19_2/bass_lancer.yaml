@@ -23,5 +23,6 @@ traits:
   - rhythm_keeper
 forms:
   mounted:
+    maxManaBonus: -45
     spellName: brass_stampede
 rarity: LEGENDARY

@@ -16,9 +16,6 @@ effects:
     summonCount: 3
     summonDurationSecs: 4.0
     summonInheritOwnerStats: true
-  - kind: SWITCH_FORM
-    target: CASTER
-    formKey: mounted
 visual:
   projectile: false
   showBurst: true

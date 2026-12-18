@@ -20,9 +20,6 @@ effects:
     damageType: MAGICAL
     defenseRatio: [1.44, 2.16, 300.0]
     resistanceRatio: [1.44, 2.16, 300.0]
-  - kind: SWITCH_FORM
-    target: CASTER
-    formKey: base
 visual:
   projectile: false
   showBurst: true

@@ -2,12 +2,28 @@ name: Maestro
 isUnique: true
 breakpoints:
   - requiredCount: 1
-    bonuses:
-      - stat: SPELL_POWER
-        value: 10
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: SPELL_POWER
-        value: 10
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
+    specialEffects:
+      - scope: ALL_TEAM
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: SPELL_POWER
+            value: 3.0
+            maxStacks: 1
+            durationSecs: 0
+            scaleByPlayerCounter: composer_instruments
+      - scope: TRAIT_OWNERS
+        grantDurationSecs: 0
+        cause:
+          kind: PASSIVE
+        effects:
+          - kind: GAIN_STAT
+            target: HOLDER
+            stat: SPELL_POWER
+            value: 3.0
+            maxStacks: 1
+            durationSecs: 0
+            scaleByPlayerCounter: composer_instruments

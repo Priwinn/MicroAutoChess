@@ -2,6 +2,7 @@ name: Sound Director
 isUnique: true
 breakpoints:
   - requiredCount: 1
+    grantChoiceId: sound_director_band
     specialEffects:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0

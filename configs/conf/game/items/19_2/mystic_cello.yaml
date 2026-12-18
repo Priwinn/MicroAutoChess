@@ -1,0 +1,11 @@
+name: Mystic Cello
+symbol: MCl
+description: Unique Maestro instrument (5-cost). Grants +3% SP to your team (+6% to Discord Mage). Collect all 5 to help unlock Void Conductor.
+isSpecial: true
+shopRarity: LEGENDARY
+shopCost: 5
+shopWeight: 12.0
+shopRequireTrait: maestro
+shopUnique: true
+shopCounterKey: composer_instruments
+shopKeepInInventory: false

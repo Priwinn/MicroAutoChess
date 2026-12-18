@@ -3,6 +3,9 @@ rewardTrack:
   counterKey: bling
   onWinDelta: 15
   winLossForbidFlag: record_side_b
+  altSideOnLossDelta: 20.0
+  altSideLossStreakBonus: 4.0
+  altSideWinPctDecay: 0.20
   thresholds:
     - value: 50
       gold: 6
@@ -43,21 +46,6 @@ breakpoints:
             metaKind: player_counter
             metaKey: bling
             metaAmount: 2
-            metaRequirePvp: true
-      - scope: TRAIT_OWNERS
-        grantDurationSecs: 0
-        oncePerCombat: true
-        cause:
-          kind: COMBAT_START
-          requirePlayerFlag: record_side_b
-          teamLimitKey: prism_edge_bside
-          teamLimit: 1
-        effects:
-          - kind: EMIT_META
-            target: HOLDER
-            metaKind: player_counter
-            metaKey: bling
-            metaAmount: 10
             metaRequirePvp: true
   - requiredCount: 5
     specialEffects:

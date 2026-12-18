@@ -1,0 +1,11 @@
+name: Mystic Flute
+symbol: MF
+description: Unique Maestro instrument (1-cost). Grants +3% SP to your team (+6% to Discord Mage). Collect all 5 to help unlock Void Conductor.
+isSpecial: true
+shopRarity: COMMON
+shopCost: 1
+shopWeight: 30.0
+shopRequireTrait: maestro
+shopUnique: true
+shopCounterKey: composer_instruments
+shopKeepInInventory: false

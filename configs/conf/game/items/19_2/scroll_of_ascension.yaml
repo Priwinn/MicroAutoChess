@@ -1,0 +1,10 @@
+name: Scroll of Ascension
+symbol: ScA
+description: Special Wind Scroll. Raises your maximum player level to 11 while equipped.
+isSpecial: true
+grantsMaxLevel: 1
+bonuses:
+  - stat: AD
+    value: 25
+  - stat: SPELL_POWER
+    value: 25

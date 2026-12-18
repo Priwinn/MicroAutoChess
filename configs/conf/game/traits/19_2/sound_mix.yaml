@@ -1,80 +1,11 @@
 name: Sound Mix
 breakpoints:
   - requiredCount: 2
-    bonuses:
-      - stat: AD
-        value: 5.0
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: SPELL_POWER
-        value: 5.0
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: DEFENSE
-        value: 5.0
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: AD
-        value: 5.0
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
-      - stat: SPELL_POWER
-        value: 5.0
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
-      - stat: DEFENSE
-        value: 5.0
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
+    mixerBudget: 10
+    mixerMult: 1.0
   - requiredCount: 3
-    bonuses:
-      - stat: AD
-        value: 8.0
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: SPELL_POWER
-        value: 8.0
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: DEFENSE
-        value: 8.0
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: AD
-        value: 8.0
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
-      - stat: SPELL_POWER
-        value: 8.0
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
-      - stat: DEFENSE
-        value: 8.0
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
+    mixerBudget: 16
+    mixerMult: 1.0
   - requiredCount: 4
-    bonuses:
-      - stat: AD
-        value: 13.5
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: SPELL_POWER
-        value: 13.5
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: DEFENSE
-        value: 13.5
-        isMultiplicative: false
-        scope: ALL_TEAM
-      - stat: AD
-        value: 13.5
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
-      - stat: SPELL_POWER
-        value: 13.5
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
-      - stat: DEFENSE
-        value: 13.5
-        isMultiplicative: false
-        scope: TRAIT_OWNERS
+    mixerBudget: 18
+    mixerMult: 1.5

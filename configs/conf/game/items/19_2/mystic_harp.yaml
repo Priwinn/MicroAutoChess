@@ -1,0 +1,11 @@
+name: Mystic Harp
+symbol: MHp
+description: Unique Maestro instrument (4-cost). Grants +3% SP to your team (+6% to Discord Mage). Collect all 5 to help unlock Void Conductor.
+isSpecial: true
+shopRarity: EPIC
+shopCost: 4
+shopWeight: 15.0
+shopRequireTrait: maestro
+shopUnique: true
+shopCounterKey: composer_instruments
+shopKeepInInventory: false

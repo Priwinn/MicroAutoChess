@@ -1,8 +1,8 @@
 name: Stage Lead
 breakpoints:
   - requiredCount: 2
-    grantedTokens:
-      - unitType: spotlight_hex
+    grantedHexOverlays:
+      - tag: spotlight_hex
         count: 1
         placement: RANDOM_BACK_CORNER
     specialEffects:
@@ -10,7 +10,7 @@ breakpoints:
         grantDurationSecs: 0
         cause:
           kind: COMBAT_START
-          requireAdjacentUnitType: spotlight_hex
+          requireOnHexTag: spotlight_hex
         effects:
           - kind: GAIN_STAT
             target: HOLDER
@@ -29,7 +29,7 @@ breakpoints:
         cause:
           kind: EVERY_N_SECONDS
           intervalSecs: 5.0
-          requireAdjacentUnitType: spotlight_hex
+          requireOnHexTag: spotlight_hex
         effects:
           - kind: GAIN_STAT
             target: HOLDER
@@ -44,8 +44,8 @@ breakpoints:
             maxStacks: 20
             durationSecs: 0
   - requiredCount: 3
-    grantedTokens:
-      - unitType: spotlight_hex
+    grantedHexOverlays:
+      - tag: spotlight_hex
         count: 1
         placement: RANDOM_BACK_CORNER
     specialEffects:
@@ -53,7 +53,7 @@ breakpoints:
         grantDurationSecs: 0
         cause:
           kind: COMBAT_START
-          requireAdjacentUnitType: spotlight_hex
+          requireOnHexTag: spotlight_hex
         effects:
           - kind: GAIN_STAT
             target: HOLDER
@@ -75,7 +75,7 @@ breakpoints:
         cause:
           kind: EVERY_N_SECONDS
           intervalSecs: 5.0
-          requireAdjacentUnitType: spotlight_hex
+          requireOnHexTag: spotlight_hex
         effects:
           - kind: GAIN_STAT
             target: HOLDER
@@ -93,8 +93,8 @@ breakpoints:
             target: HOLDER
             value: 8
   - requiredCount: 4
-    grantedTokens:
-      - unitType: spotlight_hex
+    grantedHexOverlays:
+      - tag: spotlight_hex
         count: 1
         placement: RANDOM_BACK_CORNER
     specialEffects:
@@ -102,7 +102,7 @@ breakpoints:
         grantDurationSecs: 0
         cause:
           kind: COMBAT_START
-          requireAdjacentUnitType: spotlight_hex
+          requireOnHexTag: spotlight_hex
           teamLimitKey: stage_lead_gold_0
           teamLimit: 1
         effects:
@@ -114,7 +114,7 @@ breakpoints:
         grantDurationSecs: 0
         cause:
           kind: COMBAT_START
-          requireAdjacentUnitType: spotlight_hex
+          requireOnHexTag: spotlight_hex
         effects:
           - kind: GAIN_STAT
             target: HOLDER
@@ -136,7 +136,7 @@ breakpoints:
         cause:
           kind: EVERY_N_SECONDS
           intervalSecs: 5.0
-          requireAdjacentUnitType: spotlight_hex
+          requireOnHexTag: spotlight_hex
         effects:
           - kind: GAIN_STAT
             target: HOLDER

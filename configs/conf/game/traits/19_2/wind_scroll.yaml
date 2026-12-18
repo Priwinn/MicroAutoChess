@@ -114,6 +114,7 @@ breakpoints:
             isMultiplicative: true
             scaleByPlayerLevel: true
   - requiredCount: 4
+    grantChoiceId: wind_scroll_4
     specialEffects:
       - scope: TRAIT_OWNERS
         grantDurationSecs: 0

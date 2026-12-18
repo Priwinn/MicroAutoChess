@@ -1,0 +1,11 @@
+name: Mystic Lute
+symbol: ML
+description: Unique Maestro instrument (2-cost). Grants +3% SP to your team (+6% to Discord Mage). Collect all 5 to help unlock Void Conductor.
+isSpecial: true
+shopRarity: UNCOMMON
+shopCost: 2
+shopWeight: 25.0
+shopRequireTrait: maestro
+shopUnique: true
+shopCounterKey: composer_instruments
+shopKeepInInventory: false

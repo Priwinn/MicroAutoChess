@@ -1,0 +1,13 @@
+name: Scroll of Tempest
+symbol: ScT
+description: Special Wind Scroll granting massive offensive and defensive stats.
+isSpecial: true
+bonuses:
+  - stat: AD
+    value: 35
+  - stat: SPELL_POWER
+    value: 35
+  - stat: ATTACK_SPEED
+    value: 0.25
+  - stat: HEALTH
+    value: 250

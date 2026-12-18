@@ -867,8 +867,35 @@ fn trait_display_name(t: microautochess::traits::TraitType, params: &GameParams)
         .to_string()
 }
 
+/// Concise ASCII unlock status badge for unlockable units (`Some(("[LOCKED]", true))` or
+/// `Some(("[UNLOCKED]", false))`), returning `None` for non-unlockable units.
+fn unit_lock_badge(
+    params: &GameParams,
+    ut: UnitType,
+    unlocked: &std::collections::BTreeSet<UnitType>,
+) -> Option<(&'static str, bool)> {
+    if params.units.get(&ut).map(|e| e.unlockable).unwrap_or(false) {
+        if unlocked.contains(&ut) {
+            Some(("[UNLOCKED]", false))
+        } else {
+            Some(("[LOCKED]", true))
+        }
+    } else {
+        None
+    }
+}
+
 /// C# spawn-button label: display name, `{cost}g`, then one line per trait.
+#[cfg(test)]
 fn shop_slot_label(slot: &microautochess::dto::ShopSlotSnapshot, params: &GameParams) -> String {
+    shop_slot_label_with_unlocks(slot, params, None)
+}
+
+fn shop_slot_label_with_unlocks(
+    slot: &microautochess::dto::ShopSlotSnapshot,
+    params: &GameParams,
+    unlocked: Option<&std::collections::BTreeSet<UnitType>>,
+) -> String {
     if slot.is_empty {
         return "—".to_string();
     }
@@ -877,14 +904,21 @@ fn shop_slot_label(slot: &microautochess::dto::ShopSlotSnapshot, params: &GamePa
         return format!("{name}\n{}g\n[Item]", slot.cost);
     }
     let raw = slot.unit_type.as_deref().unwrap_or("?");
-    let (name, traits) = match parse_unit_type(raw, params) {
-        Some(ut) => (
-            display_name_for(ut, params).to_string(),
-            microautochess::unit::Unit::get_traits(ut, Some(params)),
-        ),
-        None => (raw.to_string(), Vec::new()),
+    let (name, traits, lock_suffix) = match parse_unit_type(raw, params) {
+        Some(ut) => {
+            let suffix = unlocked
+                .and_then(|u| unit_lock_badge(params, ut, u))
+                .and_then(|(_, locked)| if locked { Some(" [L]") } else { None })
+                .unwrap_or("");
+            (
+                display_name_for(ut, params).to_string(),
+                microautochess::unit::Unit::get_traits(ut, Some(params)),
+                suffix,
+            )
+        }
+        None => (raw.to_string(), Vec::new(), ""),
     };
-    let mut label = format!("{name}\n{}g", slot.cost);
+    let mut label = format!("{name}{lock_suffix}\n{}g", slot.cost);
     for t in traits {
         label.push('\n');
         label.push_str(&trait_display_name(t, params));
@@ -2177,6 +2211,12 @@ impl PvPUi {
                         ui.add_space(desired_left - cur_x);
                     }
                     let bench_count = obs.bench.iter().filter(|b| b.is_some()).count();
+                    let unlocked_for_shop = {
+                        let mgr_rc = self.manager();
+                        let mgr = mgr_rc.borrow();
+                        mgr.try_get_player(control_seat)
+                            .map(|p| p.borrow().unlocked_units.clone())
+                    };
                     for slot in &obs.shop {
                         // Bench full: still enabled when clicking buys enough
                         // copies to complete a star-up (auto-buys all needed).
@@ -2193,7 +2233,7 @@ impl PvPUi {
                             && !slot.is_empty
                             && obs.gold >= slot.cost
                             && (slot.item_type.is_some() || bench_count < bench_size as usize || starup_ok);
-                        let label = shop_slot_label(slot, &params);
+                        let label = shop_slot_label_with_unlocks(slot, &params, unlocked_for_shop.as_ref());
                         if ui
                             .add_enabled(enabled, egui::Button::new(label).min_size(btn_size))
                             .clicked()
@@ -2714,11 +2754,27 @@ impl PvPUi {
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     if let Some(unit) = self.pinned.clone() {
-                        let params = self.manager().borrow().params.clone();
+                        let (params, unlocked_set) = {
+                            let mgr_rc = self.manager();
+                            let mgr = mgr_rc.borrow();
+                            let u_set = mgr
+                                .try_get_player(self.view_seat)
+                                .map(|p| p.borrow().unlocked_units.clone())
+                                .unwrap_or_default();
+                            (mgr.params.clone(), u_set)
+                        };
                         let d = unit_detail_for(&params, &unit);
                         ui.horizontal(|ui| {
                             ui.heading(display_name_for(d.unit_type, &params));
                             ui.label(format!("Lv{} {:?}", d.level, d.rarity));
+                            if let Some((badge, locked)) = unit_lock_badge(&params, d.unit_type, &unlocked_set) {
+                                let col = if locked {
+                                    egui::Color32::from_rgb(240, 170, 80)
+                                } else {
+                                    egui::Color32::from_rgb(130, 210, 140)
+                                };
+                                ui.label(egui::RichText::new(badge).small().color(col));
+                            }
                         });
                         if !d.trait_names.is_empty() {
                             // Trait glyphs replace the name list; hover a
@@ -3271,7 +3327,18 @@ impl PvPUi {
                             draw_pointer_tooltip(ctx, "pvp_unit_item_tip", lines);
                         } else {
                         let d = unit_detail_for(&params, &u);
-                        let mut lines: Vec<String> = vec![display_name_for(d.unit_type, &params).to_string()];
+                        let unlocked_set = {
+                            let mgr_rc = self.manager();
+                            let mgr = mgr_rc.borrow();
+                            mgr.try_get_player(self.view_seat)
+                                .map(|p| p.borrow().unlocked_units.clone())
+                                .unwrap_or_default()
+                        };
+                        let title = match unit_lock_badge(&params, d.unit_type, &unlocked_set) {
+                            Some((badge, _)) => format!("{} {badge}", display_name_for(d.unit_type, &params)),
+                            None => display_name_for(d.unit_type, &params).to_string(),
+                        };
+                        let mut lines: Vec<String> = vec![title];
                         if !d.trait_names.is_empty() {
                             lines.push(d.trait_names.join(", "));
                         }

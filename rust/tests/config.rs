@@ -71,8 +71,10 @@ fn auto_battler_core_config_defaults() {
     assert_eq!(gp.shop_size, 5);
     assert_eq!(gp.bench_size, 9);
     assert_eq!(gp.pool_sizes[&UnitRarity::UNCOMMON], 25);
-    assert_eq!(gp.rarity_probabilities.len(), 10);
+    assert_eq!(gp.rarity_probabilities.len(), 11);
+    assert_eq!(gp.rarity_probabilities[6], vec![0.16, 0.30, 0.43, 0.10, 0.01]); // L7
     assert_eq!(gp.rarity_probabilities[7], vec![0.15, 0.20, 0.32, 0.30, 0.03]); // L8
+    assert_eq!(gp.rarity_probabilities[10], vec![0.01, 0.02, 0.12, 0.50, 0.35]); // L11
     assert_eq!(gp.max_level(), 10);
     assert_eq!(gp.xp_per_level[8], 68); // XP to go 8 -> 9
     // Carousel rounds: stage>=2 position 4 only.
@@ -394,7 +396,7 @@ fn staged_19_2_unit_roster_is_config_complete_and_isolated() {
         .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
         .collect();
 
-    assert_eq!(stems.len(), 101, "expected 101 staged 19_2 unit files (94 shoppable Wave 0-5 + 7 summon/token templates), got {}", stems.len());
+    assert_eq!(stems.len(), 100, "expected 100 staged 19_2 unit files (94 shoppable Wave 0-5 + 6 summon/token templates), got {}", stems.len());
 
     let gp = GameParams::default();
     let mut seen_symbols: HashSet<String> = gp
@@ -445,7 +447,7 @@ fn staged_19_2_unit_roster_is_config_complete_and_isolated() {
         );
     }
     assert_eq!(shoppable_count, 94, "expected 94 shoppable 19_2 units (Waves 0-5)");
-    assert_eq!(summon_template_count, 7, "expected 7 non-shoppable 19_2 summon/token templates");
+    assert_eq!(summon_template_count, 6, "expected 6 non-shoppable 19_2 summon/token templates");
 
     // Validate 3-letter symbols are accepted and 4-letter symbols are rejected.
     let mut ok = GameParams::default();
@@ -2373,5 +2375,186 @@ fn step3a_special_components_command_items_and_emblems_test() {
     assert!(
         (gc_u.borrow().get_spell_power() - (base_sp + 0.2 * res_with_emb)).abs() < 1e-4,
         "guard core emblem should add 20% Resistance as SP"
+    );
+}
+
+#[test]
+fn track_a_numbers_symbols_strongest_dmg_and_in_combat_only() {
+    use microautochess::bag::SharedUnitBag;
+    use microautochess::board::{Board, BoardKind};
+    use microautochess::combat::CombatEngine;
+    use microautochess::items::{Item, ItemType};
+    use microautochess::manager::PvPGameManager;
+    use microautochess::params::UnlockCondition;
+    use microautochess::player::Player;
+    use microautochess::traits::TraitType;
+    use microautochess::types::{PvPGamePhase, UnitRarity};
+    use microautochess::unit::Unit;
+    use std::cell::RefCell;
+
+    // 1. Shop odds L7 & L11 + level-11 rolling uses row index 10 (with 19_2 roster containing epic/legendary units).
+    let gp_default = Rc::new(GameParams::default());
+    gp_default.validate().unwrap();
+    assert_eq!(gp_default.rarity_probabilities.len(), 11);
+    assert_eq!(gp_default.rarity_probabilities[6], vec![0.16, 0.30, 0.43, 0.10, 0.01]);
+    assert_eq!(gp_default.rarity_probabilities[10], vec![0.01, 0.02, 0.12, 0.50, 0.35]);
+    assert_eq!(gp_default.max_level(), 10);
+
+    // 2. Gloom Mummy base attack speed fix.
+    let gp_raw = GameParams::with_roster_overlay("19_2").unwrap();
+    gp_raw.validate().unwrap();
+    let mut bag = SharedUnitBag::new(Rc::new(gp_raw.clone()), Some(42));
+    let mut high_cost = 0usize;
+    let total_draws = 500usize;
+    for _ in 0..total_draws {
+        let shop = bag.generate_shop(11, Team::TEAM_1, 1);
+        let u = &shop[0];
+        if matches!(u.borrow().rarity, UnitRarity::EPIC | UnitRarity::LEGENDARY) {
+            high_cost += 1;
+        }
+        bag.return_unit(u);
+    }
+    let ratio = high_cost as f64 / total_draws as f64;
+    assert!(
+        ratio > 0.70,
+        "level-11 shop rolling should use row 10 (85% epic+legendary), got {ratio:.3}"
+    );
+    let gm_as = gp_raw.units[&UnitType::new("gloom_mummy")].base_stats.base_attack_speed;
+    assert!((gm_as - 0.65).abs() < 1e-6, "gloom_mummy baseAttackSpeed should be 0.65, got {gm_as}");
+
+    // 3. Prism Edge B-Side reward track values (+22 loss, 0% win decay).
+    let pe_rt = gp_raw.trait_definitions[&TraitType::new("prism_edge")]
+        .reward_track
+        .as_ref()
+        .expect("prism_edge must have rewardTrack");
+    assert!((pe_rt.alt_side_on_loss_delta - 22.0).abs() < 1e-6);
+    assert!((pe_rt.alt_side_win_pct_decay - 0.0).abs() < 1e-6);
+
+    // 4. ZERO duplicate item symbols across all loaded items (default + 19_2) & mystic_horn is MyH.
+    assert_eq!(gp_raw.item_definitions[&ItemType::new("mystic_horn")].symbol, "MyH");
+    assert_eq!(gp_raw.item_definitions[&ItemType::new("mountainheart")].symbol, "MH");
+    for (label, items) in [
+        ("default", &gp_default.item_definitions),
+        ("19_2", &gp_raw.item_definitions),
+    ] {
+        let mut by_sym: std::collections::BTreeMap<String, Vec<String>> =
+            std::collections::BTreeMap::new();
+        for (it, def) in items {
+            assert!(
+                !def.symbol.trim().is_empty() && def.symbol.trim().chars().count() <= 3,
+                "{label} item {it:?} has invalid symbol '{}'",
+                def.symbol
+            );
+            by_sym.entry(def.symbol.clone()).or_default().push(it.as_str().to_string());
+        }
+        let dups: Vec<_> = by_sym.into_iter().filter(|(_, v)| v.len() > 1).collect();
+        assert!(dups.is_empty(), "{label} duplicate item symbols found: {dups:?}");
+    }
+
+    // 5. Legacy spotlight_hex.yaml unit removed.
+    assert!(!gp_raw.units.contains_key(&UnitType::new("spotlight_hex")));
+    assert!(!std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../configs/conf/game/units/19_2/spotlight_hex.yaml")
+        .exists());
+
+    // 6. Strongest-copy-only unit damage tracking (survives fork()).
+    let gp = Rc::new(gp_raw.clone());
+    let board = Rc::new(RefCell::new(Board::new(BoardKind::Hex, gp.board_size)));
+    let p1 = Player::new(1, Team::TEAM_1, gp.clone());
+    let p2 = Player::new(2, Team::TEAM_2, gp.clone());
+    let strong = Unit::new(UnitType::new("discord_mage"), UnitRarity::LEGENDARY, Team::TEAM_1, gp.clone());
+    strong.borrow_mut().placed_order = 10;
+    strong.borrow_mut().equipped_items.push(Rc::new(RefCell::new(Item::new(ItemType::new("ogre_belt")))));
+    let weak = Unit::new(UnitType::new("discord_mage"), UnitRarity::LEGENDARY, Team::TEAM_1, gp.clone());
+    weak.borrow_mut().placed_order = 5;
+    let dummy1 = Unit::new(UnitType::new("gloom_mummy"), UnitRarity::RARE, Team::TEAM_2, gp.clone());
+    let dummy2 = Unit::new(UnitType::new("gloom_mummy"), UnitRarity::RARE, Team::TEAM_2, gp.clone());
+    dummy1.borrow_mut().base_stats.health = 50000.0;
+    dummy2.borrow_mut().base_stats.health = 50000.0;
+    board.borrow_mut().players.insert(Team::TEAM_1, p1.clone());
+    board.borrow_mut().players.insert(Team::TEAM_2, p2.clone());
+    assert!(board.borrow_mut().place_board_unit(&strong, (0, 0)));
+    assert!(board.borrow_mut().place_board_unit(&weak, (1, 0)));
+    assert!(board.borrow_mut().place_board_unit(&dummy1, (0, 7)));
+    assert!(board.borrow_mut().place_board_unit(&dummy2, (1, 7)));
+    let mut engine = CombatEngine::new(board, p1, p2, Some(99), None, Some(gp.clone()));
+    for _ in 0..80 {
+        engine.execute_delayed_frame();
+        if engine.is_over() {
+            break;
+        }
+    }
+    let ut = UnitType::new("discord_mage");
+    let total_dm = engine.team_unit_damage_dealt.get(&(Team::TEAM_1, ut)).copied().unwrap_or(0.0);
+    let strongest_dm = engine
+        .team_strongest_unit_damage_dealt
+        .get(&(Team::TEAM_1, ut))
+        .copied()
+        .unwrap_or(0.0);
+    assert!(strongest_dm > 0.0, "strongest discord_mage must have dealt damage");
+    assert!(
+        total_dm > strongest_dm,
+        "two copies should sum higher than strongest-only ({total_dm} vs {strongest_dm})"
+    );
+    let mut forked = engine.fork();
+    let forked_strongest_before = forked
+        .team_strongest_unit_damage_dealt
+        .get(&(Team::TEAM_1, ut))
+        .copied()
+        .unwrap_or(0.0);
+    assert!((forked_strongest_before - strongest_dm).abs() < 1e-6);
+    for _ in 0..40 {
+        forked.execute_delayed_frame();
+        if forked.is_over() {
+            break;
+        }
+    }
+    let forked_strongest_after = forked
+        .team_strongest_unit_damage_dealt
+        .get(&(Team::TEAM_1, ut))
+        .copied()
+        .unwrap_or(0.0);
+    assert!(
+        forked_strongest_after >= forked_strongest_before,
+        "forked engine must preserve strongest-unit ID mapping"
+    );
+
+    // 7. inCombatOnly guard on UnlockCondition (prep fails, end-of-combat succeeds).
+    let mut gp_ic = gp_raw;
+    let test_ut = UnitType::new("ember_bear");
+    gp_ic.units.get_mut(&test_ut).unwrap().unlock_conditions = vec![UnlockCondition::FieldUnit {
+        unit_types: vec!["pyro_fan".into()],
+        min_star: 2,
+        min_items: 0,
+        in_combat_only: true,
+    }];
+    let yaml_cond = microautochess::yaml::parse_yaml_value(
+        "kind: FIELD_TRAIT_COUNT\ntraits: [star_idols]\nminCount: 3\ninCombatOnly: true\n",
+    )
+    .unwrap();
+    let parsed: UnlockCondition = serde_json::from_value(yaml_cond).unwrap();
+    assert!(matches!(
+        parsed,
+        UnlockCondition::FieldTraitCount { in_combat_only: true, .. }
+    ));
+
+    let gp_ic = Rc::new(gp_ic);
+    let mut mgr = PvPGameManager::new(2, Some(gp_ic.clone()), Some(11));
+    mgr.start_game();
+    mgr.phase = PvPGamePhase::PREPARATION;
+    let mp1 = mgr.get_player(1);
+    let mb1 = mgr.get_board(1);
+    let pyro = Unit::new(UnitType::new("pyro_fan"), UnitRarity::UNCOMMON, Team::TEAM_1, gp_ic);
+    pyro.borrow_mut().level = 2;
+    assert!(mb1.borrow_mut().place_board_unit(&pyro, (0, 2)));
+    mgr.evaluate_unlocks(1, false);
+    assert!(
+        !mp1.borrow().unlocked_units.contains(&test_ut),
+        "inCombatOnly condition must not unlock during prep"
+    );
+    mgr.evaluate_unlocks(1, true);
+    assert!(
+        mp1.borrow().unlocked_units.contains(&test_ut),
+        "inCombatOnly condition must unlock at end of combat"
     );
 }

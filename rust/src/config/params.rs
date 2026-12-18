@@ -129,14 +129,22 @@ pub enum UnlockCondition {
         min_count: i32,
         #[serde(default)]
         by_stars: bool,
+        #[serde(default)]
+        in_combat_only: bool,
     },
-    MinNonUniqueTraits { count: i32 },
+    MinNonUniqueTraits {
+        count: i32,
+        #[serde(default)]
+        in_combat_only: bool,
+    },
     FieldUnit {
         unit_types: Vec<String>,
         #[serde(default = "default_one")]
         min_star: i32,
         #[serde(default)]
         min_items: i32,
+        #[serde(default)]
+        in_combat_only: bool,
     },
     FieldUnitWithItems {
         #[serde(default)]
@@ -147,6 +155,8 @@ pub enum UnlockCondition {
         min_items: i32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         require_item_type: Option<String>,
+        #[serde(default)]
+        in_combat_only: bool,
     },
     MinEndCombatGold { gold: i32 },
     Streak {
@@ -154,6 +164,8 @@ pub enum UnlockCondition {
         min_win_streak: i32,
         #[serde(default)]
         min_loss_streak: i32,
+        #[serde(default)]
+        in_combat_only: bool,
     },
     PlayerCounterAtLeast { key: String, value: f64 },
     NotUnlocked { unit_type: String },
@@ -161,6 +173,8 @@ pub enum UnlockCondition {
         #[serde(default = "default_two")]
         rows: i32,
         count: i32,
+        #[serde(default)]
+        in_combat_only: bool,
     },
     EachCostAdjacentToToken {
         token_unit_type: String,

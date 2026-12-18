@@ -173,6 +173,10 @@ pub struct CombatEngine {
     /// Cumulative damage dealt this combat by team, by `(team, unit_type)`, and by `(team, trait_key)`.
     pub team_total_damage_dealt: HashMap<Team, f64>,
     pub team_unit_damage_dealt: HashMap<(Team, crate::types::UnitType), f64>,
+    /// Snapshot of the strongest non-summon unit ID per `(team, unit_type)` at combat start.
+    strongest_unit_ids: HashMap<(Team, crate::types::UnitType), i32>,
+    /// Cumulative damage dealt this combat by the strongest copy of each `(team, unit_type)`.
+    pub team_strongest_unit_damage_dealt: HashMap<(Team, crate::types::UnitType), f64>,
     pub team_trait_damage_dealt: HashMap<(Team, String), f64>,
     /// Cumulative enemy-seconds spent carrying a named mark, credited to the opposing team.
     pub team_mark_secs: HashMap<(Team, String), f64>,
@@ -298,6 +302,8 @@ impl CombatEngine {
             team_target_once_used: std::collections::HashSet::new(),
             team_total_damage_dealt: HashMap::new(),
             team_unit_damage_dealt: HashMap::new(),
+            strongest_unit_ids: HashMap::new(),
+            team_strongest_unit_damage_dealt: HashMap::new(),
             team_trait_damage_dealt: HashMap::new(),
             team_mark_secs: HashMap::new(),
             team_trait_casts: HashMap::new(),
@@ -313,6 +319,7 @@ impl CombatEngine {
             combat_won_fired: false,
         };
         engine.set_teams();
+        engine.snapshot_strongest_units();
         engine.apply_trait_bonuses();
         traits::apply_mixer_bonuses(&engine.player1);
         traits::apply_mixer_bonuses(&engine.player2);
@@ -385,6 +392,26 @@ impl CombatEngine {
                 let mut b = u.borrow_mut();
                 b.team = team;
                 b.combat_log = Some(log_weak.clone());
+            }
+        }
+    }
+
+    fn snapshot_strongest_units(&mut self) {
+        self.strongest_unit_ids.clear();
+        for (p, team) in [(&self.player1, Team::TEAM_1), (&self.player2, Team::TEAM_2)] {
+            let team_units = units_of(p);
+            let mut seen_types = std::collections::BTreeSet::new();
+            for u in &team_units {
+                let b = u.borrow();
+                if !b.is_summon && !b.is_placeable_token() {
+                    seen_types.insert(b.unit_type);
+                }
+            }
+            for ut in seen_types {
+                if let Some(strongest) = crate::unit::strongest_unit_of_type(&team_units, ut) {
+                    self.strongest_unit_ids
+                        .insert((team, ut), strongest.borrow().id);
+                }
             }
         }
     }
@@ -3035,12 +3062,18 @@ impl CombatEngine {
                         }
                         if let Some(s) = source {
                             if *damage > 0.0 {
-                                let (steam, sut) = {
+                                let (sid, steam, sut) = {
                                     let sb = s.borrow();
-                                    (sb.team, sb.unit_type)
+                                    (sb.id, sb.team, sb.unit_type)
                                 };
                                 *self.team_total_damage_dealt.entry(steam).or_insert(0.0) += *damage;
                                 *self.team_unit_damage_dealt.entry((steam, sut)).or_insert(0.0) += *damage;
+                                if self.strongest_unit_ids.get(&(steam, sut)) == Some(&sid) {
+                                    *self
+                                        .team_strongest_unit_damage_dealt
+                                        .entry((steam, sut))
+                                        .or_insert(0.0) += *damage;
+                                }
                                 for tt in crate::traits::unit_traits_with_items(s, self.params.as_deref()) {
                                     *self
                                         .team_trait_damage_dealt
@@ -4588,6 +4621,18 @@ impl CombatEngine {
         player_map.insert(Rc::as_ptr(&self.player2) as usize, p2c.clone());
         let board_c = self.board.borrow().clone_with_maps(&player_map, &mut unit_map, &mut item_map);
 
+        let mut strongest_id_map: HashMap<i32, i32> = HashMap::new();
+        for u in units_of(&self.player1).into_iter().chain(units_of(&self.player2)) {
+            if let Some(cu) = unit_map.get(&(Rc::as_ptr(&u) as usize)) {
+                strongest_id_map.insert(u.borrow().id, cu.borrow().id);
+            }
+        }
+        let strongest_unit_ids = self
+            .strongest_unit_ids
+            .iter()
+            .map(|(k, old_id)| (*k, strongest_id_map.get(old_id).copied().unwrap_or(*old_id)))
+            .collect();
+
         let mut fork = CombatEngine {
             board: Rc::new(RefCell::new(board_c)),
             player1: p1c,
@@ -4609,6 +4654,8 @@ impl CombatEngine {
             team_target_once_used: self.team_target_once_used.clone(),
             team_total_damage_dealt: self.team_total_damage_dealt.clone(),
             team_unit_damage_dealt: self.team_unit_damage_dealt.clone(),
+            strongest_unit_ids,
+            team_strongest_unit_damage_dealt: self.team_strongest_unit_damage_dealt.clone(),
             team_trait_damage_dealt: self.team_trait_damage_dealt.clone(),
             team_mark_secs: self.team_mark_secs.clone(),
             team_trait_casts: self.team_trait_casts.clone(),

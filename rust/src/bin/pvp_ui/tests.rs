@@ -441,3 +441,35 @@ fn symbol_fonts_scale_down_for_three_letter_symbols() {
     assert!(s3 >= 8.0);
     assert!(carousel_symbol_font_size("LM") > carousel_symbol_font_size("CHA"));
 }
+
+#[test]
+fn unit_lock_badge_and_shop_label_reflect_unlock_state() {
+    let params = GameParams::with_roster_overlay("19_2").unwrap();
+    let locked_ut = UnitType::new("ember_bear");
+    let open_ut = UnitType::new("gloom_mummy");
+    let mut unlocked = std::collections::BTreeSet::new();
+    assert_eq!(unit_lock_badge(&params, open_ut, &unlocked), None);
+    assert_eq!(unit_lock_badge(&params, locked_ut, &unlocked), Some(("[LOCKED]", true)));
+    let slot = microautochess::dto::ShopSlotSnapshot {
+        index: 0,
+        is_empty: false,
+        unit_type: Some("ember_bear".into()),
+        rarity: Some("RARE".into()),
+        level: 1,
+        cost: 3,
+        item_type: None,
+        item_name: None,
+    };
+    assert!(shop_slot_label_with_unlocks(&slot, &params, Some(&unlocked))
+        .lines()
+        .next()
+        .unwrap()
+        .ends_with(" [L]"));
+    unlocked.insert(locked_ut);
+    assert_eq!(unit_lock_badge(&params, locked_ut, &unlocked), Some(("[UNLOCKED]", false)));
+    assert!(!shop_slot_label_with_unlocks(&slot, &params, Some(&unlocked))
+        .lines()
+        .next()
+        .unwrap()
+        .ends_with(" [L]"));
+}

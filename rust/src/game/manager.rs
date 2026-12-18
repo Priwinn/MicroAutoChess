@@ -2134,7 +2134,7 @@ impl PvPGameManager {
             }
         }
         // Apply combat-to-match meta events back to the real non-ghost owning players.
-        let (meta_events, total_dmg, unit_dmg, mark_secs, trait_casts, trait_kills) = self
+        let (meta_events, total_dmg, unit_dmg, strongest_unit_dmg, mark_secs, trait_casts, trait_kills) = self
             .combat_engines
             .get_mut(&pairing.player1_id)
             .map(|e| {
@@ -2143,6 +2143,7 @@ impl PvPGameManager {
                     std::mem::take(&mut e.meta_events),
                     e.team_total_damage_dealt.clone(),
                     e.team_unit_damage_dealt.clone(),
+                    e.team_strongest_unit_damage_dealt.clone(),
                     e.team_mark_secs.clone(),
                     e.team_trait_casts.clone(),
                     e.team_trait_kills.clone(),
@@ -2431,7 +2432,7 @@ impl PvPGameManager {
                                 .or_insert(0.0) += applied_damage as f64;
                         }
                     }
-                    for ((tm, ut), d) in &unit_dmg {
+                    for ((tm, ut), d) in &strongest_unit_dmg {
                         if *tm == team && *d > 0.0 {
                             *pb.trait_counters
                                 .entry(format!("unit_dmg:{}", ut.as_str()))
@@ -2824,8 +2825,18 @@ impl PvPGameManager {
             let unlocked_snapshot = p.borrow().unlocked_units.clone();
             let all_ok = entry.unlock_conditions.iter().all(|cond| match cond {
                 UnlockCondition::MinLevel { level: req } => level >= *req,
-                UnlockCondition::MinNonUniqueTraits { count } => active_non_unique >= *count,
-                UnlockCondition::FieldTraitCount { traits: req_traits, min_count, by_stars } => {
+                UnlockCondition::MinNonUniqueTraits { count, in_combat_only } => {
+                    (!*in_combat_only || is_end_of_combat) && active_non_unique >= *count
+                }
+                UnlockCondition::FieldTraitCount {
+                    traits: req_traits,
+                    min_count,
+                    by_stars,
+                    in_combat_only,
+                } => {
+                    if *in_combat_only && !is_end_of_combat {
+                        return false;
+                    }
                     let mut best_by_ut: std::collections::BTreeMap<crate::types::UnitType, i32> =
                         std::collections::BTreeMap::new();
                     for u in &board_units {
@@ -2843,46 +2854,61 @@ impl PvPGameManager {
                     };
                     total >= *min_count
                 }
-                UnlockCondition::FieldUnit { unit_types, min_star, min_items } => {
-                    board_units.iter().any(|u| {
-                        let ub = u.borrow();
-                        unit_types.iter().any(|k| ub.unit_type.as_str() == k)
-                            && ub.level >= *min_star
-                            && (ub.equipped_items.len() as i32) >= *min_items
-                    })
+                UnlockCondition::FieldUnit {
+                    unit_types,
+                    min_star,
+                    min_items,
+                    in_combat_only,
+                } => {
+                    (!*in_combat_only || is_end_of_combat)
+                        && board_units.iter().any(|u| {
+                            let ub = u.borrow();
+                            unit_types.iter().any(|k| ub.unit_type.as_str() == k)
+                                && ub.level >= *min_star
+                                && (ub.equipped_items.len() as i32) >= *min_items
+                        })
                 }
                 UnlockCondition::FieldUnitWithItems {
                     traits: req_traits,
                     roles,
                     min_items,
                     require_item_type,
-                } => board_units.iter().any(|u| {
-                    let ub = u.borrow();
-                    if (ub.equipped_items.len() as i32) < *min_items {
-                        return false;
-                    }
-                    if let Some(rit) = require_item_type.as_deref() {
-                        if !ub.equipped_items.iter().any(|it| it.borrow().item_type.as_str() == rit) {
-                            return false;
-                        }
-                    }
-                    if !roles.is_empty()
-                        && !roles.iter().any(|r| self.params.unit_has_role(&ub.unit_type, r))
-                    {
-                        return false;
-                    }
-                    if !req_traits.is_empty() {
-                        let utraits = traits::unit_traits_with_items(u, Some(&self.params));
-                        if !req_traits.iter().any(|rt| utraits.iter().any(|t| t.as_str() == rt)) {
-                            return false;
-                        }
-                    }
-                    true
-                }),
+                    in_combat_only,
+                } => {
+                    (!*in_combat_only || is_end_of_combat)
+                        && board_units.iter().any(|u| {
+                            let ub = u.borrow();
+                            if (ub.equipped_items.len() as i32) < *min_items {
+                                return false;
+                            }
+                            if let Some(rit) = require_item_type.as_deref() {
+                                if !ub.equipped_items.iter().any(|it| it.borrow().item_type.as_str() == rit) {
+                                    return false;
+                                }
+                            }
+                            if !roles.is_empty()
+                                && !roles.iter().any(|r| self.params.unit_has_role(&ub.unit_type, r))
+                            {
+                                return false;
+                            }
+                            if !req_traits.is_empty() {
+                                let utraits = traits::unit_traits_with_items(u, Some(&self.params));
+                                if !req_traits.iter().any(|rt| utraits.iter().any(|t| t.as_str() == rt)) {
+                                    return false;
+                                }
+                            }
+                            true
+                        })
+                }
                 UnlockCondition::MinEndCombatGold { gold: req } => is_end_of_combat && gold >= *req,
-                UnlockCondition::Streak { min_win_streak, min_loss_streak } => {
-                    (*min_win_streak > 0 && win_streak >= *min_win_streak)
-                        || (*min_loss_streak > 0 && loss_streak >= *min_loss_streak)
+                UnlockCondition::Streak {
+                    min_win_streak,
+                    min_loss_streak,
+                    in_combat_only,
+                } => {
+                    (!*in_combat_only || is_end_of_combat)
+                        && ((*min_win_streak > 0 && win_streak >= *min_win_streak)
+                            || (*min_loss_streak > 0 && loss_streak >= *min_loss_streak))
                 }
                 UnlockCondition::PlayerCounterAtLeast { key, value } => {
                     counters.get(key).copied().unwrap_or(0.0) >= *value
@@ -2890,7 +2916,10 @@ impl PvPGameManager {
                 UnlockCondition::NotUnlocked { unit_type } => {
                     !unlocked_snapshot.contains(&crate::types::UnitType::new(unit_type))
                 }
-                UnlockCondition::ExactFrontRowCount { rows, count } => {
+                UnlockCondition::ExactFrontRowCount { rows, count, in_combat_only } => {
+                    if *in_combat_only && !is_end_of_combat {
+                        return false;
+                    }
                     let r = (*rows).max(1);
                     let in_front = board_units
                         .iter()
